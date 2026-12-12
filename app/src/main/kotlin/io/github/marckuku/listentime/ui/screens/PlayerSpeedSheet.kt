@@ -34,19 +34,28 @@ import io.github.marckuku.listentime.ui.components.SheetPresets
 import io.github.marckuku.listentime.ui.components.Stepper
 import kotlin.math.roundToInt
 
-/** The common speeds, in tenths, one tap away under the stepper. */
-private val SpeedPresets = listOf(8, 10, 12, 15, 20)
-private const val NormalTenths = 10
+/** The common speeds, in hundredths, one tap away under the stepper. */
+private val SpeedPresets = listOf(80, 100, 120, 125, 150)
+private const val NormalHundredths = 100
+private const val SpeedStep = 5
 
-/** 1.0 reads as 1, 1.25 as 1.25. */
-internal fun speedLabel(value: Float) = if (value % 1f == 0f) value.toInt().toString() else value.toString()
+private fun hundredths(speed: Float) = (speed * 100).roundToInt()
 
-private fun tenths(speed: Float) = (speed * 10).roundToInt()
+private fun hundredthsLabel(hundredths: Int): String {
+    val whole = hundredths / 100
+    val frac = hundredths % 100
+    return when {
+        frac == 0 -> whole.toString()
+        frac % 10 == 0 -> "$whole.${frac / 10}"
+        else -> "$whole.${frac.toString().padStart(2, '0')}"
+    }
+}
 
-private fun tenthsLabel(tenths: Int) = speedLabel(tenths / 10f)
+/** 1.0 reads as 1, 1.2 as 1.2, 1.25 as 1.25. */
+internal fun speedLabel(value: Float) = hundredthsLabel(hundredths(value))
 
 /**
- * The speed in 0.1× steps from 0.5× to 3×, with the common speeds one tap away. Holding − or + runs through the
+ * The speed in 0.05× steps from 0.5× to 3×, with the common speeds one tap away. Holding − or + runs through the
  * speeds, and the one it stops on applies a moment later, so the meter is not resampled at every step. The sheet stays
  * open while you listen.
  */
@@ -59,13 +68,13 @@ internal fun PlayerSpeedSheet(
     /** What the speed applies to; null hides the note. */
     @androidx.annotation.StringRes scope: Int? = R.string.player_speed_scope,
 ) {
-    var shown by remember(speed) { mutableIntStateOf(tenths(speed)) }
+    var shown by remember(speed) { mutableIntStateOf(hundredths(speed)) }
     val sheet = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     fun commit(value: Int) {
-        if (value != tenths(speed)) onSpeed(value / 10f)
+        if (value != hundredths(speed)) onSpeed(value / 100f)
     }
     ApplyWhenSettled(shown, ::commit)
 
@@ -82,26 +91,27 @@ internal fun PlayerSpeedSheet(
         ) {
             val name = stringResource(R.string.player_speed)
             SheetHeader(name) {
-                if (shown != NormalTenths) IconButton(onClick = {
-                    shown = NormalTenths
-                    commit(NormalTenths)
+                if (shown != NormalHundredths) IconButton(onClick = {
+                    shown = NormalHundredths
+                    commit(NormalHundredths)
                 }) {
                     Icon(XmIcons.Outlined.RestartAlt, stringResource(R.string.player_speed_reset))
                 }
             }
             Stepper(
                 value = shown,
-                range = tenths(PlaybackMinSpeed)..tenths(PlaybackMaxSpeed),
+                range = hundredths(PlaybackMinSpeed)..hundredths(PlaybackMaxSpeed),
                 onValue = { shown = it },
-                text = stringResource(R.string.player_speed_value, tenthsLabel(shown)),
+                text = stringResource(R.string.player_speed_value, hundredthsLabel(shown)),
                 name = name,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
+                step = SpeedStep,
                 large = true,
             )
             SheetPresets(
                 options = SpeedPresets,
                 selected = shown,
-                label = { stringResource(R.string.player_speed_value, tenthsLabel(it)) },
+                label = { stringResource(R.string.player_speed_value, hundredthsLabel(it)) },
                 onSelect = {
                     shown = it
                     commit(it)

@@ -678,8 +678,8 @@
     <string name="transcript_speech_retry">Re-transcribe</string>
     <string name="transcript_speech_cancel">Stop</string>
     <string name="transcript_speech_delete">Delete recognized transcript</string>
-    <string name="transcript_speech_running">Transcribing… %1$d%%</string>
-    <string name="transcript_speech_preparing">Preparing audio…</string>
+    <string name="transcript_speech_running">Transcribing…</string>
+    <string name="transcript_speech_following">Following playback</string>
     <string name="transcript_speech_badge">On-device transcript</string>
     <string name="transcript_speech_use_official">Official</string>
     <string name="transcript_speech_use_generated">Recognized</string>

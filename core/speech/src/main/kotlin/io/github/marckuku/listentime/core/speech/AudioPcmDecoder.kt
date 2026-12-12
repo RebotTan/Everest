@@ -7,9 +7,12 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 
 /**
  * Decodes Android-supported audio streams (m4a/AAC, mp3, flac, ogg, wav) into 16 kHz mono float PCM using
@@ -21,29 +24,50 @@ internal object AudioPcmDecoder {
 
     sealed interface Input {
         data class LocalFile(val file: File) : Input
-        data class DataSource(val sourceFactory: () -> MediaDataSource) : Input
+        data class DataSource(
+            val sourceFactory: (shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
+        ) : Input
     }
+
+    data class DecodeOutcome(
+        val durationMs: Long,
+        val lastDecodedMs: Long,
+        val aborted: Boolean,
+    )
 
     /**
      * Decodes audio within `[startMs, endMs)` (`endMs == null` means through EOF), invoking [onChunk] with
      * monotonically ordered 16 kHz mono float slices and the exact presentation timestamp of each chunk's first sample.
-     * Returns the container's reported duration in ms if known.
+     *
+     * When backed by a cache-only [Input.DataSource], cancelling the coroutine immediately closes the data source so
+     * any blocking wait inside [MediaDataSource.readAt] wakes up without delay.
      */
     suspend fun decodeRange(
         input: Input,
         startMs: Long = 0L,
         endMs: Long? = null,
+        shouldAbort: () -> Boolean = { false },
+        onWaitingChanged: (Boolean) -> Unit = {},
         onChunk: suspend (samples: FloatArray, startPtsMs: Long) -> Unit,
-    ): Long {
+    ): DecodeOutcome {
         val extractor = MediaExtractor()
         var customSource: MediaDataSource? = null
         var codec: MediaCodec? = null
+        var cancelHandle: kotlinx.coroutines.DisposableHandle? = null
+        var durationMs = 0L
+        var lastDecodedMs = startMs
+        val currentCtx = coroutineContext
         try {
             when (input) {
                 is Input.LocalFile -> extractor.setDataSource(input.file.absolutePath)
                 is Input.DataSource -> {
-                    customSource = input.sourceFactory()
-                    extractor.setDataSource(customSource)
+                    val combinedAbort = { !currentCtx.isActive || shouldAbort() }
+                    val created = input.sourceFactory(combinedAbort, onWaitingChanged)
+                    customSource = created
+                    cancelHandle = currentCtx[Job]?.invokeOnCompletion {
+                        runCatching { created.close() }
+                    }
+                    extractor.setDataSource(created)
                 }
             }
             val trackIndex = findAudioTrack(extractor)
@@ -52,7 +76,7 @@ internal object AudioPcmDecoder {
 
             val format = extractor.getTrackFormat(trackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: throw IOException("Missing audio MIME")
-            val durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+            durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
                 format.getLong(MediaFormat.KEY_DURATION) / 1000L
             } else {
                 0L
@@ -77,12 +101,26 @@ internal object AudioPcmDecoder {
 
             while (!outputDone) {
                 coroutineContext.ensureActive()
+                if (shouldAbort()) {
+                    return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+                }
 
                 if (!inputDone) {
                     val inputIndex = codec.dequeueInputBuffer(DequeueTimeoutUs)
                     if (inputIndex >= 0) {
                         val buffer = codec.getInputBuffer(inputIndex)
-                        val sampleSize = if (buffer != null) extractor.readSampleData(buffer, 0) else -1
+                        val sampleSize = if (buffer != null) {
+                            try {
+                                extractor.readSampleData(buffer, 0)
+                            } catch (_: InterruptedIOException) {
+                                return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+                            }
+                        } else {
+                            -1
+                        }
+                        if (shouldAbort()) {
+                            return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+                        }
                         if (sampleSize < 0) {
                             codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
@@ -144,6 +182,8 @@ internal object AudioPcmDecoder {
                                         } else {
                                             resampled.copyOfRange(trimStart, trimEnd)
                                         }
+                                        val chunkDurationMs = (slice.size.toLong() * 1000L) / TargetSampleRate
+                                        lastDecodedMs = maxOf(lastDecodedMs, chunkStartMs + chunkDurationMs)
                                         onChunk(slice, chunkStartMs)
                                     }
                                 }
@@ -156,8 +196,17 @@ internal object AudioPcmDecoder {
                     }
                 }
             }
-            return durationMs
+            return DecodeOutcome(durationMs, lastDecodedMs, aborted = false)
+        } catch (_: InterruptedIOException) {
+            return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+        } catch (error: IOException) {
+            if (!currentCtx.isActive || shouldAbort()) {
+                return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+            }
+            throw error
         } finally {
+            cancelHandle?.dispose()
+            onWaitingChanged(false)
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             runCatching { extractor.release() }

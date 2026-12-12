@@ -216,14 +216,27 @@ class AutoTranscriptCoordinator(
                 file = freshAudio.file,
                 anchorPositionMs = anchorMs,
                 manual = false,
+                resetExisting = false,
             )
-            is EpisodeAudioSource.CachedStream -> speech.transcribeDataSource(
-                albumId = albumId,
-                trackId = trackId,
-                anchorPositionMs = anchorMs,
-                manual = false,
-                sourceFactory = { episodeCache.openMediaDataSource(freshAudio.cacheKey, freshAudio.url) },
-            )
+            is EpisodeAudioSource.CachedStream -> {
+                val followBuffer = !freshAudio.fullyCached
+                speech.transcribeCacheStream(
+                    albumId = albumId,
+                    trackId = trackId,
+                    anchorPositionMs = anchorMs,
+                    followBuffer = followBuffer,
+                    playbackPositionProvider = { playback.state.value.positionMs },
+                    manual = false,
+                    resetExisting = false,
+                ) { shouldAbort, onWaitingChanged ->
+                    episodeCache.openCacheOnlyDataSource(
+                        cacheKey = freshAudio.cacheKey,
+                        followBuffer = followBuffer,
+                        shouldAbort = shouldAbort,
+                        onWaitingChanged = onWaitingChanged,
+                    )
+                }
+            }
         }
     }
 

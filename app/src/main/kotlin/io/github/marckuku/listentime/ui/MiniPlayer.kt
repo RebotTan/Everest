@@ -39,12 +39,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,7 +52,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
@@ -105,7 +103,6 @@ fun MiniPlayer(
         coverUrl = now.item?.coverUrl,
         active = active,
         error = now.errorCode?.let { stringResource(playbackMessage(it)) },
-        progress = progress,
     )
     val animated = rememberAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
@@ -268,7 +265,7 @@ fun MiniPlayer(
             // Only the picture and the words move; the keys stay where they are, so a swipe never takes them from
             // under a finger. The item that is leaving is drawn on top of the newcomer until it is out of sight.
             // Clipped like a carousel's window: what is leaving disappears at the edge instead of crossing the keys.
-            Box(Modifier.weight(1f).clipToBounds().onSizeChanged { bar.width = it.width }) {
+            Box(Modifier.weight(1f).padding(end = 4.dp).clipToBounds().onSizeChanged { bar.width = it.width }) {
                 bar.outgoing?.let { leaving ->
                     MiniContent(leaving, Modifier.graphicsLayer { translationX = bar.exit.value })
                 }
@@ -278,25 +275,22 @@ fun MiniPlayer(
                     MiniContent(
                         neighbour,
                         Modifier.graphicsLayer { translationX = bar.drag + side * bar.width.toFloat() },
-                        progress = 0f,
                     )
                 }
                 MiniContent(
                     item,
                     Modifier.graphicsLayer { translationX = bar.enter.value + bar.drag },
-                    // The ring follows the progress live, and is frozen with everything else while a change runs.
-                    progress = if (bar.outgoing == null) progress else item.progress,
                 )
             }
             // The two buttons sit together at the end: the queue keeps the edge, play moves over to it.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = toggle, enabled = active) {
-                    val retry = phase == PlaybackPhase.Failed
-                    Icon(
-                        imageVector = if (retry) XmIcons.Filled.Refresh else if (wantsToPlay) XmIcons.Filled.Pause else XmIcons.Filled.PlayArrow,
-                        contentDescription = stringResource(if (retry) R.string.action_retry else if (wantsToPlay) R.string.action_pause else R.string.action_play),
-                    )
-                }
+                PlayProgressButton(
+                    active = active,
+                    retry = phase == PlaybackPhase.Failed,
+                    playing = wantsToPlay,
+                    progress = progress,
+                    onClick = toggle,
+                )
                 // The queue opens from here for both kinds, as in QQ音乐 and 喜马拉雅. While the album's queue is still
                 // being read there is nothing to open yet, so the same place shows that it is on its way.
                 if (loadingQueue) {
@@ -323,10 +317,7 @@ private fun settle(bar: Carousel, scope: CoroutineScope, spec: () -> FiniteAnima
     }
 }
 
-/**
- * Everything the bar draws for one item, frozen when it is time for it to leave the bar. A neighbour is drawn before
- * it plays: nothing is under way yet, so its ring is empty and it carries no error.
- */
+/** Everything the bar draws for one item, frozen when it is time for it to leave the bar. */
 private fun Playable.asMini(): MiniItem = MiniItem(
     key = key,
     title = title,
@@ -334,7 +325,6 @@ private fun Playable.asMini(): MiniItem = MiniItem(
     coverUrl = coverUrl,
     active = true,
     error = null,
-    progress = 0f,
 )
 
 /** Everything the bar draws for one item, frozen when it is time for it to leave the bar. */
@@ -345,7 +335,6 @@ private data class MiniItem(
     val coverUrl: String?,
     val active: Boolean,
     val error: String?,
-    val progress: Float,
 )
 
 /**
@@ -368,36 +357,25 @@ private class Carousel {
 }
 
 @Composable
-private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier, progress: Float = item.progress) {
+private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // How far through it is, as a hairline around the cover, as 喜马拉雅 shows it: the play button stays just a play
-        // button, and the ring is small enough to read as part of the picture rather than a control.
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            val shape = RoundedCornerShape(CoverCorner)
-            val ring = Modifier
-                .size(44.dp)
-                .playbackRing(
-                    progress = if (item.active) progress else 0f,
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    corner = CoverCorner,
+        val shape = RoundedCornerShape(CoverCorner)
+        val coverSize = Modifier.size(CoverSize)
+        // No crossfade: a picture that fades up from the placeholder blinks during redraws, and the slide already
+        // says that what is showing has changed.
+        val cover = item.coverUrl
+        if (cover != null) Cover(cover, coverSize, shape, crossfade = false)
+        else Surface(modifier = coverSize, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = XmIcons.Filled.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
-            // No crossfade: a picture that fades up from the placeholder blinks as the bar redraws with the progress,
-            // and the slide already says that what is showing has changed.
-            val cover = item.coverUrl
-            if (cover != null) Cover(cover, ring, shape, crossfade = false)
-            else Surface(modifier = ring, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = XmIcons.Filled.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
             }
         }
         Column(Modifier.weight(1f)) {
@@ -419,8 +397,43 @@ private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier, progress:
     }
 }
 
-/** The corner of the mini player's cover, shared by the picture and the ring around it. */
-private val CoverCorner = 12.dp
+/**
+ * Play/pause button wrapped in a compact circular progress ring, keeping the same visual weight and 2 dp stroke as the
+ * queue icon beside it so the two controls read as one family without inflating the bar.
+ */
+@Composable
+private fun PlayProgressButton(
+    active: Boolean,
+    retry: Boolean,
+    playing: Boolean,
+    progress: Float,
+    onClick: () -> Unit,
+) {
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (active) 0.14f else 0.08f)
+    val progressColor = MaterialTheme.colorScheme.primary
+    IconButton(onClick = onClick, enabled = active) {
+        Box(
+            modifier = Modifier
+                .size(PlayRingSize)
+                .circularProgressRing(
+                    progress = if (active) progress else 0f,
+                    color = progressColor,
+                    trackColor = trackColor,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (retry) XmIcons.Filled.Refresh else if (playing) XmIcons.Filled.Pause else XmIcons.Filled.PlayArrow,
+                contentDescription = stringResource(if (retry) R.string.action_retry else if (playing) R.string.action_pause else R.string.action_play),
+                modifier = Modifier.size(if (retry) RetryIconSize else PlayIconSize),
+            )
+        }
+    }
+}
+
+/** Concentric with the 24 dp card corner and 8 dp inner padding (24 - 8 = 16). */
+private val CoverCorner = 16.dp
+private val CoverSize = 48.dp
 
 /** How far a finger has to travel to change what is playing. */
 private val SwipeThreshold = 64.dp
@@ -428,8 +441,11 @@ private val SwipeThreshold = 64.dp
 /** How far the bar has to be dragged up to open the player. */
 private val OpenThreshold = 24.dp
 
-/** How thick the ring around the mini player's cover is. */
-private val RingStroke = 2.dp
+/** Compact ring matching the 24 dp queue icon's visual tier and 2 dp stroke weight. */
+private val PlayRingSize = 30.dp
+private val PlayRingStroke = 2.dp
+private val PlayIconSize = 20.dp
+private val RetryIconSize = 18.dp
 
 /** How long the bar waits for the item a swipe asked for before it slides back with what is still playing. */
 private const val SwipeSwapTimeoutMs = 600L
@@ -438,32 +454,37 @@ private const val SwipeSwapTimeoutMs = 600L
 private const val FrameMs = 16L
 
 /**
- * How far through the item is, drawn as a hairline just inside the shape it wraps. Nothing is drawn until it has started,
- * so an idle player shows only the picture. The line starts at the top and runs clockwise, so the last stretch before the
- * end is the corner nearest the queue button beside it.
+ * Circular progress ring starting at 12 o'clock and sweeping clockwise with rounded caps. The subtle track always stays
+ * visible so starting or pausing playback never causes the button to jump or inflate.
  */
-private fun Modifier.playbackRing(progress: Float, color: Color, trackColor: Color, corner: Dp): Modifier = drawWithContent {
-    drawContent()
-    val done = progress.coerceIn(0f, 1f)
-    if (done <= 0f) return@drawWithContent
-    val stroke = RingStroke.toPx()
+private fun Modifier.circularProgressRing(progress: Float, color: Color, trackColor: Color): Modifier = drawBehind {
+    val stroke = PlayRingStroke.toPx()
     val inset = stroke / 2f
-    val width = size.width - stroke
-    val height = size.height - stroke
-    if (width <= 0f || height <= 0f) return@drawWithContent
-    val radius = corner.toPx() - inset
-    val arc = Path().apply {
-        addRoundRect(
-            RoundRect(
-                left = inset, top = inset, right = inset + width, bottom = inset + height,
-                cornerRadius = CornerRadius(radius.coerceAtLeast(0f)),
-            ),
+    val diameter = size.minDimension - stroke
+    if (diameter <= 0f) return@drawBehind
+    val topLeft = Offset(inset, inset)
+    val arcSize = Size(diameter, diameter)
+    drawArc(
+        color = trackColor,
+        startAngle = 0f,
+        sweepAngle = 360f,
+        useCenter = false,
+        topLeft = topLeft,
+        size = arcSize,
+        style = Stroke(width = stroke),
+    )
+    val sweep = progress.coerceIn(0f, 1f) * 360f
+    if (sweep > 0f) {
+        drawArc(
+            color = color,
+            startAngle = -90f,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
         )
     }
-    drawPath(arc, trackColor, style = Stroke(width = stroke))
-    val measure = PathMeasure().apply { setPath(arc, false) }
-    val drawn = Path().apply { measure.getSegment(0f, measure.length * done, this, true) }
-    drawPath(drawn, color, style = Stroke(width = stroke))
 }
 
 @XmPreviews

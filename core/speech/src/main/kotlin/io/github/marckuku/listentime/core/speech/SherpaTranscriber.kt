@@ -8,17 +8,40 @@ import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+internal data class TranscriptionProgress(
+    val cues: List<TranscriptCue>,
+    val coveredRanges: List<TimeRange>,
+    val durationMs: Long,
+    val waitingForAudio: Boolean,
+    val flushToDisk: Boolean,
+)
+
+internal data class TranscriptionResult(
+    val cues: List<TranscriptCue>,
+    val coveredRanges: List<TimeRange>,
+    val durationMs: Long,
+    val complete: Boolean,
+)
 
 /**
  * Runs Silero VAD + X-ASR Zipformer Transducer (int8, zh-en-punct) via sherpa-onnx with native hotwords
  * (`modified_beam_search`) to turn an episode's audio into timestamped cues.
  *
- * When [anchorPositionMs] is past the opening seconds, transcribes `[anchor - 15s, end)` first so the listener
- * immediately sees the lines around what they are hearing, then fills `[0, anchor - 15s)` in the background.
+ * Supports two modes:
+ * - **Offline full mode (`followBuffer = false`)**: for downloaded or fully-cached episodes; transcribes every
+ *   uncovered gap (anchor-first `[pos - 15s, end)` then `[0, anchor)`) until the entire episode is complete.
+ * - **Buffer-following mode (`followBuffer = true`)**: for online streaming episodes; strictly reads playback's local
+ *   disk cache with zero extra network traffic, waits calmly at the buffer frontier, and follows user seeks into any
+ *   uncovered interval while merging cues incrementally.
  */
 internal class SherpaTranscriber {
     private val engineLock = Mutex()
@@ -31,13 +54,18 @@ internal class SherpaTranscriber {
         paths: SpeechModelPaths,
         input: AudioPcmDecoder.Input,
         anchorPositionMs: Long,
+        existingCues: List<TranscriptCue>,
+        existingRanges: List<TimeRange>,
+        existingDurationMs: Long,
+        followBuffer: Boolean,
+        playbackPositionProvider: () -> Long,
         glossaryProvider: () -> List<GlossaryEntry>,
-        onProgress: suspend (cues: List<TranscriptCue>, fraction: Float) -> Unit,
-    ): List<TranscriptCue> = engineLock.withLock {
+        onProgress: suspend (TranscriptionProgress) -> Unit,
+    ): TranscriptionResult = engineLock.withLock {
         val engine = ensureLoaded(paths)
-        val collected = mutableListOf<TranscriptCue>()
-        val anchorStartMs = (anchorPositionMs - AnchorLeadMs).coerceAtLeast(0L)
-        val splitRun = anchorStartMs >= MinSplitAnchorMs
+        var mergedCues = existingCues.sortedBy { it.startMs }
+        var mergedRanges = TimeRanges.merge(existingRanges)
+        var knownDurationMs = existingDurationMs
 
         // Cache the formatted hotwords string per glossary snapshot so live edits apply on the next segment.
         var lastEntries: List<GlossaryEntry>? = null
@@ -51,57 +79,226 @@ internal class SherpaTranscriber {
             return cachedHotwords
         }
 
-        var totalDurationMs = 0L
-        if (splitRun) {
-            totalDurationMs = runPass(
-                recognizer = engine.recognizer,
-                vad = engine.vad,
+        if (!followBuffer) {
+            return@withLock runOfflineFull(
+                engine = engine,
                 input = input,
-                startMs = anchorStartMs,
-                endMs = null,
+                anchorPositionMs = anchorPositionMs,
+                initialCues = mergedCues,
+                initialRanges = mergedRanges,
+                initialDurationMs = knownDurationMs,
                 hotwordsProvider = ::currentHotwords,
-                onCue = { cue ->
-                    collected += cue
-                    val sorted = collected.sortedBy { it.startMs }
-                    val progress = estimateProgress(totalDurationMs, firstPassDone = false, currentEndMs = cue.endMs, anchorStartMs = anchorStartMs)
-                    onProgress(sorted, progress)
-                },
-            )
-            // Backfill the opening segment [0, anchorStartMs) so the full episode is saved.
-            runPass(
-                recognizer = engine.recognizer,
-                vad = engine.vad,
-                input = input,
-                startMs = 0L,
-                endMs = anchorStartMs,
-                hotwordsProvider = ::currentHotwords,
-                onCue = { cue ->
-                    collected += cue
-                    val sorted = collected.sortedBy { it.startMs }
-                    val progress = estimateProgress(totalDurationMs, firstPassDone = true, currentEndMs = cue.endMs, anchorStartMs = anchorStartMs)
-                    onProgress(sorted, progress)
-                },
-            )
-        } else {
-            totalDurationMs = runPass(
-                recognizer = engine.recognizer,
-                vad = engine.vad,
-                input = input,
-                startMs = 0L,
-                endMs = null,
-                hotwordsProvider = ::currentHotwords,
-                onCue = { cue ->
-                    collected += cue
-                    val progress = if (totalDurationMs > 0L) {
-                        (cue.endMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0.02f, 0.99f)
-                    } else {
-                        0.5f
-                    }
-                    onProgress(collected.toList(), progress)
-                },
+                onProgress = onProgress,
             )
         }
-        collected.sortedBy { it.startMs }
+
+        // Buffer-following mode: follow playback's local cache frontier and seek jumps until fully covered or cancelled.
+        while (true) {
+            coroutineContext.ensureActive()
+            val livePos = playbackPositionProvider().coerceAtLeast(0L)
+            val desiredStart = (livePos - FollowLeadMs).coerceAtLeast(0L)
+            val startMs = TimeRanges.nextUncoveredStart(mergedRanges, desiredStart)
+
+            if (knownDurationMs > 0L && TimeRanges.isFullyCovered(mergedRanges, knownDurationMs)) {
+                return@withLock TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = true)
+            }
+
+            if (knownDurationMs > 0L && startMs >= (knownDurationMs - EndToleranceMs).coerceAtLeast(0L)) {
+                // Playback's current tail is already covered, while an earlier unplayed portion wasn't buffered.
+                // Stay calm with 0% CPU until the user seeks into an uncovered spot (or playback ends/cancels).
+                onProgress(TranscriptionProgress(mergedCues, mergedRanges, knownDurationMs, waitingForAudio = true, flushToDisk = true))
+                delay(IdlePollMs)
+                continue
+            }
+
+            val nextCoveredStart = mergedRanges.firstOrNull { it.startMs > startMs }?.startMs
+            val passCues = mutableListOf<TranscriptCue>()
+            val passFrontierMs = AtomicLong(startMs)
+            val currentlyWaiting = AtomicBoolean(false)
+
+            val shouldAbortForSeek = {
+                if (!currentlyWaiting.get()) {
+                    false
+                } else {
+                    val nowPos = playbackPositionProvider().coerceAtLeast(0L)
+                    val jumpedFar = abs(nowPos - passFrontierMs.get()) > SeekJumpThresholdMs
+                    jumpedFar && !TimeRanges.contains(mergedRanges, nowPos)
+                }
+            }
+
+            val outcome = runPass(
+                recognizer = engine.recognizer,
+                vad = engine.vad,
+                input = input,
+                startMs = startMs,
+                endMs = nextCoveredStart,
+                hotwordsProvider = ::currentHotwords,
+                shouldAbort = shouldAbortForSeek,
+                onWaitingChanged = { waiting ->
+                    currentlyWaiting.set(waiting)
+                    if (waiting) {
+                        val frontier = maxOf(passFrontierMs.get(), startMs)
+                        val passRange = TimeRange(startMs, frontier)
+                        val tempRanges = if (passRange.endMs > passRange.startMs) {
+                            TimeRanges.merge(mergedRanges + passRange)
+                        } else {
+                            mergedRanges
+                        }
+                        val tempCues = if (passCues.isNotEmpty() && passRange.endMs > passRange.startMs) {
+                            TimeRanges.mergeCues(mergedCues, passCues, passRange)
+                        } else {
+                            mergedCues
+                        }
+                        onWaitingFlush(tempCues, tempRanges, knownDurationMs)
+                    }
+                },
+                onDecodedPts = { ptsMs ->
+                    passFrontierMs.accumulateAndGet(ptsMs, ::maxOf)
+                },
+                onCue = { cue ->
+                    passCues += cue
+                    val frontier = passFrontierMs.accumulateAndGet(cue.endMs, ::maxOf)
+                    val passRange = TimeRange(startMs, frontier)
+                    val liveRanges = TimeRanges.merge(mergedRanges + passRange)
+                    val liveCues = TimeRanges.mergeCues(mergedCues, passCues, passRange)
+                    onProgress(
+                        TranscriptionProgress(
+                            cues = liveCues,
+                            coveredRanges = liveRanges,
+                            durationMs = knownDurationMs,
+                            waitingForAudio = false,
+                            flushToDisk = false,
+                        ),
+                    )
+                },
+            )
+
+            if (outcome.durationMs > 0L) knownDurationMs = outcome.durationMs
+            val reachedEndMs = when {
+                !outcome.aborted && nextCoveredStart != null -> nextCoveredStart
+                !outcome.aborted && knownDurationMs > 0L -> maxOf(outcome.lastDecodedMs, knownDurationMs)
+                else -> maxOf(outcome.lastDecodedMs, passFrontierMs.get())
+            }
+            if (reachedEndMs > startMs) {
+                val range = TimeRange(startMs, reachedEndMs)
+                mergedRanges = TimeRanges.merge(mergedRanges + range)
+                mergedCues = TimeRanges.mergeCues(mergedCues, passCues, range)
+                onProgress(
+                    TranscriptionProgress(
+                        cues = mergedCues,
+                        coveredRanges = mergedRanges,
+                        durationMs = knownDurationMs,
+                        waitingForAudio = false,
+                        flushToDisk = true,
+                    ),
+                )
+            }
+
+            if (knownDurationMs > 0L && TimeRanges.isFullyCovered(mergedRanges, knownDurationMs)) {
+                return@withLock TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = true)
+            }
+            if (!outcome.aborted && nextCoveredStart == null && knownDurationMs <= 0L) {
+                return@withLock TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = true)
+            }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = false)
+    }
+
+    private fun onWaitingFlush(
+        cues: List<TranscriptCue>,
+        ranges: List<TimeRange>,
+        durationMs: Long,
+    ) {
+        waitingCallback?.invoke(TranscriptionProgress(cues, ranges, durationMs, waitingForAudio = true, flushToDisk = true))
+    }
+
+    @Volatile
+    internal var waitingCallback: ((TranscriptionProgress) -> Unit)? = null
+
+    private suspend fun runOfflineFull(
+        engine: LoadedEngine,
+        input: AudioPcmDecoder.Input,
+        anchorPositionMs: Long,
+        initialCues: List<TranscriptCue>,
+        initialRanges: List<TimeRange>,
+        initialDurationMs: Long,
+        hotwordsProvider: () -> String,
+        onProgress: suspend (TranscriptionProgress) -> Unit,
+    ): TranscriptionResult {
+        var mergedCues = initialCues
+        var mergedRanges = initialRanges
+        var knownDurationMs = initialDurationMs
+
+        val anchorStartMs = (anchorPositionMs - AnchorLeadMs).coerceAtLeast(0L)
+        val firstStart = TimeRanges.nextUncoveredStart(mergedRanges, anchorStartMs)
+
+        suspend fun decodeWindow(startMs: Long, endMs: Long?) {
+            val passCues = mutableListOf<TranscriptCue>()
+            var passMaxMs = startMs
+            val outcome = runPass(
+                recognizer = engine.recognizer,
+                vad = engine.vad,
+                input = input,
+                startMs = startMs,
+                endMs = endMs,
+                hotwordsProvider = hotwordsProvider,
+                shouldAbort = { false },
+                onWaitingChanged = {},
+                onDecodedPts = { ptsMs -> if (ptsMs > passMaxMs) passMaxMs = ptsMs },
+                onCue = { cue ->
+                    passCues += cue
+                    if (cue.endMs > passMaxMs) passMaxMs = cue.endMs
+                    val passRange = TimeRange(startMs, passMaxMs)
+                    val liveRanges = TimeRanges.merge(mergedRanges + passRange)
+                    val liveCues = TimeRanges.mergeCues(mergedCues, passCues, passRange)
+                    onProgress(
+                        TranscriptionProgress(
+                            cues = liveCues,
+                            coveredRanges = liveRanges,
+                            durationMs = knownDurationMs,
+                            waitingForAudio = false,
+                            flushToDisk = false,
+                        ),
+                    )
+                },
+            )
+            if (outcome.durationMs > 0L) knownDurationMs = outcome.durationMs
+            val effectiveEnd = endMs ?: if (knownDurationMs > 0L) maxOf(outcome.lastDecodedMs, knownDurationMs) else maxOf(outcome.lastDecodedMs, passMaxMs)
+            if (effectiveEnd > startMs) {
+                val range = TimeRange(startMs, effectiveEnd)
+                mergedRanges = TimeRanges.merge(mergedRanges + range)
+                mergedCues = TimeRanges.mergeCues(mergedCues, passCues, range)
+                onProgress(
+                    TranscriptionProgress(
+                        cues = mergedCues,
+                        coveredRanges = mergedRanges,
+                        durationMs = knownDurationMs,
+                        waitingForAudio = false,
+                        flushToDisk = true,
+                    ),
+                )
+            }
+        }
+
+        // First pass: decode from anchor to end (skipping already-covered gaps).
+        if (knownDurationMs <= 0L) {
+            decodeWindow(firstStart, null)
+        } else {
+            for (gap in TimeRanges.uncoveredGaps(mergedRanges, anchorStartMs, knownDurationMs)) {
+                decodeWindow(gap.startMs, gap.endMs)
+            }
+        }
+
+        // Backfill pass: fill any uncovered gaps before the anchor so the complete episode is saved.
+        if (anchorStartMs > 0L) {
+            for (gap in TimeRanges.uncoveredGaps(mergedRanges, 0L, anchorStartMs)) {
+                decodeWindow(gap.startMs, gap.endMs)
+            }
+        }
+
+        val fullRanges = if (knownDurationMs > 0L) listOf(TimeRange(0L, knownDurationMs)) else mergedRanges
+        return TranscriptionResult(mergedCues, fullRanges, knownDurationMs, complete = true)
     }
 
     suspend fun release() = engineLock.withLock {
@@ -188,8 +385,11 @@ internal class SherpaTranscriber {
         startMs: Long,
         endMs: Long?,
         hotwordsProvider: () -> String,
+        shouldAbort: () -> Boolean,
+        onWaitingChanged: (Boolean) -> Unit,
+        onDecodedPts: (Long) -> Unit,
         onCue: suspend (TranscriptCue) -> Unit,
-    ): Long {
+    ): AudioPcmDecoder.DecodeOutcome {
         vad.reset()
         var passAnchorPtsMs = -1L
         val pending = FloatArray(VadWindowSize)
@@ -213,8 +413,16 @@ internal class SherpaTranscriber {
             }
         }
 
-        val durationMs = AudioPcmDecoder.decodeRange(input, startMs, endMs) { chunk, chunkPtsMs ->
+        val outcome = AudioPcmDecoder.decodeRange(
+            input = input,
+            startMs = startMs,
+            endMs = endMs,
+            shouldAbort = shouldAbort,
+            onWaitingChanged = onWaitingChanged,
+        ) { chunk, chunkPtsMs ->
             if (passAnchorPtsMs < 0L) passAnchorPtsMs = chunkPtsMs
+            val chunkEndMs = chunkPtsMs + (chunk.size.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
+            onDecodedPts(chunkEndMs)
             var offset = 0
             while (offset < chunk.size) {
                 coroutineContext.ensureActive()
@@ -235,7 +443,7 @@ internal class SherpaTranscriber {
         }
         vad.flush()
         drainSegments()
-        return durationMs
+        return outcome
     }
 
     private fun decodeSegment(recognizer: OfflineRecognizer, samples: FloatArray, hotwords: String): String {
@@ -249,25 +457,13 @@ internal class SherpaTranscriber {
         }
     }
 
-    private fun estimateProgress(
-        durationMs: Long,
-        firstPassDone: Boolean,
-        currentEndMs: Long,
-        anchorStartMs: Long,
-    ): Float {
-        if (durationMs <= 0L) return if (firstPassDone) 0.85f else 0.4f
-        val coveredMs = if (!firstPassDone) {
-            (currentEndMs - anchorStartMs).coerceAtLeast(0L)
-        } else {
-            (durationMs - anchorStartMs).coerceAtLeast(0L) + currentEndMs.coerceAtMost(anchorStartMs)
-        }
-        return (coveredMs.toFloat() / durationMs.toFloat()).coerceIn(0.02f, 0.99f)
-    }
-
     companion object {
         private const val VadWindowSize = 512
         private const val AnchorLeadMs = 15_000L
-        private const val MinSplitAnchorMs = 20_000L
+        private const val FollowLeadMs = 10_000L
+        private const val SeekJumpThresholdMs = 20_000L
+        private const val EndToleranceMs = 2_500L
+        private const val IdlePollMs = 500L
         private const val MinSpeechSamples = AudioPcmDecoder.TargetSampleRate / 5
         private val SpaceAroundCjkPunct = Regex("""\s*([，。！？：；、])\s*""") // ui-text: data
         private val MultiSpace = Regex("""\s{2,}""")

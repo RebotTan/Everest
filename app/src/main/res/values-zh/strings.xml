@@ -643,8 +643,8 @@
     <string name="transcript_speech_retry">重新识别</string>
     <string name="transcript_speech_cancel">停止识别</string>
     <string name="transcript_speech_delete">删除识别文稿</string>
-    <string name="transcript_speech_running">正在识别… %1$d%%</string>
-    <string name="transcript_speech_preparing">准备音频中…</string>
+    <string name="transcript_speech_running">正在识别…</string>
+    <string name="transcript_speech_following">随播放识别</string>
     <string name="transcript_speech_badge">本地识别文稿</string>
     <string name="transcript_speech_use_official">官方文稿</string>
     <string name="transcript_speech_use_generated">识别文稿</string>

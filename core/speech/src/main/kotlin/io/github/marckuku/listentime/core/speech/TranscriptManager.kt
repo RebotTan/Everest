@@ -26,7 +26,7 @@ sealed interface EpisodeTranscriptionState {
     data object Idle : EpisodeTranscriptionState
     data class Running(
         val cues: List<TranscriptCue>,
-        val progress: Float,
+        val waitingForAudio: Boolean = false,
     ) : EpisodeTranscriptionState
     data class Ready(val transcript: GeneratedTranscript) : EpisodeTranscriptionState
     data class Failed(val error: TranscriptError) : EpisodeTranscriptionState
@@ -55,6 +55,8 @@ class TranscriptManager(
     private var activeAlbumId: String? = null
     private var activeIsManual: Boolean = false
     private var activeLatestCues: List<TranscriptCue> = emptyList()
+    private var activeLatestRanges: List<TimeRange> = emptyList()
+    private var activeLatestDurationMs: Long = 0L
     private var idleReleaseJob: Job? = null
     private val suppressedAutoTracks = HashSet<String>()
     private val failedAutoTracks = HashSet<String>()
@@ -95,7 +97,7 @@ class TranscriptManager(
     }
 
     /**
-     * Starts on-device transcription for [albumId]/[trackId] using either a local [File] or random-access [MediaDataSource].
+     * Starts on-device transcription for a local downloaded [file].
      * Cancels any other running transcription so CPU and memory stay bounded on mobile devices.
      */
     fun transcribeFile(
@@ -104,18 +106,42 @@ class TranscriptManager(
         file: File,
         anchorPositionMs: Long,
         manual: Boolean = true,
+        resetExisting: Boolean = false,
     ) {
-        startTranscription(albumId, trackId, anchorPositionMs, manual) { AudioPcmDecoder.Input.LocalFile(file) }
+        startTranscription(
+            albumId = albumId,
+            trackId = trackId,
+            anchorPositionMs = anchorPositionMs,
+            followBuffer = false,
+            playbackPositionProvider = { anchorPositionMs },
+            manual = manual,
+            resetExisting = resetExisting,
+        ) { AudioPcmDecoder.Input.LocalFile(file) }
     }
 
-    fun transcribeDataSource(
+    /**
+     * Starts on-device transcription backed strictly by playback's local disk cache (zero extra network traffic).
+     * When [followBuffer] is true, waits calmly at playback's buffer frontier and follows seek jumps.
+     */
+    fun transcribeCacheStream(
         albumId: String,
         trackId: String,
         anchorPositionMs: Long,
+        followBuffer: Boolean,
+        playbackPositionProvider: () -> Long,
         manual: Boolean = true,
-        sourceFactory: () -> MediaDataSource,
+        resetExisting: Boolean = false,
+        sourceFactory: (shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
     ) {
-        startTranscription(albumId, trackId, anchorPositionMs, manual) { AudioPcmDecoder.Input.DataSource(sourceFactory) }
+        startTranscription(
+            albumId = albumId,
+            trackId = trackId,
+            anchorPositionMs = anchorPositionMs,
+            followBuffer = followBuffer,
+            playbackPositionProvider = playbackPositionProvider,
+            manual = manual,
+            resetExisting = resetExisting,
+        ) { AudioPcmDecoder.Input.DataSource(sourceFactory) }
     }
 
     fun reportAudioUnavailable(trackId: String) {
@@ -124,7 +150,7 @@ class TranscriptManager(
 
     /**
      * Pauses any currently running automatic transcription (e.g. after leaving foreground/screen off) while leaving
-     * user-initiated manual transcriptions untouched. Partial cues are preserved on disk for seamless resume.
+     * user-initiated manual transcriptions untouched. Partial cues & covered intervals are preserved on disk.
      */
     fun pauseAutoIfRunning() {
         synchronized(lock) {
@@ -167,20 +193,28 @@ class TranscriptManager(
         val cancelledTrack = activeTrack ?: return
         val cancelledAlbum = activeAlbumId
         val partialCues = activeLatestCues
+        val partialRanges = activeLatestRanges
+        val partialDuration = activeLatestDurationMs
+        transcriber.waitingCallback = null
         activeJob?.cancel()
         activeJob = null
         activeTrack = null
         activeAlbumId = null
         activeIsManual = false
         activeLatestCues = emptyList()
+        activeLatestRanges = emptyList()
+        activeLatestDurationMs = 0L
         if (suppressForUser) suppressedAutoTracks += cancelledTrack
-        val saved = if (partialCues.isNotEmpty() && cancelledAlbum != null) {
+        val saved = if ((partialCues.isNotEmpty() || partialRanges.isNotEmpty()) && cancelledAlbum != null) {
+            val isDone = partialDuration > 0L && TimeRanges.isFullyCovered(partialRanges, partialDuration)
             GeneratedTranscript(
                 trackId = cancelledTrack,
                 albumId = cancelledAlbum,
                 cues = partialCues,
                 updatedAtMs = System.currentTimeMillis(),
-                complete = false,
+                complete = isDone,
+                durationMs = partialDuration,
+                coveredRanges = partialRanges,
             ).also(store::save)
         } else {
             store.read(cancelledTrack)
@@ -197,7 +231,10 @@ class TranscriptManager(
         albumId: String,
         trackId: String,
         anchorPositionMs: Long,
+        followBuffer: Boolean,
+        playbackPositionProvider: () -> Long,
         manual: Boolean,
+        resetExisting: Boolean,
         inputFactory: () -> AudioPcmDecoder.Input,
     ) {
         val paths = models.modelPaths()
@@ -220,47 +257,75 @@ class TranscriptManager(
             if (activeTrack != null && activeTrack != trackId) {
                 cancelLocked(suppressForUser = false)
             } else {
+                transcriber.waitingCallback = null
                 activeJob?.cancel()
             }
-            val seedCues = store.read(trackId)?.takeIf { !it.complete }?.cues.orEmpty()
+            val previous = if (resetExisting) null else store.read(trackId)
+            val seedCues = previous?.cues.orEmpty()
+            val seedRanges = previous?.coveredRanges.orEmpty()
+            val seedDuration = previous?.durationMs ?: 0L
             activeTrack = trackId
             activeAlbumId = albumId
             activeIsManual = manual
             activeLatestCues = seedCues
-            setState(trackId, EpisodeTranscriptionState.Running(seedCues, 0f))
+            activeLatestRanges = seedRanges
+            activeLatestDurationMs = seedDuration
+            setState(trackId, EpisodeTranscriptionState.Running(seedCues, waitingForAudio = false))
             activeJob = scope.launch(Dispatchers.Default) {
-                var lastSavedCount = 0
+                var lastSavedCueCount = seedCues.size
+                var lastSavedRanges = seedRanges
+
+                fun recordProgress(progress: TranscriptionProgress) {
+                    val stillActive = synchronized(lock) {
+                        if (activeTrack != trackId) return@synchronized false
+                        activeLatestCues = progress.cues
+                        activeLatestRanges = progress.coveredRanges
+                        if (progress.durationMs > 0L) activeLatestDurationMs = progress.durationMs
+                        true
+                    }
+                    if (!stillActive) return
+                    setState(trackId, EpisodeTranscriptionState.Running(progress.cues, progress.waitingForAudio))
+                    val shouldFlush = (progress.flushToDisk && (progress.cues.size != lastSavedCueCount || progress.coveredRanges != lastSavedRanges)) ||
+                        (progress.cues.size - lastSavedCueCount >= PartialSaveBatch)
+                    if (shouldFlush && (progress.cues.isNotEmpty() || progress.coveredRanges.isNotEmpty())) {
+                        lastSavedCueCount = progress.cues.size
+                        lastSavedRanges = progress.coveredRanges
+                        store.save(
+                            GeneratedTranscript(
+                                trackId = trackId,
+                                albumId = albumId,
+                                cues = progress.cues,
+                                updatedAtMs = System.currentTimeMillis(),
+                                complete = false,
+                                durationMs = progress.durationMs,
+                                coveredRanges = progress.coveredRanges,
+                            ),
+                        )
+                    }
+                }
+
+                transcriber.waitingCallback = { progress -> recordProgress(progress) }
                 try {
-                    val cues = transcriber.transcribe(
+                    val result = transcriber.transcribe(
                         paths = paths,
                         input = inputFactory(),
                         anchorPositionMs = anchorPositionMs,
+                        existingCues = seedCues,
+                        existingRanges = seedRanges,
+                        existingDurationMs = seedDuration,
+                        followBuffer = followBuffer,
+                        playbackPositionProvider = playbackPositionProvider,
                         glossaryProvider = { glossaries.entriesFor(albumId) },
-                        onProgress = { partialCues, fraction ->
-                            synchronized(lock) {
-                                if (activeTrack == trackId) activeLatestCues = partialCues
-                            }
-                            setState(trackId, EpisodeTranscriptionState.Running(partialCues, fraction))
-                            if (partialCues.size - lastSavedCount >= PartialSaveBatch) {
-                                lastSavedCount = partialCues.size
-                                store.save(
-                                    GeneratedTranscript(
-                                        trackId = trackId,
-                                        albumId = albumId,
-                                        cues = partialCues,
-                                        updatedAtMs = System.currentTimeMillis(),
-                                        complete = false,
-                                    ),
-                                )
-                            }
-                        },
+                        onProgress = { progress -> recordProgress(progress) },
                     )
                     val finished = GeneratedTranscript(
                         trackId = trackId,
                         albumId = albumId,
-                        cues = cues,
+                        cues = result.cues,
                         updatedAtMs = System.currentTimeMillis(),
-                        complete = true,
+                        complete = result.complete,
+                        durationMs = result.durationMs,
+                        coveredRanges = result.coveredRanges,
                     )
                     store.save(finished)
                     setState(trackId, EpisodeTranscriptionState.Ready(finished))
@@ -275,10 +340,13 @@ class TranscriptManager(
                 } finally {
                     synchronized(lock) {
                         if (activeTrack == trackId) {
+                            transcriber.waitingCallback = null
                             activeTrack = null
                             activeAlbumId = null
                             activeIsManual = false
                             activeLatestCues = emptyList()
+                            activeLatestRanges = emptyList()
+                            activeLatestDurationMs = 0L
                             activeJob = null
                             scheduleIdleReleaseLocked()
                         }
@@ -307,7 +375,7 @@ class TranscriptManager(
     companion object {
         private const val PrefsName = "speech-settings"
         private const val AutoTranscribeKey = "auto_transcribe"
-        private const val PartialSaveBatch = 10
+        private const val PartialSaveBatch = 20
         private const val IdleReleaseMs = 90_000L
     }
 }
