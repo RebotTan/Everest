@@ -1294,23 +1294,24 @@ class PlaybackController(
         opened?.let { it.mediaId == player.currentMediaItem?.mediaId } == true
 
     /**
-     * Returns an already-available audio source for [albumId]/[trackId] without ever resolving a new paid link or
-     * spending listening time: completed download first, then the active playback source, then a fully cached copy.
+     * Returns an already-available audio source for [albumId]/[trackId] without ever resolving a new paid link,
+     * spending listening time, or downloading extra bytes on top of playback: completed download first, then an active
+     * playback cache stream (strictly reading playback's local disk cache), then any already-cached copy.
      */
     fun transcriptAudioSource(albumId: String, trackId: String, cache: EpisodeMediaCache): EpisodeAudioSource? {
         val downloaded = downloads.completedFile(trackId)
         if (downloaded != null && downloaded.isFile) return EpisodeAudioSource.LocalFile(downloaded)
+        val key = "episode:$albumId:$trackId"
         val active = opened
         if (active != null && active.authorization.track.id == trackId) {
             val local = active.authorization.localFile
             if (local != null && local.isFile) return EpisodeAudioSource.LocalFile(local)
-            val url = active.authorization.url?.toString()
-            if (!url.isNullOrBlank()) {
-                return EpisodeAudioSource.CachedStream("episode:$albumId:$trackId", url)
+            if (active.authorization.url != null) {
+                return EpisodeAudioSource.CachedStream(key, fullyCached = cache.isFullyCached(key))
             }
         }
-        val key = "episode:$albumId:$trackId"
-        if (cache.isFullyCached(key)) return EpisodeAudioSource.CachedStream(key, null)
+        if (cache.isFullyCached(key)) return EpisodeAudioSource.CachedStream(key, fullyCached = true)
+        if (cache.hasCachedData(key)) return EpisodeAudioSource.CachedStream(key, fullyCached = false)
         return null
     }
 

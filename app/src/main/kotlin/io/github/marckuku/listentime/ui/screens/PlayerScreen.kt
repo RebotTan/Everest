@@ -196,7 +196,7 @@ internal fun PlayerSheet(
         var showTranscriptSettings by remember(episode?.album?.id, episode?.track?.id) { mutableStateOf(false) }
         var hasOfficialTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
         var preferGeneratedTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
-        fun startEpisodeTranscription(target: PlaybackSelection) {
+        fun startEpisodeTranscription(target: PlaybackSelection, resetExisting: Boolean = false) {
             val manager = speech ?: return
             val cache = episodeCache ?: return
             val audio = playback.transcriptAudioSource(target.album.id, target.track.id, cache)
@@ -207,13 +207,28 @@ internal fun PlayerSheet(
                     trackId = target.track.id,
                     file = audio.file,
                     anchorPositionMs = state.positionMs,
+                    manual = true,
+                    resetExisting = resetExisting,
                 )
-                is EpisodeAudioSource.CachedStream -> manager.transcribeDataSource(
-                    albumId = target.album.id,
-                    trackId = target.track.id,
-                    anchorPositionMs = state.positionMs,
-                    sourceFactory = { cache.openMediaDataSource(audio.cacheKey, audio.url) },
-                )
+                is EpisodeAudioSource.CachedStream -> {
+                    val followBuffer = !audio.fullyCached
+                    manager.transcribeCacheStream(
+                        albumId = target.album.id,
+                        trackId = target.track.id,
+                        anchorPositionMs = state.positionMs,
+                        followBuffer = followBuffer,
+                        playbackPositionProvider = { playback.state.value.positionMs },
+                        manual = true,
+                        resetExisting = resetExisting,
+                    ) { shouldAbort, onWaitingChanged ->
+                        cache.openCacheOnlyDataSource(
+                            cacheKey = audio.cacheKey,
+                            followBuffer = followBuffer,
+                            shouldAbort = shouldAbort,
+                            onWaitingChanged = onWaitingChanged,
+                        )
+                    }
+                }
             }
         }
         val episodeDownload = episode?.let { current -> downloadTasks.firstOrNull { it.trackId == current.track.id } }
@@ -381,7 +396,7 @@ internal fun PlayerSheet(
                 preferGenerated = preferGeneratedTranscript,
                 onPreferGenerated = { preferGeneratedTranscript = it },
                 speech = speech,
-                onTranscribe = { startEpisodeTranscription(episode) },
+                onTranscribe = { startEpisodeTranscription(episode, resetExisting = true) },
                 onDismiss = { showTranscriptSettings = false },
             )
         }

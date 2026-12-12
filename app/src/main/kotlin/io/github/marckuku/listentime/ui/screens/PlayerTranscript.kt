@@ -376,8 +376,7 @@ private fun GeneratedTranscriptContent(
             Column(Modifier.fillMaxSize()) {
                 TranscriptStatusStrip(
                     running = true,
-                    preparing = state.cues.isEmpty(),
-                    progress = state.progress,
+                    waitingForAudio = state.waitingForAudio,
                     onCancel = onCancel,
                 )
                 if (state.cues.isEmpty()) {
@@ -420,8 +419,7 @@ private fun GeneratedTranscriptContent(
                 Column(Modifier.fillMaxSize()) {
                     TranscriptStatusStrip(
                         running = false,
-                        preparing = false,
-                        progress = 1f,
+                        waitingForAudio = false,
                         onCancel = onCancel,
                     )
                     SyncedCueList(
@@ -438,57 +436,42 @@ private fun GeneratedTranscriptContent(
     }
 }
 
-/** Fixed-height status header so finishing transcription never shifts the cues underneath. */
+/** Fixed-height text-only status header so state changes never shift the cues underneath. */
 @Composable
 private fun TranscriptStatusStrip(
     running: Boolean,
-    preparing: Boolean,
-    progress: Float,
+    waitingForAudio: Boolean,
     onCancel: () -> Unit,
 ) {
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
+            .height(36.dp)
             .padding(horizontal = PlayerPagePadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(
-            Modifier.fillMaxWidth().height(36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            if (running) {
-                val pct = (progress * 100f).toInt().coerceIn(0, 99)
-                Text(
-                    if (preparing) stringResource(R.string.transcript_speech_preparing)
-                    else stringResource(R.string.transcript_speech_running, pct),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                TextButton(
-                    onClick = onCancel,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                ) {
-                    Text(stringResource(R.string.transcript_speech_cancel))
-                }
-            } else {
-                Text(
-                    stringResource(R.string.transcript_speech_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (running) {
+            Text(
+                stringResource(
+                    if (waitingForAudio) R.string.transcript_speech_following
+                    else R.string.transcript_speech_running,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (waitingForAudio) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+            )
+            TextButton(
+                onClick = onCancel,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text(stringResource(R.string.transcript_speech_cancel))
             }
-        }
-        Box(Modifier.fillMaxWidth().height(3.dp)) {
-            if (running) {
-                if (preparing) {
-                    LinearProgressIndicator(Modifier.fillMaxSize())
-                } else {
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0.02f, 0.99f) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+        } else {
+            Text(
+                stringResource(R.string.transcript_speech_badge),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

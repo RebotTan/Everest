@@ -7,11 +7,14 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -55,75 +58,163 @@ class EpisodeMediaCache(context: Context) {
         return cache.isCached(cacheKey, 0L, length)
     }
 
+    /** True when at least one span of [cacheKey] is currently on disk in the local cache. */
+    fun hasCachedData(cacheKey: String): Boolean = cache.getCachedSpans(cacheKey).isNotEmpty()
+
     /**
-     * Opens a random-access [MediaDataSource] backed by this disk cache (and optionally [url] for uncached ranges).
-     * Reads cached bytes directly and writes any newly fetched range back to disk so playback reuses it too.
+     * Opens a strictly local [MediaDataSource] backed only by this disk cache (zero upstream network requests).
+     *
+     * When [followBuffer] is true and the reader reaches an uncached frontier, it waits quietly with 0% CPU until
+     * playback caches more bytes (via [Cache.Listener]), [shouldAbort] becomes true (e.g. seek-jump or cancellation),
+     * or [MediaDataSource.close] is called.
      */
-    fun openMediaDataSource(cacheKey: String, url: String?): MediaDataSource {
-        val factory = if (url != null) {
-            cacheSourceFactory(context, audioDataSource(), this)
-        } else {
-            CacheDataSource.Factory()
-                .setCache(cache)
-                .setUpstreamDataSourceFactory(null)
-                .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
-        }
-        return CacheMediaDataSource(cache, factory, cacheKey, url)
+    fun openCacheOnlyDataSource(
+        cacheKey: String,
+        followBuffer: Boolean,
+        shouldAbort: () -> Boolean = { false },
+        onWaitingChanged: (Boolean) -> Unit = {},
+    ): MediaDataSource {
+        val factory = CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(null)
+            .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+        return CacheOnlyMediaDataSource(cache, factory, cacheKey, followBuffer, shouldAbort, onWaitingChanged)
     }
 
-    private class CacheMediaDataSource(
+    private class CacheOnlyMediaDataSource(
         private val cache: SimpleCache,
         private val factory: CacheDataSource.Factory,
         private val cacheKey: String,
-        private val url: String?,
+        private val followBuffer: Boolean,
+        private val shouldAbort: () -> Boolean,
+        private val onWaitingChanged: (Boolean) -> Unit,
     ) : MediaDataSource() {
-        private val lock = Any()
+        private val monitor = Object()
         private var source: CacheDataSource? = null
         private var position: Long = -1L
         private var knownSize: Long = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
         private var closed = false
+        private var waiting = false
 
-        override fun getSize(): Long = synchronized(lock) {
-            if (closed) return -1L
-            if (knownSize == C.LENGTH_UNSET.toLong() || knownSize < 0L) {
-                knownSize = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
+        private val spanListener = object : Cache.Listener {
+            override fun onSpanAdded(cache: Cache, span: CacheSpan) {
+                synchronized(monitor) { monitor.notifyAll() }
             }
-            if ((knownSize == C.LENGTH_UNSET.toLong() || knownSize < 0L) && url != null) {
-                runCatching { openAt(0L) }
+
+            override fun onSpanRemoved(cache: Cache, span: CacheSpan) = Unit
+
+            override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) = Unit
+        }
+
+        init {
+            if (followBuffer) {
+                runCatching { cache.addListener(cacheKey, spanListener) }
+            }
+        }
+
+        override fun getSize(): Long = synchronized(monitor) {
+            while (!closed && !shouldAbort()) {
+                val metaLen = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
+                if (metaLen > 0L) {
+                    knownSize = metaLen
+                    setWaitingLocked(false)
+                    return knownSize
+                }
+                if (!followBuffer) return -1L
+                setWaitingLocked(true)
+                try {
+                    monitor.wait(WaitSliceMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return -1L
+                }
+            }
+            -1L
+        }
+
+        override fun readAt(pos: Long, buffer: ByteArray, offset: Int, size: Int): Int = synchronized(monitor) {
+            if (closed) return -1
+            if (size == 0) return 0
+            refreshKnownSizeLocked()
+            val total = knownSize
+            if (total > 0L && pos >= total) return -1
+
+            while (!closed) {
+                if (shouldAbort()) {
+                    setWaitingLocked(false)
+                    throw InterruptedIOException("ASR cache read aborted")
+                }
+                refreshKnownSizeLocked()
+                val curTotal = knownSize
+                if (curTotal > 0L && pos >= curTotal) {
+                    setWaitingLocked(false)
+                    return -1
+                }
+                val maxWanted = if (curTotal > 0L) minOf(size.toLong(), curTotal - pos) else size.toLong()
+                val cachedLen = cache.getCachedLength(cacheKey, pos, maxWanted)
+                if (cachedLen > 0L) {
+                    setWaitingLocked(false)
+                    val toRead = minOf(maxWanted, cachedLen).toInt()
+                    if (source == null || position != pos) {
+                        openAtLocked(pos)
+                    }
+                    val active = source ?: return -1
+                    var totalRead = 0
+                    while (totalRead < toRead) {
+                        val read = active.read(buffer, offset + totalRead, toRead - totalRead)
+                        if (read == C.RESULT_END_OF_INPUT || read < 0) break
+                        totalRead += read
+                        position += read
+                    }
+                    if (totalRead > 0) return totalRead
+                    // Re-open cleanly on next iteration if span boundary closed the underlying cache reader.
+                    closeCurrentLocked()
+                    continue
+                }
+                if (!followBuffer) return -1
+                closeCurrentLocked()
+                setWaitingLocked(true)
+                try {
+                    monitor.wait(WaitSliceMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    setWaitingLocked(false)
+                    return -1
+                }
+            }
+            setWaitingLocked(false)
+            -1
+        }
+
+        override fun close() {
+            synchronized(monitor) {
+                if (closed) return
+                closed = true
+                setWaitingLocked(false)
+                closeCurrentLocked()
+                monitor.notifyAll()
+            }
+            if (followBuffer) {
+                runCatching { cache.removeListener(cacheKey, spanListener) }
+            }
+        }
+
+        private fun refreshKnownSizeLocked() {
+            if (knownSize <= 0L) {
                 val metaLen = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
                 if (metaLen > 0L) knownSize = metaLen
             }
-            if (knownSize > 0L) knownSize else -1L
         }
 
-        override fun readAt(pos: Long, buffer: ByteArray, offset: Int, size: Int): Int = synchronized(lock) {
-            if (closed) return -1
-            if (size == 0) return 0
-            val total = knownSize
-            if (total > 0L && pos >= total) return -1
-            if (source == null || position != pos) {
-                openAt(pos)
-            }
-            val active = source ?: return -1
-            var totalRead = 0
-            while (totalRead < size) {
-                val read = active.read(buffer, offset + totalRead, size - totalRead)
-                if (read == C.RESULT_END_OF_INPUT) break
-                if (read < 0) break
-                totalRead += read
-                position += read
-            }
-            if (totalRead == 0) -1 else totalRead
+        private fun setWaitingLocked(next: Boolean) {
+            if (waiting == next) return
+            waiting = next
+            onWaitingChanged(next)
         }
 
-        override fun close() = synchronized(lock) {
-            closed = true
-            closeCurrent()
-        }
-
-        private fun openAt(pos: Long) {
-            closeCurrent()
-            val uri = Uri.parse(url ?: "cache://$cacheKey")
+        private fun openAtLocked(pos: Long) {
+            closeCurrentLocked()
+            val uri = Uri.parse("cache://$cacheKey")
             val dataSource = factory.createDataSource()
             val spec = DataSpec.Builder()
                 .setUri(uri)
@@ -138,13 +229,17 @@ class EpisodeMediaCache(context: Context) {
             position = pos
         }
 
-        private fun closeCurrent() {
+        private fun closeCurrentLocked() {
             val active = source
             source = null
             position = -1L
             if (active != null) {
                 runCatching { active.close() }
             }
+        }
+
+        private companion object {
+            const val WaitSliceMs = 250L
         }
     }
 
