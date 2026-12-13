@@ -230,7 +230,10 @@ internal fun TranscriptPanel(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(start = PlayerPagePadding, end = PlayerPagePadding, top = 8.dp, bottom = 24.dp),
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 30.sp),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = TranscriptFontSize,
+                        lineHeight = OfficialTranscriptLineHeight,
+                    ),
                 )
             }
             else -> {
@@ -504,6 +507,9 @@ private data class KeyedCue(val key: Long, val cue: TranscriptCue)
 
 private const val TranscriptFollowDelayMs = 3_500L
 private const val SeekHighlightHoldMs = 700L
+private val TranscriptFontSize = 18.sp
+private val TranscriptLineHeight = 30.sp
+private val OfficialTranscriptLineHeight = 32.sp
 private const val ActiveTranscriptScale = 1.02f
 private val TranscriptRowInset = 10.dp
 private const val TranscriptFadeEdge = 0.10f
@@ -700,7 +706,10 @@ private fun TranscriptCueRow(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = TranscriptFontSize,
+                lineHeight = TranscriptLineHeight,
+            ),
             color = color,
             modifier = Modifier
                 .fillMaxWidth()
