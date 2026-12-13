@@ -1,27 +1,38 @@
 package io.github.marckuku.listentime.ui.screens
 
-import android.os.SystemClock
 import android.text.format.Formatter
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,21 +40,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -66,10 +86,12 @@ import io.github.marckuku.listentime.core.speech.TranscriptError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.ui.components.InlineError
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private sealed interface OfficialTranscriptState {
     data object Loading : OfficialTranscriptState
@@ -187,6 +209,7 @@ internal fun TranscriptPanel(
                     pendingAutoStart = pendingAutoStart,
                     glossaryEntries = glossaryEntries,
                     positionMs = positionMs,
+                    pauseAutoFollow = quickFixCue != null,
                     onStart = ::triggerTranscribe,
                     onCancel = { speech.cancel(trackId) },
                     onCancelDownload = {
@@ -267,6 +290,7 @@ private fun GeneratedTranscriptContent(
     pendingAutoStart: Boolean,
     glossaryEntries: List<GlossaryEntry>,
     positionMs: Long,
+    pauseAutoFollow: Boolean,
     onStart: () -> Unit,
     onCancel: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -397,15 +421,11 @@ private fun GeneratedTranscriptContent(
                 }
             } else {
                 // Keep Running and Ready in the exact same composition slot so LazyListState and scroll position are
-                // preserved across recognition completion and resume transitions.
-                Column(Modifier.fillMaxSize()) {
-                    TranscriptStatusStrip(
-                        running = isRunning,
-                        waitingForAudio = waitingForAudio,
-                        onCancel = onCancel,
-                    )
+                // preserved across recognition completion and resume transitions. The status pill floats above the top
+                // fade so hiding it on completion causes zero layout shift.
+                Box(Modifier.fillMaxSize()) {
                     if (correctedCues.isEmpty()) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
                         }
                     } else {
@@ -413,72 +433,101 @@ private fun GeneratedTranscriptContent(
                             trackId = trackId,
                             cues = correctedCues,
                             positionMs = positionMs,
+                            pauseAutoFollow = pauseAutoFollow,
                             onSeek = onSeek,
                             onLongPressCue = onLongPressCue,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
+                    TranscriptStatusOverlay(
+                        running = isRunning,
+                        waitingForAudio = waitingForAudio,
+                        onCancel = onCancel,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = PlayerPagePadding, vertical = 4.dp),
+                    )
                 }
             }
         }
     }
 }
 
-/** Fixed-height text-only status header so state changes never shift the cues underneath. */
+/** Floating status pill shown only while transcription is active so completed transcripts stay edge-to-edge. */
 @Composable
-private fun TranscriptStatusStrip(
+private fun TranscriptStatusOverlay(
     running: Boolean,
     waitingForAudio: Boolean,
     onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .padding(horizontal = PlayerPagePadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    val animated = rememberAnimationsEnabled()
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    AnimatedVisibility(
+        visible = running,
+        enter = fadeIn(if (animated) effects else snap()),
+        exit = fadeOut(if (animated) effects else snap()),
+        modifier = modifier,
     ) {
-        if (running) {
-            Text(
-                stringResource(
-                    if (waitingForAudio) R.string.transcript_speech_following
-                    else R.string.transcript_speech_running,
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (waitingForAudio) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-            )
-            TextButton(
-                onClick = onCancel,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+            tonalElevation = 2.dp,
+        ) {
+            Row(
+                Modifier
+                    .heightIn(min = 34.dp)
+                    .padding(start = 14.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(stringResource(R.string.transcript_speech_cancel))
+                Text(
+                    stringResource(
+                        if (waitingForAudio) R.string.transcript_speech_following
+                        else R.string.transcript_speech_running,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (waitingForAudio) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                )
+                TextButton(
+                    onClick = onCancel,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text(stringResource(R.string.transcript_speech_cancel))
+                }
             }
-        } else {
-            Text(
-                stringResource(R.string.transcript_speech_badge),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
 
 private data class KeyedCue(val key: Long, val cue: TranscriptCue)
 
-private const val UserScrollPauseMs = 4_000L
+private const val TranscriptFollowDelayMs = 3_500L
 private const val SeekHighlightHoldMs = 700L
+private const val ActiveTranscriptScale = 1.02f
+private val TranscriptRowInset = 10.dp
+private const val TranscriptFadeEdge = 0.10f
+private const val TranscriptAnchor = 0.35f
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * Lyrics-style synced transcript list tailored for live-streaming audiobooks:
+ * - Current sentence settles smoothly near the upper-third anchor with theme-color emphasis and distance fade.
+ * - Dragging pauses auto-follow cleanly without snapping away; auto-follow resumes after a short reading pause.
+ * - Incremental tail appends never disturb the user's scroll position, and head/middle backfills keep the visible
+ *   sentence locked in place without cancelling an active drag gesture.
+ */
 @Composable
 private fun SyncedCueList(
     trackId: String,
     cues: List<TranscriptCue>,
     positionMs: Long,
+    pauseAutoFollow: Boolean,
     onSeek: (Long) -> Unit,
     onLongPressCue: (TranscriptCue) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val animated = rememberAnimationsEnabled()
+    val followSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
 
@@ -491,26 +540,30 @@ private fun SyncedCueList(
             KeyedCue(key, cue)
         }
     }
+    val latestCues by rememberUpdatedState(keyedCues)
 
-    // Track user drag gestures so auto-scroll never fights the listener's finger.
-    var manualBrowseUntilMs by remember(trackId) { mutableLongStateOf(0L) }
-    var isDragging by remember(trackId) { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is DragInteraction.Start -> {
-                    isDragging = true
-                    manualBrowseUntilMs = SystemClock.elapsedRealtime() + UserScrollPauseMs
-                }
-                is DragInteraction.Stop, is DragInteraction.Cancel -> {
-                    isDragging = false
-                    manualBrowseUntilMs = SystemClock.elapsedRealtime() + UserScrollPauseMs
-                }
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+    val latestDragged by rememberUpdatedState(dragged)
+    val latestPauseFollow by rememberUpdatedState(pauseAutoFollow)
+    var browsing by remember(trackId) { mutableStateOf(false) }
+    val latestBrowsing by rememberUpdatedState(browsing)
+
+    // Suspend auto-follow while the listener drags or flings, then smoothly resume after a reading pause.
+    LaunchedEffect(trackId, dragged) {
+        if (dragged) {
+            browsing = true
+        } else if (browsing) {
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
+            if (!latestBrowsing) return@LaunchedEffect
+            delay(TranscriptFollowDelayMs)
+            while (latestPauseFollow && latestBrowsing) {
+                delay(300L)
             }
+            browsing = false
         }
     }
 
-    // Optimistic seek target prevents a 1-frame highlight jump back to the old position while ExoPlayer completes seek.
+    // Optimistic seek target prevents a 1-frame highlight flash back to the old position while ExoPlayer completes seek.
     var optimisticSeekMs by remember(trackId) { mutableStateOf<Long?>(null) }
     LaunchedEffect(optimisticSeekMs) {
         if (optimisticSeekMs != null) {
@@ -525,11 +578,12 @@ private fun SyncedCueList(
         }
     }
 
-    // Keep the visible anchor cue stationary when background backfill prepends earlier cues above the viewport.
+    // Keep the visible anchor cue pixel-locked when background backfill prepends earlier cues above the viewport,
+    // without ever interrupting an active pointer drag or fling.
     var previousKeys by remember(trackId) { mutableStateOf<List<Long>>(emptyList()) }
     LaunchedEffect(keyedCues) {
         val newKeys = keyedCues.map { it.key }
-        if (previousKeys.isNotEmpty() && newKeys.size > previousKeys.size) {
+        if (previousKeys.isNotEmpty() && newKeys.size > previousKeys.size && !latestDragged && !listState.isScrollInProgress) {
             val anchorIdx = listState.firstVisibleItemIndex
             val anchorOffset = listState.firstVisibleItemScrollOffset
             val anchorKey = previousKeys.getOrNull(anchorIdx)
@@ -544,68 +598,154 @@ private fun SyncedCueList(
     }
 
     val effectivePositionMs = optimisticSeekMs ?: positionMs
-    val activeKey = remember(keyedCues, effectivePositionMs) {
-        keyedCues.lastOrNull { effectivePositionMs >= it.cue.startMs }?.key
+    val activeIndex = remember(keyedCues, effectivePositionMs) {
+        keyedCues.indexOfLast { effectivePositionMs >= it.cue.startMs }
+    }
+    val activeKey = if (activeIndex >= 0) keyedCues[activeIndex].key else null
+
+    // Only auto-follow when the active cue's identity genuinely changes or browsing ends — never on tail cue appends.
+    var placed by remember(trackId) { mutableStateOf(false) }
+    LaunchedEffect(trackId, activeKey, browsing, pauseAutoFollow) {
+        if (activeKey == null || browsing || pauseAutoFollow) return@LaunchedEffect
+        val index = latestCues.indexOfFirst { it.key == activeKey }
+        if (index < 0) return@LaunchedEffect
+        listState.anchorTranscript(index, if (animated && placed) followSpec else null)
+        placed = true
     }
 
-    // Only auto-follow when the active cue timestamp genuinely changes (not when earlier cues shift indices).
-    LaunchedEffect(activeKey) {
-        if (activeKey == null) return@LaunchedEffect
-        val now = SystemClock.elapsedRealtime()
-        if (isDragging || listState.isScrollInProgress || now < manualBrowseUntilMs) return@LaunchedEffect
-        val index = keyedCues.indexOfFirst { it.key == activeKey }
-        if (index < 0) return@LaunchedEffect
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val itemInfo = visible.firstOrNull { it.index == index }
-        val viewportHeight = listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset
-        val comfortablyVisible = itemInfo != null &&
-            itemInfo.offset >= viewportHeight / 6 &&
-            itemInfo.offset + itemInfo.size <= viewportHeight * 5 / 6
-        if (!comfortablyVisible) {
-            listState.animateScrollToItem((index - 2).coerceAtLeast(0))
+    BoxWithConstraints(modifier) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().transcriptFade(),
+            contentPadding = PaddingValues(
+                top = maxHeight * 0.14f,
+                bottom = maxHeight * 0.45f,
+            ),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            itemsIndexed(keyedCues, key = { _, item -> item.key }) { index, item ->
+                val cue = item.cue
+                val distance = if (activeIndex >= 0) abs(index - activeIndex) else Int.MAX_VALUE
+                TranscriptCueRow(
+                    text = cue.text,
+                    distance = distance,
+                    hasActive = activeIndex >= 0,
+                    browsing = browsing,
+                    animated = animated,
+                    onClick = {
+                        optimisticSeekMs = cue.startMs
+                        browsing = false
+                        onSeek(cue.startMs)
+                    },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPressCue(cue)
+                    },
+                )
+            }
         }
     }
+}
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier,
-        contentPadding = PaddingValues(start = PlayerPagePadding, end = PlayerPagePadding, top = 6.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TranscriptCueRow(
+    text: String,
+    distance: Int,
+    hasActive: Boolean,
+    browsing: Boolean,
+    animated: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val active = hasActive && distance == 0
+    val motion = MaterialTheme.motionScheme
+    val targetAlpha = when {
+        active -> 1f
+        browsing -> 0.78f
+        !hasActive -> 0.68f
+        distance == 1 -> 0.62f
+        else -> 0.42f
+    }
+    val alpha by animateFloatAsState(
+        targetAlpha,
+        if (animated) motion.defaultEffectsSpec() else snap(),
+        label = "transcriptAlpha",
+    )
+    val scale by animateFloatAsState(
+        if (active) ActiveTranscriptScale else 1f,
+        if (animated) motion.defaultSpatialSpec() else snap(),
+        label = "transcriptScale",
+    )
+    val baseColor = MaterialTheme.colorScheme.onSurface
+    val color by animateColorAsState(
+        if (active) MaterialTheme.colorScheme.primary else baseColor,
+        if (animated) motion.defaultEffectsSpec() else snap(),
+        label = "transcriptColor",
+    )
+
+    // Keep identical font weight across states and apply scale via graphicsLayer so wrapping never shifts row height.
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = TranscriptRowInset)
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(
+                start = PlayerPagePadding - TranscriptRowInset,
+                end = PlayerPagePadding - TranscriptRowInset + 8.dp,
+                top = 8.dp,
+                bottom = 8.dp,
+            ),
     ) {
-        items(keyedCues, key = { it.key }) { item ->
-            val cue = item.cue
-            val isActive = item.key == activeKey
-
-            // Keep identical font weight between active and inactive lines so text wrapping never shifts height.
-            Text(
-                text = cue.text,
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
-                color = if (isActive) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
+            color = color,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    this.alpha = alpha
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(
-                        if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                        else Color.Transparent,
-                    )
-                    .combinedClickable(
-                        onClick = {
-                            optimisticSeekMs = cue.startMs
-                            manualBrowseUntilMs = SystemClock.elapsedRealtime() + UserScrollPauseMs
-                            onSeek(cue.startMs)
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongPressCue(cue)
-                        },
-                    )
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/** Soft fade at the top and bottom edges so transcript lines melt out instead of clipping abruptly. */
+private fun Modifier.transcriptFade(): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    TranscriptFadeEdge to Color.Black,
+                    1f - TranscriptFadeEdge to Color.Black,
+                    1f to Color.Transparent,
+                ),
+                blendMode = BlendMode.DstIn,
             )
         }
+
+private fun LazyListLayoutInfo.transcriptAnchorOffset(): Int =
+    viewportStartOffset + ((viewportEndOffset - viewportStartOffset) * TranscriptAnchor).toInt()
+
+private suspend fun LazyListState.anchorTranscript(index: Int, spec: AnimationSpec<Float>?) {
+    repeat(2) {
+        val info = layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+        if (item == null) {
+            scrollToItem(index)
+            withFrameNanos { }
+            return@repeat
+        }
+        val delta = (item.offset + item.size / 2 - info.transcriptAnchorOffset()).toFloat()
+        if (abs(delta) < 1f) return
+        if (spec == null) scrollBy(delta) else animateScrollBy(delta, spec)
+        return
     }
 }
 
