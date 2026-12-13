@@ -150,21 +150,30 @@ internal fun TranscriptPanel(
     val glossaryEntries = allGlossaries[albumId]?.entries.orEmpty()
 
     var showDownloadPrompt by remember { mutableStateOf(false) }
+    var showAutoTranscribePrompt by remember { mutableStateOf(false) }
     var pendingAutoStart by remember(trackId) { mutableStateOf(false) }
     var quickFixCue by remember(trackId) { mutableStateOf<TranscriptCue?>(null) }
+
+    fun startManualTranscribe() {
+        onRequestTranscribe()
+        if (speech?.shouldPromptAutoTranscribe() == true) {
+            speech.markAutoTranscribePrompted()
+            showAutoTranscribePrompt = true
+        }
+    }
 
     // Once the offline speech pack finishes downloading after the listener requested transcription, start automatically.
     LaunchedEffect(modelState, pendingAutoStart) {
         if (pendingAutoStart && modelState is ModelDownloadState.Ready) {
             pendingAutoStart = false
-            onRequestTranscribe()
+            startManualTranscribe()
         }
     }
 
     fun triggerTranscribe() {
         if (speech == null) return
         when (modelState) {
-            is ModelDownloadState.Ready -> onRequestTranscribe()
+            is ModelDownloadState.Ready -> startManualTranscribe()
             is ModelDownloadState.Downloading -> pendingAutoStart = true
             ModelDownloadState.NotInstalled, is ModelDownloadState.Failed -> showDownloadPrompt = true
         }
@@ -267,6 +276,27 @@ internal fun TranscriptPanel(
                     speech.models.startDownload()
                 }) {
                     Text(stringResource(R.string.transcript_speech_download_action))
+                }
+            },
+        )
+    }
+
+    if (showAutoTranscribePrompt && speech != null) {
+        XmAlertDialog(
+            onDismissRequest = { showAutoTranscribePrompt = false },
+            title = { Text(stringResource(R.string.transcript_speech_auto_prompt_title)) },
+            text = { Text(stringResource(R.string.transcript_speech_auto_prompt_body)) },
+            dismissButton = {
+                TextButton(onClick = { showAutoTranscribePrompt = false }) {
+                    Text(stringResource(R.string.transcript_speech_auto_prompt_dismiss))
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showAutoTranscribePrompt = false
+                    speech.setAutoTranscribe(true)
+                }) {
+                    Text(stringResource(R.string.transcript_speech_auto_prompt_enable))
                 }
             },
         )

@@ -45,7 +45,7 @@ class TranscriptManager(
     val store = GeneratedTranscriptStore(context)
 
     private val preferences = context.applicationContext.getSharedPreferences(PrefsName, Context.MODE_PRIVATE)
-    private val mutableAutoTranscribe = MutableStateFlow(preferences.getBoolean(AutoTranscribeKey, true))
+    private val mutableAutoTranscribe = MutableStateFlow(preferences.getBoolean(AutoTranscribeKey, false))
     /** Whether missing official transcripts should be transcribed automatically while in the foreground. */
     val autoTranscribe: StateFlow<Boolean> = mutableAutoTranscribe.asStateFlow()
 
@@ -67,10 +67,24 @@ class TranscriptManager(
     val states: StateFlow<Map<String, EpisodeTranscriptionState>> = mutableStates.asStateFlow()
 
     fun setAutoTranscribe(enabled: Boolean) {
+        if (enabled && !preferences.getBoolean(AutoTranscribePromptedKey, false)) {
+            preferences.edit().putBoolean(AutoTranscribePromptedKey, true).apply()
+        }
         if (mutableAutoTranscribe.value == enabled) return
         mutableAutoTranscribe.value = enabled
         preferences.edit().putBoolean(AutoTranscribeKey, enabled).apply()
         if (!enabled) pauseAutoIfRunning()
+    }
+
+    /** True once per install: when auto-transcribe is still off and the user has not yet seen the opt-in prompt. */
+    fun shouldPromptAutoTranscribe(): Boolean =
+        !mutableAutoTranscribe.value && !preferences.getBoolean(AutoTranscribePromptedKey, false)
+
+    /** Permanently records that the one-time auto-transcribe prompt has been shown. */
+    fun markAutoTranscribePrompted() {
+        if (!preferences.getBoolean(AutoTranscribePromptedKey, false)) {
+            preferences.edit().putBoolean(AutoTranscribePromptedKey, true).apply()
+        }
     }
 
     /** True when the user stopped, deleted, or failed an automatic run on [trackId] during this session. */
@@ -415,6 +429,7 @@ class TranscriptManager(
     companion object {
         private const val PrefsName = "speech-settings"
         private const val AutoTranscribeKey = "auto_transcribe"
+        private const val AutoTranscribePromptedKey = "auto_transcribe_prompted"
         private const val PartialSaveBatch = 20
         private const val IdleReleaseMs = 90_000L
     }
