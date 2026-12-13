@@ -132,7 +132,11 @@ class PlaybackArbiter(
 
     /** The one player is attached here, so both kinds see it come and go together. */
     internal fun attach(player: ExoPlayer) {
-        episodes.attach(player, cacheSourceFactory(appContext, audioDataSource(), cache))
+        episodes.attach(
+            player = player,
+            prefetchTransport = prefetchTransport(appContext, cache),
+            transitionWakeLock = TransitionWakeLock(appContext),
+        )
         songs.attach(player)
         watch(player)
     }

@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -187,6 +188,12 @@ internal fun PlayerTranscriptSettingsSheet(
                     role = Role.Switch,
                     onClick = { speech.setAutoTranscribe(!autoTranscribe) },
                     trailing = { Switch(checked = autoTranscribe, onCheckedChange = null) },
+                )
+
+                SettingsDivider()
+                SpeakerSeparationRow(
+                    speech = speech,
+                    showPackRowWhenIdle = false,
                 )
 
                 SettingsDivider()
@@ -439,7 +446,116 @@ private fun pronounOptionString(pronoun: GlossaryPronoun): Int = when (pronoun) 
 }
 
 @Composable
+internal fun SpeakerSeparationRow(
+    speech: TranscriptManager,
+    showPackRowWhenIdle: Boolean,
+) {
+    val context = LocalContext.current
+    val enabled by speech.speakerSeparation.collectAsStateWithLifecycle()
+    val speakerState by speech.speakerModels.state.collectAsStateWithLifecycle()
+    var showDownloadPrompt by remember { mutableStateOf(false) }
+    var pendingEnable by remember { mutableStateOf(false) }
+
+    LaunchedEffect(speakerState, pendingEnable) {
+        if (pendingEnable && speakerState is ModelDownloadState.Ready) {
+            pendingEnable = false
+            speech.setSpeakerSeparation(true)
+        } else if (pendingEnable && speakerState is ModelDownloadState.Failed) {
+            pendingEnable = false
+        }
+    }
+
+    val effectiveChecked = enabled && speakerState is ModelDownloadState.Ready
+    SettingsRow(
+        title = stringResource(R.string.settings_speech_speaker_separation),
+        icon = XmIcons.Outlined.Person,
+        supporting = stringResource(R.string.settings_speech_speaker_separation_hint),
+        role = Role.Switch,
+        onClick = {
+            if (effectiveChecked) {
+                pendingEnable = false
+                speech.setSpeakerSeparation(false)
+            } else {
+                when (speakerState) {
+                    is ModelDownloadState.Ready -> speech.setSpeakerSeparation(true)
+                    is ModelDownloadState.Downloading -> pendingEnable = true
+                    ModelDownloadState.NotInstalled, is ModelDownloadState.Failed -> showDownloadPrompt = true
+                }
+            }
+        },
+        trailing = { Switch(checked = effectiveChecked, onCheckedChange = null) },
+    )
+
+    val showPackRow = showPackRowWhenIdle || speakerState !is ModelDownloadState.NotInstalled
+    if (showPackRow) {
+        SettingsDivider()
+        ModelPackStatusRow(
+            titleRes = R.string.settings_speech_speaker_pack,
+            downloadingTextRes = R.string.transcript_speaker_downloading,
+            modelState = speakerState,
+            packSizeLabel = Formatter.formatShortFileSize(context, speech.speakerModels.packSizeBytes),
+            onDownload = {
+                pendingEnable = true
+                speech.speakerModels.startDownload()
+            },
+            onCancel = {
+                pendingEnable = false
+                speech.speakerModels.cancelDownload()
+            },
+            onDelete = {
+                pendingEnable = false
+                speech.deleteSpeakerModel()
+            },
+        )
+    }
+
+    if (showDownloadPrompt) {
+        val sizeLabel = Formatter.formatShortFileSize(context, speech.speakerModels.packSizeBytes)
+        XmAlertDialog(
+            onDismissRequest = { showDownloadPrompt = false },
+            title = { Text(stringResource(R.string.transcript_speaker_need_model_title)) },
+            text = { Text(stringResource(R.string.transcript_speaker_need_model_body, sizeLabel)) },
+            dismissButton = {
+                TextButton(onClick = { showDownloadPrompt = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showDownloadPrompt = false
+                    pendingEnable = true
+                    speech.speakerModels.startDownload()
+                }) {
+                    Text(stringResource(R.string.transcript_speech_download_action))
+                }
+            },
+        )
+    }
+}
+
+@Composable
 internal fun SpeechPackStatusRow(
+    modelState: ModelDownloadState,
+    packSizeLabel: String,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    ModelPackStatusRow(
+        titleRes = R.string.settings_speech_pack,
+        downloadingTextRes = R.string.transcript_speech_downloading,
+        modelState = modelState,
+        packSizeLabel = packSizeLabel,
+        onDownload = onDownload,
+        onCancel = onCancel,
+        onDelete = onDelete,
+    )
+}
+
+@Composable
+private fun ModelPackStatusRow(
+    titleRes: Int,
+    downloadingTextRes: Int,
     modelState: ModelDownloadState,
     packSizeLabel: String,
     onDownload: () -> Unit,
@@ -450,7 +566,7 @@ internal fun SpeechPackStatusRow(
     Column(Modifier.fillMaxWidth()) {
         when (modelState) {
             ModelDownloadState.NotInstalled -> SettingsRow(
-                title = stringResource(R.string.settings_speech_pack),
+                title = stringResource(titleRes),
                 icon = XmIcons.Outlined.Download,
                 supporting = stringResource(R.string.settings_speech_pack_not_installed, packSizeLabel),
                 onClick = onDownload,
@@ -458,10 +574,10 @@ internal fun SpeechPackStatusRow(
             is ModelDownloadState.Downloading -> {
                 val pct = (modelState.progress * 100f).toInt().coerceIn(0, 100)
                 SettingsRow(
-                    title = stringResource(R.string.settings_speech_pack),
+                    title = stringResource(titleRes),
                     icon = XmIcons.Outlined.Downloading,
                     supporting = stringResource(
-                        R.string.transcript_speech_downloading,
+                        downloadingTextRes,
                         Formatter.formatShortFileSize(context, modelState.downloadedBytes),
                         Formatter.formatShortFileSize(context, modelState.totalBytes),
                     ),
@@ -485,7 +601,7 @@ internal fun SpeechPackStatusRow(
                 )
             }
             is ModelDownloadState.Ready -> SettingsRow(
-                title = stringResource(R.string.settings_speech_pack),
+                title = stringResource(titleRes),
                 icon = XmIcons.Outlined.DownloadDone,
                 supporting = stringResource(
                     R.string.settings_speech_pack_ready,
@@ -498,7 +614,7 @@ internal fun SpeechPackStatusRow(
                 },
             )
             is ModelDownloadState.Failed -> SettingsRow(
-                title = stringResource(R.string.settings_speech_pack),
+                title = stringResource(titleRes),
                 icon = XmIcons.Outlined.ErrorOutline,
                 supporting = stringResource(modelErrorString(modelState.error)),
                 onClick = onDownload,

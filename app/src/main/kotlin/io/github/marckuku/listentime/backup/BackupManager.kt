@@ -25,6 +25,7 @@ class BackupManager(private val app: XmApplication) {
             albumAudio = app.albumAudio.exportAll(),
             glossaries = app.speech.glossaries.allModified(),
             autoTranscribe = app.speech.autoTranscribe.value,
+            speakerSeparation = app.speech.speakerSeparation.value,
         )
         val listens = app.listens.exportAll()
         val bookmarks = app.bookmarks.all()
@@ -83,6 +84,7 @@ class BackupManager(private val app: XmApplication) {
             s.albumAudio?.let(app.albumAudio::replaceAll)
             s.glossaries?.let(app.speech.glossaries::replaceAll)
             s.autoTranscribe?.let(app.speech::setAutoTranscribe)
+            s.speakerSeparation?.let(app.speech::setSpeakerSeparation)
         }
 
         draft.listens?.let { app.listens.replaceAll(it) }

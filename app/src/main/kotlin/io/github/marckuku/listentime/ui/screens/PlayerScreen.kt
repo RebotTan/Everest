@@ -72,7 +72,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -98,8 +97,6 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.media.BookmarkEpisode
-import io.github.marckuku.listentime.core.media.EpisodeAudioSource
-import io.github.marckuku.listentime.core.media.EpisodeMediaCache
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.media.PlaybackQueueState
@@ -112,6 +109,7 @@ import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
 import io.github.marckuku.listentime.core.speech.TranscriptManager
+import io.github.marckuku.listentime.speech.AutoTranscriptCoordinator
 import io.github.marckuku.listentime.library.CommentActions
 import io.github.marckuku.listentime.library.LibraryActions
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
@@ -138,7 +136,7 @@ internal fun PlayerSheet(
     onAccounts: () -> Unit,
     transcript: XmlyTranscript? = null,
     speech: TranscriptManager? = null,
-    episodeCache: EpisodeMediaCache? = null,
+    transcriptCoordinator: AutoTranscriptCoordinator? = null,
     libraryActions: LibraryActions? = null,
     comments: CommentActions? = null,
     downloads: DownloadActions? = null,
@@ -197,50 +195,22 @@ internal fun PlayerSheet(
         var hasOfficialTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
         var preferGeneratedTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
         fun startEpisodeTranscription(target: PlaybackSelection, resetExisting: Boolean = false) {
-            val manager = speech ?: return
-            val cache = episodeCache ?: return
-            val audio = playback.transcriptAudioSource(target.album.id, target.track.id, cache)
-            when (audio) {
-                null -> manager.reportAudioUnavailable(target.track.id)
-                is EpisodeAudioSource.LocalFile -> manager.transcribeFile(
-                    albumId = target.album.id,
-                    trackId = target.track.id,
-                    file = audio.file,
-                    anchorPositionMs = state.positionMs,
-                    manual = true,
-                    resetExisting = resetExisting,
-                )
-                is EpisodeAudioSource.CachedStream -> {
-                    val followBuffer = !audio.fullyCached
-                    manager.transcribeCacheStream(
-                        albumId = target.album.id,
-                        trackId = target.track.id,
-                        anchorPositionMs = state.positionMs,
-                        followBuffer = followBuffer,
-                        playbackPositionProvider = { playback.state.value.positionMs },
-                        manual = true,
-                        resetExisting = resetExisting,
-                    ) { shouldAbort, onWaitingChanged ->
-                        cache.openCacheOnlyDataSource(
-                            cacheKey = audio.cacheKey,
-                            followBuffer = followBuffer,
-                            shouldAbort = shouldAbort,
-                            onWaitingChanged = onWaitingChanged,
-                        )
-                    }
-                }
-            }
+            transcriptCoordinator?.startManual(
+                albumId = target.album.id,
+                trackId = target.track.id,
+                anchorPositionMs = state.positionMs,
+                resetExisting = resetExisting,
+            )
         }
         val episodeDownload = episode?.let { current -> downloadTasks.firstOrNull { it.trackId == current.track.id } }
         // 播放, 文稿 and 评论 are three pages a finger can swipe between; the headings follow the swipe.
         val pager = rememberPagerState { PlayerPage.entries.size }
-        val app = LocalContext.current.applicationContext as? io.github.marckuku.listentime.XmApplication
         val currentPagerPage = PlayerPage.entries[pager.currentPage]
-        LaunchedEffect(currentPagerPage, episode?.track?.id) {
-            app?.autoTranscript?.setTranscriptPageVisible(episode != null && currentPagerPage == PlayerPage.Transcript)
+        LaunchedEffect(currentPagerPage, episode?.track?.id, transcriptCoordinator) {
+            transcriptCoordinator?.setTranscriptPageVisible(episode != null && currentPagerPage == PlayerPage.Transcript)
         }
-        DisposableEffect(app) {
-            onDispose { app?.autoTranscript?.setTranscriptPageVisible(false) }
+        DisposableEffect(transcriptCoordinator) {
+            onDispose { transcriptCoordinator?.setTranscriptPageVisible(false) }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (episode?.coverUrl != null) {
@@ -288,7 +258,7 @@ internal fun PlayerSheet(
                                         speech = speech,
                                         preferGenerated = preferGeneratedTranscript,
                                         fetchOfficial = { id, force ->
-                                            app?.autoTranscript?.officialManuscript(id, forceRefresh = force)
+                                            transcriptCoordinator?.officialManuscript(id, forceRefresh = force)
                                                 ?: transcript.manuscript(id)
                                         },
                                         onOfficialLoaded = { hasOfficialTranscript = it },

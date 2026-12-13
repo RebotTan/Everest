@@ -9,9 +9,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.marckuku.listentime.core.account.AccountRepository
 import io.github.marckuku.listentime.core.account.UsageLedger
@@ -26,16 +23,12 @@ import io.github.marckuku.listentime.core.protocol.XmlyAlbum
 import io.github.marckuku.listentime.core.protocol.XmlyHistory
 import io.github.marckuku.listentime.core.protocol.XmlyPlayback
 import io.github.marckuku.listentime.core.protocol.XmlySkip
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -44,7 +37,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -81,6 +73,8 @@ class PlaybackController(
         var startPositionMs: Long,
     ) {
         var observation: PlaybackProgress? = null
+        /** Set once audible playback has actually run on this source (survives cloud-restore observation resets). */
+        var everPlayed = false
         var checkpoint: PlaybackProgress? = null
         var checkpointAt = SystemClock.elapsedRealtime()
         /** Set once the listener chose to hear the outro by seeking into it, or once the outro ended the episode. */
@@ -92,37 +86,38 @@ class PlaybackController(
         var chosenStartMs: Long? = null
     }
 
-    /**
-     * The next episode's link, asked for while the one playing nears its end so that switching to it does not ask again.
-     * It is one-shot and belongs to the album and account it was read for; a link older than [PrefetchTtlMs] is not
-     * trusted, and playing asks afresh instead.
-     */
-    private class Prefetched(
-        val trackId: String,
-        val albumId: String,
-        val at: Long,
-        val link: Deferred<PlaybackAuthorization?>,
-    )
-
-    private data class QueueChoice(
-        val queue: AlbumPlaybackQueue,
-        val target: Track?,
-        val keepLoaded: Boolean = false,
-        val positionMs: Long? = null,
-        /** Episodes a check for new ones found; null when the queue changed for another reason. */
-        val added: Int? = null,
-    )
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val ordered = Mutex()
-    private val cacheWrite = Mutex()
     private val engine = MutableStateFlow<ExoPlayer?>(null)
     /** Wired by [PlaybackArbiter]: music stops when an episode takes the player. */
     internal var stopMusic: () -> Unit = {}
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
-    private val mutableQueue = MutableStateFlow(PlaybackQueueState())
-    val queue = mutableQueue.asStateFlow()
+
+    private val queueCoordinator = AlbumQueueCoordinator(
+        accounts = accounts,
+        resolver = resolver,
+        catalogue = catalogue,
+        awaitLedger = awaitLedger,
+        scope = scope,
+        errorCodeOf = ::errorCode,
+        canMutate = { accountChanges == 0 },
+    )
+    val queue = queueCoordinator.state
+
+    private val prefetcher = EpisodePrefetcher(
+        scope = scope,
+        resolveLink = { trackId -> resolver.resolve(trackId, accounts.primaryCredentials(), ledger::queryQuota) },
+    )
+
+    private val sleepController = SleepTimerController(
+        readMinutes = sleep::minutes,
+        saveMinutes = sleep::setMinutes,
+        scope = scope,
+        onExpire = ::pause,
+    )
+    val sleepTimer = sleepController.state
+
     private val mutableSpeed = MutableStateFlow(1f)
     /** The speed of the album that is loaded. */
     val speed = mutableSpeed.asStateFlow()
@@ -131,38 +126,19 @@ class PlaybackController(
     val volume = mutableVolume.asStateFlow()
     private val mutableMuted = MutableStateFlow(false)
     val muted = mutableMuted.asStateFlow()
-    private val mutableSleep = MutableStateFlow(SleepTimerState())
-    val sleepTimer = mutableSleep.asStateFlow()
     private val mutableSkip = MutableStateFlow(AlbumSkip())
     /** The intro and outro skipped for the album that is loaded. */
     val skip = mutableSkip.asStateFlow()
 
     private var revision = 0L
     private var command: Job? = null
-    private var albumQueue: AlbumPlaybackQueue? = null
-    private var queueWork: Job? = null
-    private var queueIntent = 0L
-    private var paging: Job? = null
-    private var pagingIntent = 0L
     private var clock: Job? = null
-    private var sleepJob: Job? = null
     private var sampling: Job? = null
     private var opened: OpenSource? = null
     private var cloudRestore: Job? = null
     private var cloudIntent = 0L
-    /** The next episode's link and cache, read near the end of the one playing so switching to it barely waits. */
-    private var prefetch: Prefetched? = null
-    /** The audio of the next episode being written to the cache, apart from its link so that switching waits for neither. */
-    private var prefetchCache: Job? = null
-    /**
-     * The writer filling the cache, so it can be told to stop. It polls this, where an interrupted thread would keep
-     * reading: the cache holds one writer per episode, and playback takes that place the moment it opens it.
-     */
-    private var prefetchWriter: CacheWriter? = null
-    /** Writes the next episode into the cache; set by [attach] from the player's own data source. */
-    private var cacheWriter: CacheDataSource.Factory? = null
-    /** The revision the next episode was already cached for; the episode after it is not asked again. */
-    private var prefetchedFor = -1L
+    /** Short-lived wake lock holding the CPU awake across the STATE_ENDED -> next episode prepare() transition. */
+    private var transitionWakeLock: TransitionWakeLock? = null
     private var restoreProgressOnRetry = false
     /** The account of an episode that is not loaded (restored, or left by a detached service). Its bookmarks stay with it until play. */
     private var pendingAccount: String? = null
@@ -208,9 +184,14 @@ class PlaybackController(
      * [cacheWriter] writes the beginning of an episode into the disk cache ahead of play, built from the player's own
      * data source so the same redirects and headers apply. Null keeps only what playing itself caches.
      */
-    internal fun attach(player: ExoPlayer, cacheWriter: CacheDataSource.Factory? = null) {
+    internal fun attach(
+        player: ExoPlayer,
+        prefetchTransport: PrefetchTransport? = null,
+        transitionWakeLock: TransitionWakeLock? = null,
+    ) {
         check(engine.value == null)
-        this.cacheWriter = cacheWriter
+        prefetcher.attach(prefetchTransport)
+        this.transitionWakeLock = transitionWakeLock
         player.addListener(listener)
         engine.value = player
         clock = scope.launch {
@@ -245,15 +226,16 @@ class PlaybackController(
 
     internal fun detach(player: ExoPlayer) {
         if (engine.value !== player) return
-        cancelQueueWork()
+        queueCoordinator.cancelWork()
         val position = if (isCurrent(player)) player.currentPosition.coerceAtLeast(0) else mutableState.value.positionMs
         val request = supersede()
         player.removeListener(listener)
         engine.value = null
         pendingAccount = opened?.authorization?.accountIdentity ?: pendingAccount
         opened = null
-        dropPrefetch()
-        prefetchedFor = -1L
+        prefetcher.detach()
+        transitionWakeLock?.release()
+        transitionWakeLock = null
         clock?.cancel()
         val current = mutableState.value
         if (current.phase != PlaybackPhase.Failed && current.selection != null) {
@@ -269,13 +251,15 @@ class PlaybackController(
         val loaded = current.selection?.takeIf { it.track.id == track.id && it.album.id == detail.album.id } != null
         if (!loaded) cancelCloudRestore()
         // With a failed queue, tapping the loaded episode rebuilds the queue and keeps it playing.
-        if (loaded && mutableQueue.value.errorCode == null) {
-            cancelQueueWork()
+        if (loaded && queue.value.errorCode == null) {
+            queueCoordinator.cancelWork()
             resumeAt()
             return
         }
         // Resolve the official page before replacing the queue or stopping current audio.
-        readQueue { credentials -> readChoice(detail, track.id, track, credentials, keepLoaded = loaded) }
+        queueCoordinator.readQueue(onApplied = ::applyQueueChoice) { credentials ->
+            queueCoordinator.readChoice(detail, track.id, track, credentials, keepLoaded = loaded)
+        }
     }
 
     /**
@@ -286,12 +270,14 @@ class PlaybackController(
         if (accountChanges > 0) return
         val selection = mutableState.value.selection
         val loaded = selection != null && selection.track.id == trackId && selection.album.id == albumId
-        if (loaded && mutableQueue.value.errorCode == null) {
+        if (loaded && queue.value.errorCode == null) {
             seekOrReopen(positionMs)
             return
         }
         cancelCloudRestore()
-        readQueue { credentials -> readChoice(catalogue.detail(albumId), trackId, null, credentials, positionMs = positionMs) }
+        queueCoordinator.readQueue(onApplied = ::applyQueueChoice) { credentials ->
+            queueCoordinator.readChoice(catalogue.detail(albumId), trackId, null, credentials, positionMs = positionMs)
+        }
     }
 
     /**
@@ -302,13 +288,15 @@ class PlaybackController(
         if (accountChanges > 0) return
         val selection = mutableState.value.selection
         val loaded = selection != null && selection.track.id == trackId && selection.album.id == albumId
-        if (loaded && mutableQueue.value.errorCode == null) {
-            cancelQueueWork()
+        if (loaded && queue.value.errorCode == null) {
+            queueCoordinator.cancelWork()
             resumeAt()
             return
         }
         cancelCloudRestore()
-        readQueue { credentials -> readChoice(catalogue.detail(albumId), trackId, null, credentials, keepLoaded = loaded) }
+        queueCoordinator.readQueue(onApplied = ::applyQueueChoice) { credentials ->
+            queueCoordinator.readChoice(catalogue.detail(albumId), trackId, null, credentials, keepLoaded = loaded)
+        }
     }
 
     /**
@@ -316,45 +304,16 @@ class PlaybackController(
      * What is playing is left alone; a queue rebuilt in the meantime wins over the page.
      */
     fun loadMoreQueue(forward: Boolean) {
-        if (accountChanges > 0 || queueWork != null || paging != null) return
-        val snapshot = albumQueue ?: return
-        if (if (forward) !snapshot.hasLaterPage else !snapshot.hasEarlierPage) return
-        val page = if (forward) snapshot.lastPage + 1 else snapshot.firstPage - 1
-        val intent = ++pagingIntent
-        mutableQueue.value = mutableQueue.value.copy(pagingForward = forward, pagingErrorCode = null)
-        paging = scope.launch(Dispatchers.Main) {
-            try {
-                awaitLedger()
-                val credentials = accounts.primaryCredentials()
-                val window = snapshot.merge(page, readAlbumPage(snapshot.detail, page, credentials))
-                currentCoroutineContext().ensureActive()
-                if (intent != pagingIntent || albumQueue !== snapshot || queueWork != null) return@launch
-                if (credentials?.cacheIdentity != accounts.primaryCredentials()?.cacheIdentity) throw XmlyException("account_mismatch")
-                applyQueueChoice(QueueChoice(window, null))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (intent == pagingIntent && albumQueue === snapshot) {
-                    mutableQueue.value = mutableQueue.value.copy(pagingErrorCode = errorCode(failure), pagingErrorForward = forward)
-                }
-            } finally {
-                if (intent == pagingIntent) {
-                    paging = null
-                    if (mutableQueue.value.pagingForward != null) mutableQueue.value = mutableQueue.value.copy(pagingForward = null)
-                }
-            }
-        }
+        queueCoordinator.loadMore(forward = forward, onApplied = ::applyQueueChoice)
     }
 
     fun playQueued(trackId: String) {
         if (accountChanges > 0) return
-        val snapshot = albumQueue ?: return
-        val target = snapshot.items.firstOrNull { it.id == trackId } ?: return
-        cancelQueueWork()
+        val choice = queueCoordinator.selectInWindow(trackId) ?: return
         if (mutableState.value.selection?.track?.id == trackId) {
             resumeAt()
         } else {
-            applyQueueChoice(QueueChoice(snapshot, target))
+            applyQueueChoice(choice)
         }
     }
 
@@ -362,145 +321,56 @@ class PlaybackController(
 
     fun nextEpisode() = moveEpisode(forward = true)
 
-    private fun moveEpisode(forward: Boolean) {
-        if (accountChanges > 0 || queueWork != null) return
-        val snapshot = albumQueue ?: return
-        val current = mutableState.value.selection?.track ?: return
-        cancelCloudRestore()
-        snapshot.neighbor(current.id, forward)?.let { next ->
-            cancelQueueWork()
-            applyQueueChoice(QueueChoice(snapshot, next))
+    private fun moveEpisode(forward: Boolean, fromAutoAdvance: Boolean = false) {
+        val current = mutableState.value.selection?.track
+        if (current == null) {
+            if (fromAutoAdvance) transitionWakeLock?.release()
             return
         }
-        if (!forward && current.officialPosition == 1) {
-            cancelQueueWork()
-            applyQueueChoice(QueueChoice(snapshot, current, positionMs = 0))
-            return
-        }
-        readQueue { credentials ->
-            var window = snapshot.recheckEdge(forward)
-            if (forward && window.refreshTailFirst) {
-                val tail = window.lastPage
-                window = window.merge(tail, readAlbumPage(window.detail, tail, credentials))
-            } else if (!forward) {
-                val head = AlbumPlaybackQueue.pageFor(window.items.first())
-                window = window.refreshHead(readAlbumPage(window.detail, head, credentials))
-            }
-            var target = window.neighbor(current.id, forward)
-            while (target == null && if (forward) window.hasLaterPage else window.hasEarlierPage) {
-                val page = if (forward) window.lastPage + 1 else window.firstPage - 1
-                window = window.merge(page, readAlbumPage(window.detail, page, credentials))
-                target = window.neighbor(current.id, forward)
-            }
-            if (!forward && target == null) QueueChoice(window, current, positionMs = 0) else QueueChoice(window, target)
-        }
+        queueCoordinator.move(
+            current = current,
+            forward = forward,
+            fromAutoAdvance = fromAutoAdvance,
+            onBeforeMove = ::cancelCloudRestore,
+            onApplied = ::applyQueueChoice,
+            onAutoAdvanceError = { code ->
+                transitionWakeLock?.release()
+                val stateNow = mutableState.value
+                if (stateNow.selection != null && stateNow.phase == PlaybackPhase.Ended) {
+                    mutableState.value = stateNow.copy(
+                        phase = PlaybackPhase.Failed,
+                        wantsToPlay = false,
+                        canSeek = false,
+                        errorCode = code,
+                    )
+                }
+            },
+            onNoAction = {
+                if (fromAutoAdvance) transitionWakeLock?.release()
+            },
+        )
     }
 
     /** Looks for episodes the album gained since the queue was built. What is playing is left alone. */
     fun checkNewEpisodes() {
-        if (accountChanges > 0 || queueWork != null) return
-        val snapshot = albumQueue ?: return
-        readQueue { credentials ->
-            var window = snapshot.recheckEdge(forward = true)
-            if (window.refreshTailFirst) {
-                val tail = window.lastPage
-                window = window.merge(tail, readAlbumPage(window.detail, tail, credentials))
-            }
-            while (window.hasLaterPage) {
-                val page = window.lastPage + 1
-                window = window.merge(page, readAlbumPage(window.detail, page, credentials))
-            }
-            QueueChoice(window, null, added = window.items.size - snapshot.items.size)
-        }
-    }
-
-    private suspend fun readAlbumPage(detail: AlbumDetail, page: Int, credentials: Credentials?) =
-        catalogue.episodePage(detail.album.id, page, ascending = true, recordDescending = detail.recordDescending, credentials = credentials)
-
-    /** The queue around one episode. A saved position, when given, is where it starts instead of the saved progress. */
-    private suspend fun readChoice(
-        detail: AlbumDetail,
-        trackId: String,
-        known: Track?,
-        credentials: Credentials?,
-        keepLoaded: Boolean = false,
-        positionMs: Long? = null,
-    ): QueueChoice {
-        // The page comes from the episode's own position, so a track without one is looked up first.
-        val hint = if (known != null && (known.officialPosition != null || known.orderNo != null)) {
-            known
-        } else {
-            resolver.trackMetadata(trackId, credentials)
-        }
-        val page = AlbumPlaybackQueue.pageFor(hint)
-        val result = readAlbumPage(detail, page, credentials)
-        val queue = AlbumPlaybackQueue.start(detail, hint, page, result)
-        return QueueChoice(queue, queue.items.first { it.id == trackId }, keepLoaded = keepLoaded, positionMs = positionMs)
-    }
-
-    private fun readQueue(read: suspend (Credentials?) -> QueueChoice) {
-        cancelQueueWork()
-        val intent = queueIntent
-        mutableQueue.value = mutableQueue.value.copy(isLoading = true)
-        queueWork = scope.launch(Dispatchers.Main) {
-            try {
-                awaitLedger()
-                val credentials = accounts.primaryCredentials()
-                val choice = read(credentials)
-                val currentCredentials = accounts.primaryCredentials()
-                currentCoroutineContext().ensureActive()
-                if (intent != queueIntent) return@launch
-                if (credentials?.cacheIdentity != currentCredentials?.cacheIdentity) throw XmlyException("account_mismatch")
-                queueWork = null
-                applyQueueChoice(choice)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (intent == queueIntent) {
-                    queueWork = null
-                    mutableQueue.value = mutableQueue.value.copy(isLoading = false, errorCode = errorCode(failure))
-                }
-            } finally {
-                if (intent == queueIntent && queueWork != null) {
-                    queueWork = null
-                    mutableQueue.value = mutableQueue.value.copy(isLoading = false)
-                }
-            }
-        }
-    }
-
-    private fun cancelQueueWork() {
-        queueIntent++
-        queueWork?.cancel()
-        queueWork = null
-        val state = mutableQueue.value
-        if (state.isLoading || state.errorCode != null) mutableQueue.value = state.copy(isLoading = false, errorCode = null)
+        queueCoordinator.checkNewEpisodes(onApplied = ::applyQueueChoice)
     }
 
     private fun clearQueue() {
-        cancelQueueWork()
-        dropPrefetch()
-        pagingIntent++
-        paging?.cancel()
-        paging = null
+        queueCoordinator.clear()
+        prefetcher.drop()
         pendingAccount = null
-        albumQueue = null
-        mutableQueue.value = PlaybackQueueState()
     }
 
     private fun applyQueueChoice(choice: QueueChoice) {
-        albumQueue = choice.queue
         val target = choice.target
         val currentId = target?.id ?: mutableState.value.selection?.track?.id
         if (currentId != null) rememberSession(choice.queue, currentId)
-        mutableQueue.value = PlaybackQueueState(
-            items = choice.queue.items, currentTrackId = currentId,
-            hasNext = currentId != null && choice.queue.hasNext(currentId),
-            addedCount = choice.added,
-            reachedEnd = !choice.queue.hasLaterPage,
-            hasEarlier = choice.queue.hasEarlierPage,
-        )
-        if (target == null) return
+        queueCoordinator.publishWindow(choice.queue, currentId, added = choice.added)
+        if (target == null) {
+            transitionWakeLock?.release()
+            return
+        }
         val album = choice.queue.detail.album
         val loaded = mutableState.value.selection?.takeIf { it.track.id == target.id && it.album.id == album.id }
         if (choice.keepLoaded && loaded != null) {
@@ -532,7 +402,7 @@ class PlaybackController(
     private fun restoreSession() {
         val version = sessionVersion
         val request = revision
-        val intent = queueIntent
+        val intent = queueCoordinator.currentIntent
         scope.launch {
             try {
                 awaitLedger()
@@ -543,17 +413,13 @@ class PlaybackController(
                     ?: return@launch
                 val track = queue.items.firstOrNull { it.id == saved.trackId } ?: return@launch
                 val local = progress.latest(saved.account, track.id)
-                if (version != sessionVersion || request != revision || intent != queueIntent || queueWork != null ||
-                    accountChanges > 0 || mutableState.value.selection != null
+                if (version != sessionVersion || request != revision || intent != queueCoordinator.currentIntent ||
+                    queueCoordinator.isBusy || accountChanges > 0 || mutableState.value.selection != null
                 ) return@launch
                 val album = queue.detail.album
                 val duration = (track.durationSeconds * 1000).toLong().coerceAtLeast(0)
                 val finished = local != null && (local.finished || (duration > 0 && local.positionMs >= duration))
-                albumQueue = queue
-                mutableQueue.value = PlaybackQueueState(
-                    items = queue.items, currentTrackId = track.id, hasNext = queue.hasNext(track.id), reachedEnd = !queue.hasLaterPage,
-                    hasEarlier = queue.hasEarlierPage,
-                )
+                queueCoordinator.restore(queue, track.id)
                 mutableSkip.value = skips.get(album.id)
                 audio.get(album.id).let {
                     mutableSpeed.value = it.speed
@@ -622,7 +488,7 @@ class PlaybackController(
 
     fun toggle() {
         val current = mutableState.value
-        if (current.wantsToPlay || queueWork != null) pause() else resume()
+        if (current.wantsToPlay || queueCoordinator.isBusy) pause() else resume()
     }
 
     fun resume() = resumeAt(advanceFinished = true)
@@ -634,13 +500,13 @@ class PlaybackController(
         if (current.wantsToPlay) return
         // A finished episode replays from the beginning. The play button hands it over to the next one when there is one.
         val restart = if (explicitPosition == null && current.phase == PlaybackPhase.Ended) {
-            if (advanceFinished && albumQueue?.hasNext(selection.track.id) == true) {
+            if (advanceFinished && queueCoordinator.hasNext(selection.track.id)) {
                 moveEpisode(forward = true)
                 return
             }
             0L
         } else explicitPosition
-        cancelQueueWork()
+        queueCoordinator.cancelWork()
         val player = engine.value
         val source = opened
         if (player == null || source == null || player.playbackState == Player.STATE_IDLE || current.phase == PlaybackPhase.Failed) {
@@ -665,6 +531,7 @@ class PlaybackController(
             if (target != null) {
                 val begin = if (target == 0L) introStart(0L, current.durationMs) else target
                 source.observation = null
+                source.everPlayed = false
                 source.startPositionMs = begin
                 source.skipOff = false
                 source.chosenStartMs = target.takeIf { it != 0L }
@@ -679,7 +546,8 @@ class PlaybackController(
     }
 
     fun pause() {
-        cancelQueueWork()
+        queueCoordinator.cancelWork()
+        transitionWakeLock?.release()
         val current = mutableState.value
         if (current.selection == null || (!current.wantsToPlay && !admitted)) return
         val request = supersede()
@@ -691,7 +559,7 @@ class PlaybackController(
         val current = mutableState.value
         if (current.canSeek) {
             cancelCloudRestore()
-            if (current.phase == PlaybackPhase.Ended) cancelQueueWork()
+            if (current.phase == PlaybackPhase.Ended) queueCoordinator.cancelWork()
             val target = positionMs.coerceIn(0, current.durationMs)
             if (opened == null) {
                 // Nothing is loaded until play. The position chosen here is where play starts, in place of the saved progress.
@@ -705,7 +573,10 @@ class PlaybackController(
             // Only a seek into the outro keeps it. Anywhere earlier, the outro still ends the episode.
             opened?.let { source ->
                 source.chosenStartMs = null
-                source.skipOff = target >= current.durationMs - mutableSkip.value.outroSeconds * 1_000L
+                val skip = mutableSkip.value
+                source.skipOff = skip.outroSeconds > 0 &&
+                    skipApplies(current.durationMs, skip) &&
+                    target >= current.durationMs - skip.outroSeconds * 1_000L
             }
             engine.value?.seekTo(target)
         }
@@ -768,7 +639,7 @@ class PlaybackController(
         val current = mutableState.value
         val selection = current.selection ?: return
         val target = positionMs.coerceIn(0, current.durationMs)
-        cancelQueueWork()
+        queueCoordinator.cancelWork()
         when {
             // An in-place seek clamps the exact end to the last frame. Reopen with the saved start so that
             // this is not mistaken for a natural finish (which would advance the queue or consume the timer).
@@ -818,129 +689,29 @@ class PlaybackController(
      * changing episodes finds its own link.
      */
     private fun prefetchNext(player: ExoPlayer, source: OpenSource) {
-        if (prefetchedFor == revision) return
+        if (prefetcher.hasTriggered(revision)) return
         // The episode may already have ended in this tick, and the one that follows is the one playing now.
         if (!isCurrent(player)) return
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         val skip = mutableSkip.value
-        // The earliest this episode can end: the outro skip finishes it at the start of the outro, not at its last
-        // frame, so the listener may reach the next episode that much sooner. A skipped outro is heard from only when
-        // the listener sought into it, which cannot happen before this point, so it never moves the trigger later.
         val ending = duration - if (skipApplies(duration, skip)) skip.outroSeconds * 1_000L else 0L
-        val from = minOf((duration * PrefetchAt).toLong(), ending - PrefetchLeadMs).coerceAtLeast(0L)
+        val from = minOf(
+            (duration * EpisodePrefetcher.TriggerProgressFraction).toLong(),
+            ending - EpisodePrefetcher.TriggerLeadMs,
+        ).coerceAtLeast(0L)
         if (player.currentPosition < from) return
-        if (mutableSleep.value.atEpisodeEnd) return
+        if (sleepController.atEpisodeEnd) return
         val albumId = mutableState.value.selection?.album?.id ?: return
         val current = source.authorization.track
-        val next = albumQueue?.neighbor(current.id, forward = true) ?: return
+        val next = queueCoordinator.neighbor(current.id, forward = true)
+        if (next == null) {
+            // Silently page ahead before reaching the end of a 200-episode window so the next tick can prefetch it.
+            if (queueCoordinator.hasLaterPage()) loadMoreQueue(forward = true)
+            return
+        }
         // A finished download plays from its own file; there is nothing to read ahead for.
         if (downloads.completedFile(next.id) != null) return
-        // Marked only now, so an episode with nothing to read ahead of it tries again on the next tick.
-        prefetchedFor = revision
-        val key = "episode:$albumId:${next.id}"
-        // Whatever was read ahead before is for another episode now.
-        dropPrefetch()
-        // The credentials are read here, not in the tick: waiting for them there would hold up the clock.
-        val link = scope.async {
-            try {
-                resolver.resolve(next.id, accounts.primaryCredentials(), ledger::queryQuota)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-        }
-        prefetch = Prefetched(trackId = next.id, albumId = albumId, at = SystemClock.elapsedRealtime(), link = link)
-        // The audio arrives on its own: switching waits for the link alone, and the rest is already on disk by then.
-        prefetchCache = scope.launch {
-            val resolved = try {
-                link.await()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            } ?: return@launch
-            val url = resolved.url ?: return@launch
-            if (resolved.localFile != null) return@launch
-            try {
-                writeHeadToCache(key, url.toString())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Read ahead is an optimisation.
-            }
-        }
-    }
-
-    /** Lets go of everything read ahead, for an album, an episode or a player that no longer applies. */
-    private fun dropPrefetch() {
-        prefetch?.link?.cancel()
-        prefetchWriter?.cancel()
-        prefetchCache?.cancel()
-        prefetch = null
-        prefetchCache = null
-        prefetchWriter = null
-    }
-
-    /**
-     * The link read ahead for this episode, when it is still the one that was read and still worth trusting. Using it
-     * saves the round trip that switching otherwise waits for; everything after it, the listening time included, runs
-     * exactly as it does without one.
-     */
-    private suspend fun takePrefetched(selection: PlaybackSelection, credentials: Credentials?): PlaybackAuthorization? {
-        val ready = prefetch ?: return null
-        if (ready.trackId != selection.track.id || ready.albumId != selection.album.id) return null
-        // From here the episode being opened is the one that was read ahead, so it is taken over either way.
-        prefetch = null
-        val fresh = SystemClock.elapsedRealtime() - ready.at <= PrefetchTtlMs
-        val resolved = if (!fresh) {
-            null
-        } else {
-            try {
-                ready.link.await()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-        }
-        // Playing writes this episode itself from now on, and the cache holds one writer per episode: the read-ahead is
-        // told to stop and waited for, or opening it would stall until the whole download ends. What it already wrote
-        // stays, and playing reads it from there.
-        prefetchWriter?.cancel()
-        withContext(NonCancellable) { prefetchCache?.cancelAndJoin() }
-        prefetchCache = null
-        prefetchWriter = null
-        // A link past its time, or one read for another account, is not trusted: playing asks again.
-        if (resolved == null || resolved.credentialsVersion != credentials?.cacheIdentity) return null
-        return resolved
-    }
-
-    /**
-     * Writes the beginning of an episode into the cache: enough that switching to it starts without waiting for the
-     * network, and no more. The rest arrives while it plays, into the same cache. Fetching the whole episode here would
-     * arrive long before it is heard, and cost the listener a full episode of data for an episode they may never reach.
-     * One at a time: an episode opened while another is still arriving must not have two writers on the same span.
-     */
-    private suspend fun writeHeadToCache(key: String, url: String) = cacheWrite.withLock {
-        val factory = cacheWriter ?: return@withLock
-        val cache = factory.cache ?: return@withLock
-        // Already there in full, or already beginning: fetching it again would only read the same bytes a second time.
-        if (cache.isCached(key, 0, C.LENGTH_UNSET.toLong())) return@withLock
-        if (cache.isCached(key, 0, PrefetchHeadBytes)) return@withLock
-        val writer = CacheWriter(
-            factory.createDataSourceForDownloading(),
-            DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).setLength(PrefetchHeadBytes).build(),
-            null, null,
-        )
-        prefetchWriter = writer
-        try {
-            // Off the main thread, or the app stops responding while it arrives.
-            runInterruptible(Dispatchers.IO) { writer.cache() }
-        } finally {
-            writer.cancel()
-            if (prefetchWriter === writer) prefetchWriter = null
-        }
+        prefetcher.start(revision = revision, albumId = albumId, nextTrackId = next.id)
     }
 
     /** Reaching the outro ends the episode the way its last frame would. */
@@ -980,45 +751,24 @@ class PlaybackController(
     /** Pause after [minutes] of wall-clock time, whether or not the audio is running. */
     fun startSleepTimer(minutes: Int) {
         if (mutableState.value.selection == null) return
-        sleep.setMinutes(minutes)
-        cancelSleepTimer()
-        val deadline = SystemClock.elapsedRealtime() + minutes * 60_000L
-        sleepJob = scope.launch {
-            while (true) {
-                val remaining = deadline - SystemClock.elapsedRealtime()
-                if (remaining <= 0) break
-                mutableSleep.value = SleepTimerState(remainingMs = (remaining + 999) / 1000 * 1000)
-                delay(minOf(remaining, 1_000L))
-            }
-            sleepJob = null
-            mutableSleep.value = SleepTimerState()
-            pause()
-        }
+        sleepController.start(minutes)
     }
 
     /** The length of the last sleep timer started on this device. */
-    fun lastSleepMinutes(): Int = sleep.minutes()
+    fun lastSleepMinutes(): Int = sleepController.lastMinutes()
 
     /** Pause when the current episode ends, in place of moving to the next one. */
     fun sleepAtEpisodeEnd() {
         if (mutableState.value.selection == null) return
-        cancelSleepTimer()
-        mutableSleep.value = SleepTimerState(atEpisodeEnd = true)
+        sleepController.stopAtEpisodeEnd()
     }
 
-    fun cancelSleepTimer() {
-        sleepJob?.cancel()
-        sleepJob = null
-        if (mutableSleep.value.active) mutableSleep.value = SleepTimerState()
-    }
+    fun cancelSleepTimer() = sleepController.cancel()
 
     /** A song took the player: the episode stops, its progress is kept, and it is not brought back at the next launch. */
     internal fun stopForSong() {
-        if (mutableState.value.selection == null && albumQueue == null) {
-            // Nothing is loaded, but an album may still be on its way: the song starting now wins over it, or it opens
-            // its episode a moment later and takes the player back. The player itself is left as the song finds it.
+        if (mutableState.value.selection == null && !queueCoordinator.hasWindow) {
             clearQueue()
-            // An episode still resolving must not load its link once it arrives: the song has the player now.
             supersede()
             forgetSession()
             return
@@ -1030,6 +780,7 @@ class PlaybackController(
     fun stop() {
         clearQueue()
         cancelSleepTimer()
+        transitionWakeLock?.release()
         val request = supersede()
         clearSource()
         mutableState.value = PlaybackState()
@@ -1045,6 +796,7 @@ class PlaybackController(
                 clearQueue()
                 forgetSession()
                 cancelSleepTimer()
+                transitionWakeLock?.release()
                 supersede()
                 clearSource()
                 mutableState.value = PlaybackState()
@@ -1083,7 +835,7 @@ class PlaybackController(
         stopMusic()
         val request = supersede()
         // What was read ahead was read for another album: left alone it would keep arriving for nothing.
-        if (prefetch?.albumId != null && prefetch?.albumId != selection.album.id) dropPrefetch()
+        prefetcher.dropIfDifferentAlbum(selection.album.id)
         pendingAccount = null
         val restoreIntent = cloudIntent
         mutableSkip.value = skips.get(selection.album.id)
@@ -1109,7 +861,11 @@ class PlaybackController(
             // A finished download plays from its file and is never charged listening time.
             val offline = downloads.completedFile(selection.track.id)
             // A link read ahead near the end of the previous episode saves the round trip; a refresh wants a new one.
-            val ahead = if (refreshing == null) takePrefetched(selection, credentials) else null
+            val ahead = if (refreshing == null) {
+                prefetcher.take(selection.album.id, selection.track.id, credentials?.cacheIdentity)
+            } else {
+                null
+            }
             val resolved = when {
                 offline != null -> PlaybackAuthorization.offline(
                     selection.track, offline, credentials?.identity ?: "anonymous", credentials?.cacheIdentity,
@@ -1161,6 +917,7 @@ class PlaybackController(
             admitted = true
             player.prepare()
             player.play()
+            transitionWakeLock?.release()
             recordPlaying(player)
             publishPlayer(player)
             if (position == null && credentials != null && cloudIntent == restoreIntent) {
@@ -1256,7 +1013,7 @@ class PlaybackController(
         revision++
         command?.cancel()
         // What was read ahead is kept: the next episode is opened right after this, and it is the reason for reading it.
-        prefetchedFor = -1L
+        prefetcher.resetTrigger()
         mute()
         return revision
     }
@@ -1327,7 +1084,13 @@ class PlaybackController(
         ledger.recordPlaybackState(playing, player.playbackState == Player.STATE_BUFFERING)
         if (wasPlaying && !playing) sample()
         opened?.let { source ->
-            if (playing) source.refreshes = 0
+            if (playing) {
+                source.refreshes = 0
+                val duration = player.duration
+                if (duration <= 0 || maxOf(player.currentPosition.coerceAtLeast(0), source.startPositionMs) < duration) {
+                    source.everPlayed = true
+                }
+            }
             // Opening or seeking a source that never played must not overwrite a saved position.
             if (playing || (source.observation != null && (wasPlaying || positionChanged || player.playbackState == Player.STATE_ENDED))) {
                 observeProgress(player, source)
@@ -1392,13 +1155,13 @@ class PlaybackController(
     }
 
     private fun finishEpisode() {
-        val advanceIntent = queueIntent
+        val advanceIntent = queueCoordinator.currentIntent
         // Restoring a position at the exact end can report ENDED before any audio plays.
-        val played = opened?.observation != null
-        val sleepAtEnd = played && mutableSleep.value.atEpisodeEnd
-        if (sleepAtEnd) cancelSleepTimer()
-        val shouldAdvance = played && queueWork == null && !sleepAtEnd
+        val played = opened?.let { it.everPlayed || it.observation != null } == true
+        val sleepAtEnd = played && sleepController.consumeEpisodeEnd()
+        val shouldAdvance = played && !sleepAtEnd
         if (played) opened?.let(::recordFinished)
+        if (shouldAdvance) transitionWakeLock?.acquire()
         val request = supersede()
         val current = mutableState.value
         mutableState.value = current.copy(
@@ -1407,7 +1170,11 @@ class PlaybackController(
         completeCommand(request) {
             settleCurrent(keepUnsettled = true)
             if (shouldAdvance) scope.launch(Dispatchers.Main) {
-                if (revision == request && queueIntent == advanceIntent) moveEpisode(forward = true)
+                if (revision == request && queueCoordinator.currentIntent == advanceIntent) {
+                    moveEpisode(forward = true, fromAutoAdvance = true)
+                } else {
+                    transitionWakeLock?.release()
+                }
             }
         }
     }
@@ -1463,6 +1230,7 @@ class PlaybackController(
     }
 
     private suspend fun fail(request: Long, failure: Exception) {
+        transitionWakeLock?.release()
         mute()
         clearSource()
         val current = mutableState.value
@@ -1489,21 +1257,6 @@ class PlaybackController(
         const val MaxAuthorizationRefreshes = 3
         const val ProgressIntervalMs = 5_000L
         const val CloudStartupWindowMs = 2_000L
-
-        /** How far into an episode the next one is cached, when its outro does not end it sooner. */
-        const val PrefetchAt = 0.9
-
-        /** How long before the episode's real end the next one is read ahead. */
-        const val PrefetchLeadMs = 30_000L
-
-        /** How long a link read ahead is still worth playing: past this, switching asks for a fresh one. */
-        const val PrefetchTtlMs = 30 * 60_000L
-
-        /**
-         * How much of the next episode is fetched ahead. Enough to start playing at once — the player buffers seconds,
-         * not minutes — while the rest arrives during play. About three minutes at 128 kbps.
-         */
-        const val PrefetchHeadBytes = 3L * 1024 * 1024
 
         val AccountSettlementErrors = setOf("login_required", "login_expired", "insufficient_quota")
     }

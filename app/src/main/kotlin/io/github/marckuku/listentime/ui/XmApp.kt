@@ -39,7 +39,6 @@ import io.github.marckuku.listentime.browse.RouteStores
 import io.github.marckuku.listentime.browse.SearchViewModel
 import io.github.marckuku.listentime.core.account.AccountsState
 import io.github.marckuku.listentime.core.designsystem.*
-import io.github.marckuku.listentime.core.media.EpisodeMediaCache
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.model.CategoryChannel
@@ -49,6 +48,7 @@ import io.github.marckuku.listentime.core.model.CategoryGroup
 import io.github.marckuku.listentime.core.model.HotWord
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
 import io.github.marckuku.listentime.core.speech.TranscriptManager
+import io.github.marckuku.listentime.speech.AutoTranscriptCoordinator
 import io.github.marckuku.listentime.library.CommentActions
 import io.github.marckuku.listentime.library.LibraryActions
 import io.github.marckuku.listentime.download.DownloadActions
@@ -140,7 +140,7 @@ fun XmApp() {
     ) { XmAppContent(
         selected, { selected = it }, accounts, discover, search, allAlbums, categories, categoryAlbums, rankings, albumPage,
         anchorPage = anchorPage, onRoutePopped = routeStores::remove, playback = application.playback, library = library, downloads = downloads, downloadActions = application.downloadActions,
-        transcript = application.transcript, speech = application.speech, episodeCache = application.episodeCache,
+        transcript = application.transcript, speech = application.speech, transcriptCoordinator = application.autoTranscript,
         libraryActions = application.libraryActions, comments = application.commentActions,
         plugins = plugins, musicBrowse = musicBrowse, musicPage = musicPage, musicLookupPage = musicLookupPage, musicSearch = musicSearch,
         musicPlayer = remember(application) {
@@ -171,7 +171,7 @@ internal fun XmAppContent(
     library: LibraryViewModel? = null,
     transcript: XmlyTranscript? = null,
     speech: TranscriptManager? = null,
-    episodeCache: EpisodeMediaCache? = null,
+    transcriptCoordinator: AutoTranscriptCoordinator? = null,
     libraryActions: LibraryActions? = null,
     comments: CommentActions? = null,
     downloads: DownloadsViewModel? = null,
@@ -668,7 +668,7 @@ internal fun XmAppContent(
             onAccounts = { navigator.push(AppRoute.Accounts) },
             transcript = transcript,
             speech = speech,
-            episodeCache = episodeCache,
+            transcriptCoordinator = transcriptCoordinator,
             libraryActions = libraryActions,
             comments = comments,
             downloads = downloadActions,

@@ -1,6 +1,7 @@
 package io.github.marckuku.listentime.core.media
 
 import android.content.Context
+import android.os.PowerManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -29,7 +30,7 @@ import okhttp3.Response
  */
 @UnstableApi
 internal fun createPlayer(context: Context, cache: EpisodeMediaCache? = null): ExoPlayer {
-    val dataSource = audioDataSource()
+    val (dataSource, _) = audioDataSource()
     val sources = mediaSources(context, dataSource, cache)
     val media = ProgressiveMediaSource.Factory(sources).setLoadErrorHandlingPolicy(
         object : DefaultLoadErrorHandlingPolicy() {
@@ -52,18 +53,68 @@ internal fun createPlayer(context: Context, cache: EpisodeMediaCache? = null): E
  * caching of the next episode go through the same rules.
  */
 @UnstableApi
-internal fun audioDataSource(): OkHttpDataSource.Factory {
+internal fun audioDataSource(
+    connectTimeoutSec: Long = 10L,
+    readTimeoutSec: Long = 25L,
+): Pair<OkHttpDataSource.Factory, OkHttpClient> {
     val client = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
         .cookieJar(CookieJar.NO_COOKIES)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(connectTimeoutSec, TimeUnit.SECONDS)
+        .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
         .addInterceptor(PlaybackRedirects)
         .build()
-    return OkHttpDataSource.Factory(client).setUserAgent("listen-time/1.0")
+    val factory = OkHttpDataSource.Factory(client).setUserAgent("listen-time/1.0")
         .setDefaultRequestProperties(mapOf("Accept" to "audio/*, application/octet-stream"))
+    return factory to client
 }
+
+/** Dedicated cache writer for prefetching the next episode, with its own OkHttp dispatcher so cancelling aborts sockets immediately. */
+@UnstableApi
+internal class PrefetchTransport(
+    val cacheFactory: CacheDataSource.Factory,
+    private val client: OkHttpClient,
+) {
+    fun cancelInFlight() {
+        runCatching { client.dispatcher.cancelAll() }
+    }
+}
+
+@UnstableApi
+internal fun prefetchTransport(context: Context, cache: EpisodeMediaCache): PrefetchTransport {
+    val (factory, client) = audioDataSource(connectTimeoutSec = 8L, readTimeoutSec = 10L)
+    return PrefetchTransport(cacheSourceFactory(context, factory, cache), client)
+}
+
+/**
+ * Short-lived partial wake lock covering the gap between `STATE_ENDED` (when ExoPlayer drops its own wake lock)
+ * and the next chapter reaching `prepare()`/`play()`, so screen-off chapter transitions cannot stall under Doze.
+ */
+internal class TransitionWakeLock(context: Context) {
+    private val wakeLock: PowerManager.WakeLock? = runCatching {
+        context.applicationContext
+            .getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "listentime:chapter-transition")
+            ?.apply { setReferenceCounted(false) }
+    }.getOrNull()
+
+    fun acquire(timeoutMs: Long = DefaultTimeoutMs) {
+        val lock = wakeLock ?: return
+        runCatching { lock.acquire(timeoutMs) }
+    }
+
+    fun release() {
+        val lock = wakeLock ?: return
+        runCatching { if (lock.isHeld) lock.release() }
+    }
+
+    companion object {
+        private const val DefaultTimeoutMs = 15_000L
+    }
+}
+
+private const val EpisodeCacheFragmentBytes = 256L * 1024L
 
 /**
  * What episodes are read through: the disk first, then the network, with what is read written back. Without a cache it
@@ -77,7 +128,11 @@ internal fun cacheSourceFactory(
 ): CacheDataSource.Factory = CacheDataSource.Factory()
     .setCache(cache.cache)
     .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context, dataSource))
-    .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(cache.cache))
+    .setCacheWriteDataSinkFactory(
+        CacheDataSink.Factory()
+            .setCache(cache.cache)
+            .setFragmentSize(EpisodeCacheFragmentBytes),
+    )
     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
 @UnstableApi

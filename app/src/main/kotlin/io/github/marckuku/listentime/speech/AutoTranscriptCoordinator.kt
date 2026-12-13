@@ -131,6 +131,31 @@ class AutoTranscriptCoordinator(
     }
 
     /**
+     * Single entry point for user-initiated transcription or re-transcription of an episode, sharing the exact same
+     * audio-source selection and zero-extra-traffic cache stream wiring as automatic transcription.
+     */
+    fun startManual(
+        albumId: String,
+        trackId: String,
+        anchorPositionMs: Long,
+        resetExisting: Boolean = false,
+    ) {
+        val audio = playback.transcriptAudioSource(albumId, trackId, episodeCache)
+        if (audio == null) {
+            speech.reportAudioUnavailable(trackId)
+            return
+        }
+        launchForAudio(
+            albumId = albumId,
+            trackId = trackId,
+            audio = audio,
+            anchorPositionMs = anchorPositionMs,
+            manual = true,
+            resetExisting = resetExisting,
+        )
+    }
+
+    /**
      * Fetches the official manuscript for [trackId] and caches successful lookups (including `null` for episodes
      * without an official manuscript) so the coordinator and Transcript UI share one request.
      */
@@ -151,11 +176,15 @@ class AutoTranscriptCoordinator(
         evalJob?.cancel()
         evalJob = null
 
-        // Switching to music pauses any background auto-transcription for audiobooks.
+        // Switching to music pauses automatic audiobook transcription and stops any stale online buffer follower.
         if (snapshot.activeKind == ContentKind.Song) {
             speech.pauseAutoIfRunning()
+            speech.releaseStaleFollowStream(null)
             return
         }
+
+        // Once playback moves to another chapter, save and stop any online buffer-following task for the previous one.
+        speech.releaseStaleFollowStream(snapshot.episode.trackId)
 
         if (!isEligible(snapshot)) return
         val albumId = snapshot.episode.albumId ?: return
@@ -172,16 +201,24 @@ class AutoTranscriptCoordinator(
         if (!snapshot.autoEnabled || !snapshot.foreground || !snapshot.modelReady) return false
         if (snapshot.activeKind == ContentKind.Song) return false
         val ep = snapshot.episode
-        if (ep.albumId.isNullOrBlank() || ep.trackId.isNullOrBlank()) return false
+        if (ep.albumId.isNullOrBlank() || ep.trackId.isNullOrBlank() || !ep.readyStage) return false
         return ep.wantsToPlay || snapshot.onTranscriptPage
     }
+
+    private fun isReadyPhase(phase: PlaybackPhase): Boolean =
+        phase == PlaybackPhase.Buffering ||
+            phase == PlaybackPhase.Playing ||
+            phase == PlaybackPhase.Paused ||
+            phase == PlaybackPhase.Ended
 
     private suspend fun evaluateAndStart(albumId: String, trackId: String) {
         if (!speech.autoTranscribe.value || !foreground.value || !speech.models.isInstalled()) return
         if (arbiter.nowPlaying.value.item != null && arbiter.nowPlaying.value.kind == ContentKind.Song) return
-        val currentSelection = playback.state.value.selection ?: return
+        val currentState = playback.state.value
+        val currentSelection = currentState.selection ?: return
         if (currentSelection.album.id != albumId || currentSelection.track.id != trackId) return
-        if (!playback.state.value.wantsToPlay && !transcriptPageVisible.value) return
+        if (!isReadyPhase(currentState.phase)) return
+        if (!currentState.wantsToPlay && !transcriptPageVisible.value) return
         if (speech.isRunning(trackId) || speech.isAutoSuppressed(trackId)) return
 
         val alreadyComplete = withContext(Dispatchers.IO) { speech.hasCompletedTranscript(trackId) }
@@ -204,33 +241,51 @@ class AutoTranscriptCoordinator(
         val latestState = playback.state.value
         val latestSelection = latestState.selection ?: return
         if (latestSelection.album.id != albumId || latestSelection.track.id != trackId) return
+        if (!isReadyPhase(latestState.phase)) return
         if (!latestState.wantsToPlay && !transcriptPageVisible.value) return
         if (speech.isRunning(trackId) || speech.isAutoSuppressed(trackId)) return
 
         val freshAudio = playback.transcriptAudioSource(albumId, trackId, episodeCache) ?: audio
-        val anchorMs = latestState.positionMs
-        when (freshAudio) {
+        launchForAudio(
+            albumId = albumId,
+            trackId = trackId,
+            audio = freshAudio,
+            anchorPositionMs = latestState.positionMs,
+            manual = false,
+            resetExisting = false,
+        )
+    }
+
+    private fun launchForAudio(
+        albumId: String,
+        trackId: String,
+        audio: EpisodeAudioSource,
+        anchorPositionMs: Long,
+        manual: Boolean,
+        resetExisting: Boolean,
+    ) {
+        when (audio) {
             is EpisodeAudioSource.LocalFile -> speech.transcribeFile(
                 albumId = albumId,
                 trackId = trackId,
-                file = freshAudio.file,
-                anchorPositionMs = anchorMs,
-                manual = false,
-                resetExisting = false,
+                file = audio.file,
+                anchorPositionMs = anchorPositionMs,
+                manual = manual,
+                resetExisting = resetExisting,
             )
             is EpisodeAudioSource.CachedStream -> {
-                val followBuffer = !freshAudio.fullyCached
+                val followBuffer = !audio.fullyCached
                 speech.transcribeCacheStream(
                     albumId = albumId,
                     trackId = trackId,
-                    anchorPositionMs = anchorMs,
+                    anchorPositionMs = anchorPositionMs,
                     followBuffer = followBuffer,
                     playbackPositionProvider = { playback.state.value.positionMs },
-                    manual = false,
-                    resetExisting = false,
+                    manual = manual,
+                    resetExisting = resetExisting,
                 ) { shouldAbort, onWaitingChanged ->
                     episodeCache.openCacheOnlyDataSource(
-                        cacheKey = freshAudio.cacheKey,
+                        cacheKey = audio.cacheKey,
                         followBuffer = followBuffer,
                         shouldAbort = shouldAbort,
                         onWaitingChanged = onWaitingChanged,
