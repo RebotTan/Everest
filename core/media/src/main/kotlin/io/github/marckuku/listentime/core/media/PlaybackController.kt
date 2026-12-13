@@ -76,6 +76,7 @@ class PlaybackController(
         var observation: PlaybackProgress? = null
         /** Set once audible playback has actually run on this source (survives cloud-restore observation resets). */
         var everPlayed = false
+        var guardingEnd = false
         var checkpoint: PlaybackProgress? = null
         var checkpointAt = SystemClock.elapsedRealtime()
         /** Set once the listener chose to hear the outro by seeking into it, or once the outro ended the episode. */
@@ -136,9 +137,11 @@ class PlaybackController(
     private var clock: Job? = null
     private var sampling: Job? = null
     private var opened: OpenSource? = null
+    // An ended item left on ExoPlayer until the next authorized item can replace it.
+    private var retainedMediaId: String? = null
     private var cloudRestore: Job? = null
     private var cloudIntent = 0L
-    /** Short-lived wake lock holding the CPU & Wi-Fi awake across the STATE_ENDED -> next episode prepare() transition. */
+    /** Overlaps ExoPlayer's asynchronous lock release and acquisition on either side of a transition. */
     private var transitionWakeLock: TransitionWakeLock? = null
     /** True from the instant STATE_ENDED fires until auto-advance hands off to open() or stops at album end. */
     private var autoAdvancing = false
@@ -174,22 +177,12 @@ class PlaybackController(
                         handleSourceError(player, error)
                     }
                 }
-                admitted && player.playbackState == Player.STATE_ENDED -> {
-                    val played = opened?.let { it.everPlayed || it.observation != null } == true
-                    val willAdvance = played && !sleepController.atEpisodeEnd
-                    if (willAdvance) {
-                        // Mark transitioning & grab wake/Wi-Fi lock synchronously BEFORE MediaSession observes STATE_ENDED.
-                        autoAdvancing = true
-                        transitionWakeLock?.acquire()
-                    }
-                    scope.launch(Dispatchers.Main.immediate) {
-                        if (request == revision && admitted && isCurrent(player) && player.playbackState == Player.STATE_ENDED) {
-                            finishEpisode()
-                        } else if (willAdvance) {
-                            autoAdvancing = false
-                            if (!mutableState.value.wantsToPlay) transitionWakeLock?.release()
-                        }
-                    }
+                // Already on the application looper. Revoke admission before another event can finish this item.
+                admitted && player.playbackState == Player.STATE_ENDED -> finishEpisode()
+                admitted && player.playbackState == Player.STATE_READY -> {
+                    val becameReady = events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
+                    opened?.let { guardEpisodeEnd(player, it, becameReady) }
+                    publishPlayer(player)
                 }
                 else -> publishPlayer(player)
             }
@@ -222,6 +215,7 @@ class PlaybackController(
                         checkpointProgress(source)
                         // Read ahead first: the outro skip jumps to the last frame, and the episode is over in the
                         // same tick. Reading it from the position the listener reached is the last chance to start.
+                        guardEpisodeEnd(player, source)
                         prefetchNext(player, source)
                         skipOutro(player, source)
                         if (cloudRestore == null && player.playbackState == Player.STATE_READY) {
@@ -251,6 +245,7 @@ class PlaybackController(
         engine.value = null
         pendingAccount = opened?.authorization?.accountIdentity ?: pendingAccount
         opened = null
+        retainedMediaId = null
         autoAdvancing = false
         prefetcher.detach()
         transitionWakeLock?.release()
@@ -341,43 +336,31 @@ class PlaybackController(
     fun nextEpisode() = moveEpisode(forward = true)
 
     private fun moveEpisode(forward: Boolean, fromAutoAdvance: Boolean = false) {
-        val current = mutableState.value.selection?.track
-        if (current == null) {
-            if (fromAutoAdvance) {
-                autoAdvancing = false
-                transitionWakeLock?.release()
-            }
-            return
-        }
+        val current = mutableState.value.selection?.track ?: return
         queueCoordinator.move(
             current = current,
             forward = forward,
             fromAutoAdvance = fromAutoAdvance,
             onBeforeMove = ::cancelCloudRestore,
-            onApplied = ::applyQueueChoice,
-            onAutoAdvanceError = { code ->
-                autoAdvancing = false
-                transitionWakeLock?.release()
-                val stateNow = mutableState.value
-                if (stateNow.selection != null && (stateNow.phase == PlaybackPhase.Ended || stateNow.phase == PlaybackPhase.Preparing)) {
-                    mutableState.value = stateNow.copy(
-                        phase = PlaybackPhase.Failed,
-                        wantsToPlay = false,
-                        canSeek = false,
-                        errorCode = code,
-                    )
-                }
+            onApplied = { choice ->
+                applyQueueChoice(choice)
+                if (fromAutoAdvance && choice.target == null) endAutoAdvance()
             },
-            onNoAction = {
-                if (fromAutoAdvance) {
-                    autoAdvancing = false
-                    transitionWakeLock?.release()
-                    val stateNow = mutableState.value
-                    if (stateNow.phase == PlaybackPhase.Preparing) {
-                        mutableState.value = stateNow.copy(phase = PlaybackPhase.Ended, wantsToPlay = false)
-                    }
-                }
-            },
+            onAutoAdvanceError = { endAutoAdvance(it) },
+            onNoAction = { if (fromAutoAdvance) endAutoAdvance() },
+        )
+    }
+
+    private fun endAutoAdvance(errorCode: String? = null) {
+        if (!autoAdvancing) return
+        autoAdvancing = false
+        transitionWakeLock?.release()
+        val current = mutableState.value
+        mutableState.value = current.copy(
+            phase = if (errorCode == null) PlaybackPhase.Ended else PlaybackPhase.Failed,
+            wantsToPlay = false,
+            canSeek = errorCode == null && current.canSeek,
+            errorCode = errorCode,
         )
     }
 
@@ -397,15 +380,8 @@ class PlaybackController(
         val currentId = target?.id ?: mutableState.value.selection?.track?.id
         if (currentId != null) rememberSession(choice.queue, currentId)
         queueCoordinator.publishWindow(choice.queue, currentId, added = choice.added)
-        if (target == null) {
-            val wasAdvancing = autoAdvancing
-            autoAdvancing = false
-            transitionWakeLock?.release()
-            if (wasAdvancing && mutableState.value.phase == PlaybackPhase.Preparing) {
-                mutableState.value = mutableState.value.copy(phase = PlaybackPhase.Ended, wantsToPlay = false)
-            }
-            return
-        }
+        // A queue refresh alone owns neither playback state nor the transition lock.
+        if (target == null) return
         val album = choice.queue.detail.album
         val loaded = mutableState.value.selection?.takeIf { it.track.id == target.id && it.album.id == album.id }
         if (choice.keepLoaded && loaded != null) {
@@ -587,6 +563,7 @@ class PlaybackController(
         val current = mutableState.value
         if (current.selection == null || (!current.wantsToPlay && !admitted)) return
         val request = supersede()
+        if (retainedMediaId != null) clearSource()
         mutableState.value = mutableState.value.copy(phase = PlaybackPhase.Paused, wantsToPlay = false)
         completeCommand(request) { settleCurrent() }
     }
@@ -750,6 +727,17 @@ class PlaybackController(
         prefetcher.start(revision = revision, albumId = albumId, nextTrackId = next.id)
     }
 
+    // ExoPlayer posts its lock release before notifying listeners of ENDED. Cover the last
+    // two seconds of wall time, including at 3x speed, and disarm if the listener seeks back.
+    private fun guardEpisodeEnd(player: Player, source: OpenSource, becameReady: Boolean = false) {
+        val remaining = player.duration - player.currentPosition
+        val nearEnd = player.isPlaying && !sleepController.atEpisodeEnd && player.duration > 0 &&
+            remaining <= EndGuardMs * player.playbackParameters.speed
+        if (!becameReady && source.guardingEnd == nearEnd) return
+        source.guardingEnd = nearEnd
+        if (nearEnd) transitionWakeLock?.acquire() else transitionWakeLock?.release()
+    }
+
     /** Reaching the outro ends the episode the way its last frame would. */
     private fun skipOutro(player: ExoPlayer, source: OpenSource) {
         val skip = mutableSkip.value
@@ -758,6 +746,7 @@ class PlaybackController(
         val outroStart = duration - skip.outroSeconds * 1_000L
         if (source.chosenStartMs?.let { it >= outroStart } == true || player.currentPosition < outroStart) return
         source.skipOff = true
+        if (!sleepController.atEpisodeEnd) transitionWakeLock?.acquire()
         player.seekTo(duration)
     }
 
@@ -870,7 +859,9 @@ class PlaybackController(
         // Told before anything is resolved: the other kind of content stops now rather than when the link arrives, so a
         // song starting meanwhile cannot hand the player back once this episode finally loads.
         stopMusic()
-        transitionWakeLock?.acquire()
+        // Resolving can span multiple 25 s API attempts plus the final quota check.
+        transitionWakeLock?.acquire(OpenWakeTimeoutMs)
+        val handoff = autoAdvancing && engine.value?.let { isCurrent(it) && it.playbackState == Player.STATE_ENDED } == true
         val request = supersede()
         // What was read ahead was read for another album: left alone it would keep arriving for nothing.
         prefetcher.dropIfDifferentAlbum(selection.album.id)
@@ -882,11 +873,19 @@ class PlaybackController(
             mutableVolume.value = it.volume
         }
         restoreProgressOnRetry = position == null
-        clearSource()
+        if (handoff) {
+            // stop() abandons audio focus and clearMediaItems() removes the session timeline.
+            // Ignore the old item's callbacks while resolving, but keep its place until setMediaItem.
+            retainedMediaId = opened?.mediaId
+            opened = null
+        } else {
+            clearSource()
+        }
         mutableState.value = PlaybackState(
             selection, PlaybackPhase.Preparing, wantsToPlay = true,
             positionMs = position ?: 0, durationMs = (selection.track.durationSeconds * 1000).toLong().coerceAtLeast(0),
         )
+        if (handoff) Log.i(Tag, "auto-advance resolving track=${selection.track.id}")
         val openRequestedAt = SystemClock.elapsedRealtime()
         completeCommand(request) {
             val lockAcquiredAt = SystemClock.elapsedRealtime()
@@ -970,14 +969,14 @@ class PlaybackController(
             opened = source
             player.setAudioAttributes(SpeechAttributes, true)
             player.setMediaItem(item, start)
+            retainedMediaId = null
             player.setPlaybackSpeed(mutableSpeed.value)
             applyVolume()
             restoreProgressOnRetry = false
-            mutableState.value = mutableState.value.copy(phase = PlaybackPhase.Buffering, positionMs = start)
             admitted = true
             player.prepare()
             player.play()
-            transitionWakeLock?.release()
+            mutableState.value = mutableState.value.copy(phase = PlaybackPhase.Buffering, positionMs = start)
             recordPlaying(player)
             publishPlayer(player)
             Log.i(
@@ -1074,9 +1073,9 @@ class PlaybackController(
     }
 
     /** Stop contributing elapsed time now, not when a pending network request next yields. */
-    private fun supersede(): Long {
+    private fun supersede(advancing: Boolean = false): Long {
         revision++
-        autoAdvancing = false
+        autoAdvancing = advancing
         command?.cancel()
         // What was read ahead is kept: the next episode is opened right after this, and it is the reason for reading it.
         prefetcher.resetTrigger()
@@ -1086,6 +1085,7 @@ class PlaybackController(
 
     private fun mute() {
         admitted = false
+        opened?.guardingEnd = false
         wasPlaying = false
         ledger.recordPlaybackState(playing = false, buffering = false)
         cancelCloudRestore()
@@ -1105,7 +1105,10 @@ class PlaybackController(
 
     /** Stops the loaded episode; a song holding the player is left untouched. */
     private fun clearSource() {
-        val player = engine.value?.takeIf(::isCurrent)
+        val player = engine.value?.takeIf {
+            isCurrent(it) || (retainedMediaId != null && it.currentMediaItem?.mediaId == retainedMediaId)
+        }
+        retainedMediaId = null
         opened = null
         player?.let {
             it.stop()
@@ -1154,6 +1157,7 @@ class PlaybackController(
                 source.refreshes = 0
                 val duration = player.duration
                 if (duration <= 0 || maxOf(player.currentPosition.coerceAtLeast(0), source.startPositionMs) < duration) {
+                    if (!source.everPlayed) Log.i(Tag, "playing track=${source.authorization.track.id}")
                     source.everPlayed = true
                 }
             }
@@ -1181,7 +1185,8 @@ class PlaybackController(
     private fun checkpointProgress(source: OpenSource, force: Boolean = false) {
         if (source === opened && cloudRestore != null) return
         val observation = source.observation ?: return
-        if (source.checkpoint == observation) return
+        // Pausing the completed item during handoff must not replace its finished marker.
+        if (source.checkpoint == observation || (!admitted && source.checkpoint?.finished == true)) return
         val now = SystemClock.elapsedRealtime()
         if (!force && now - source.checkpointAt < ProgressIntervalMs) return
         source.checkpoint = observation
@@ -1233,9 +1238,9 @@ class PlaybackController(
         val sleepAtEnd = played && sleepController.consumeEpisodeEnd()
         val shouldAdvance = played && !sleepAtEnd
         if (played) opened?.let(::recordFinished)
-        if (shouldAdvance) transitionWakeLock?.acquire() else transitionWakeLock?.release()
-        val request = supersede()
-        autoAdvancing = shouldAdvance
+        if (shouldAdvance) transitionWakeLock?.acquire(OpenWakeTimeoutMs) else transitionWakeLock?.release()
+        Log.i(Tag, "episode ended track=${opened?.authorization?.track?.id} played=$played sleep=$sleepAtEnd")
+        val request = supersede(advancing = shouldAdvance)
         val current = mutableState.value
         mutableState.value = current.copy(
             phase = if (shouldAdvance) PlaybackPhase.Preparing else PlaybackPhase.Ended,
@@ -1244,13 +1249,11 @@ class PlaybackController(
         )
         completeCommand(request) {
             settleCurrent(keepUnsettled = true)
-            if (shouldAdvance) scope.launch(Dispatchers.Main.immediate) {
-                if (revision == request && queueCoordinator.currentIntent == advanceIntent) {
-                    moveEpisode(forward = true, fromAutoAdvance = true)
-                } else {
-                    autoAdvancing = false
-                    if (!mutableState.value.wantsToPlay) transitionWakeLock?.release()
-                }
+            if (!shouldAdvance || revision != request) return@completeCommand
+            if (queueCoordinator.currentIntent == advanceIntent) {
+                moveEpisode(forward = true, fromAutoAdvance = true)
+            } else {
+                endAutoAdvance()
             }
         }
     }
@@ -1268,6 +1271,7 @@ class PlaybackController(
         if (source.refreshes < MaxAuthorizationRefreshes && player.playWhenReady && error.hasExpiredAuthorization()) {
             open(selected, position, refreshing = source)
         } else {
+            transitionWakeLock?.release()
             val request = supersede()
             clearSource()
             mutableState.value = current.copy(
@@ -1339,6 +1343,8 @@ class PlaybackController(
     private companion object {
         const val Tag = "PlaybackController"
         const val MaxAuthorizationRefreshes = 3
+        const val OpenWakeTimeoutMs = 90_000L
+        const val EndGuardMs = 2_000L
         const val ProgressIntervalMs = 5_000L
         const val CloudStartupWindowMs = 2_000L
         const val SlowStepLogMs = 2_000L

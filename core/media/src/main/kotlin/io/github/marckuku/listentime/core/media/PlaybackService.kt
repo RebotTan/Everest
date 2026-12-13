@@ -57,10 +57,9 @@ class PlaybackService : MediaSessionService() {
         scope.launch { arbiter.commits.distinctUntilChanged().collect { sessionPlayer.refreshCommands() } }
     }
 
-    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-        // Keep the foreground notification alive across chapter/song resolution gaps on a locked screen.
-        super.onUpdateNotification(session, startInForegroundRequired || arbiter.isTransitioning())
-    }
+    // Media3 passes the async callback's flag to its notification manager after the legacy callback returns.
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean) =
+        super.onUpdateNotificationAsync(session, startInForegroundRequired || arbiter.isTransitioning())
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         if (controllerInfo.isTrusted || controllerInfo.packageName == packageName) session else null
