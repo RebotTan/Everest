@@ -1,6 +1,8 @@
 package io.github.marckuku.listentime.core.media
 
 import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.PowerManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -88,8 +90,8 @@ internal fun prefetchTransport(context: Context, cache: EpisodeMediaCache): Pref
 }
 
 /**
- * Short-lived partial wake lock covering the gap between `STATE_ENDED` (when ExoPlayer drops its own wake lock)
- * and the next chapter reaching `prepare()`/`play()`, so screen-off chapter transitions cannot stall under Doze.
+ * Short-lived partial wake lock + Wi-Fi lock covering the gap between `STATE_ENDED` (when ExoPlayer drops its own
+ * wake/Wi-Fi locks) and the next episode/song reaching `prepare()`/`play()`, so screen-off transitions never stall.
  */
 internal class TransitionWakeLock(context: Context) {
     private val wakeLock: PowerManager.WakeLock? = runCatching {
@@ -99,18 +101,31 @@ internal class TransitionWakeLock(context: Context) {
             ?.apply { setReferenceCounted(false) }
     }.getOrNull()
 
+    private val wifiLock: WifiManager.WifiLock? = runCatching {
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            @Suppress("DEPRECATION")
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        context.applicationContext
+            .getSystemService(WifiManager::class.java)
+            ?.createWifiLock(mode, "listentime:chapter-transition-wifi")
+            ?.apply { setReferenceCounted(false) }
+    }.getOrNull()
+
     fun acquire(timeoutMs: Long = DefaultTimeoutMs) {
-        val lock = wakeLock ?: return
-        runCatching { lock.acquire(timeoutMs) }
+        runCatching { wakeLock?.acquire(timeoutMs) }
+        runCatching { if (wifiLock?.isHeld == false) wifiLock.acquire() }
     }
 
     fun release() {
-        val lock = wakeLock ?: return
-        runCatching { if (lock.isHeld) lock.release() }
+        runCatching { if (wifiLock?.isHeld == true) wifiLock.release() }
+        runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
     }
 
     companion object {
-        private const val DefaultTimeoutMs = 15_000L
+        private const val DefaultTimeoutMs = 30_000L
     }
 }
 

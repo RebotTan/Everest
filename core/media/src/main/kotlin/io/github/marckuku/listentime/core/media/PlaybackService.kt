@@ -39,6 +39,9 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val cache = (application as PlaybackOwner).episodeCache
         player = createPlayer(this, cache)
+        // Attach controllers BEFORE building MediaSession so PlaybackController/MusicPlayback mark
+        // autoAdvancing and acquire TransitionWakeLock on STATE_ENDED before MediaSession sees it.
+        arbiter.attach(player)
         sessionPlayer = SessionPlayer(player, arbiter)
         val builder = MediaSession.Builder(this, sessionPlayer)
         packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
@@ -49,10 +52,14 @@ class PlaybackService : MediaSessionService() {
             builder.setSessionActivity(openApp)
         }
         session = builder.build()
-        arbiter.attach(player)
         // What the session may do comes from the album, the queue and the holder rather than the player, so the session
         // is told whenever any of them changes.
         scope.launch { arbiter.commits.distinctUntilChanged().collect { sessionPlayer.refreshCommands() } }
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        // Keep the foreground notification alive across chapter/song resolution gaps on a locked screen.
+        super.onUpdateNotification(session, startInForegroundRequired || arbiter.isTransitioning())
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -73,8 +80,14 @@ private class SessionPlayer(
     player: Player,
     private val arbiter: PlaybackArbiter,
 ) : ForwardingSimpleBasePlayer(player) {
+    /** Last non-empty playlist held while transitioning so Media3 never sees an empty playlist with STATE_BUFFERING. */
+    private var lastPlaylist: List<MediaItemData> = emptyList()
+
     override fun getState(): State {
         val current = super.getState()
+        if (current.playlist.isNotEmpty()) {
+            lastPlaylist = current.playlist
+        }
         val commands = Player.Commands.Builder()
         for (index in 0 until current.availableCommands.size()) {
             val command = current.availableCommands[index]
@@ -87,7 +100,25 @@ private class SessionPlayer(
             commands.add(Player.COMMAND_SEEK_TO_NEXT)
             commands.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         }
-        return current.buildUpon().setAvailableCommands(commands.build()).build()
+        val builder = current.buildUpon().setAvailableCommands(commands.build())
+        // While auto-advancing or resolving the next episode/song, report BUFFERING + playWhenReady = true so
+        // MediaSessionService stays foreground on a locked screen instead of calling stopForeground / stopSelf.
+        if (arbiter.isTransitioning() && current.playerError == null) {
+            val hasPlaylist = if (current.playlist.isNotEmpty()) {
+                true
+            } else if (lastPlaylist.isNotEmpty()) {
+                builder.setPlaylist(lastPlaylist).setCurrentMediaItemIndex(0)
+                true
+            } else {
+                false
+            }
+            if (hasPlaylist && (!current.playWhenReady || current.playbackState == Player.STATE_ENDED || current.playbackState == Player.STATE_IDLE)) {
+                builder
+                    .setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                    .setPlaybackState(Player.STATE_BUFFERING)
+            }
+        }
+        return builder.build()
     }
 
     /** Asks the session to read the state again. Forwarded player events do not cover a change in the album's queue. */

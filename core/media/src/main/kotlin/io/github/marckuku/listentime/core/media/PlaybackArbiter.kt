@@ -132,12 +132,13 @@ class PlaybackArbiter(
 
     /** The one player is attached here, so both kinds see it come and go together. */
     internal fun attach(player: ExoPlayer) {
+        val wakeLock = TransitionWakeLock(appContext)
         episodes.attach(
             player = player,
             prefetchTransport = prefetchTransport(appContext, cache),
-            transitionWakeLock = TransitionWakeLock(appContext),
+            transitionWakeLock = wakeLock,
         )
-        songs.attach(player)
+        songs.attach(player, transitionWakeLock = wakeLock)
         watch(player)
     }
 
@@ -216,11 +217,15 @@ class PlaybackArbiter(
     /** Whether a next episode or song exists, which the album and the queue decide rather than the player. */
     fun hasNext(): Boolean = if (songHolds()) songs.queue.value.items.isNotEmpty() else episodes.queue.value.hasNext
 
-    /** Whether a next episode or song exists, and which kind the session is keyed on, as they change. */
-    internal val commits: Flow<Pair<Boolean, PlaybackHolder>> =
+    /** True while auto-advancing or resolving the next episode/song so MediaSessionService stays foreground. */
+    internal fun isTransitioning(): Boolean = episodes.isTransitioning || songs.isTransitioning
+
+    /** Whether a next episode or song exists, the active holder, and whether a transition is in progress. */
+    internal val commits: Flow<Triple<Boolean, PlaybackHolder, Boolean>> =
         combine(nowPlaying, songs.queue, episodes.queue) { now, songQueue, episodeQueue ->
             val next = if (now.holder == PlaybackHolder.Song) songQueue.items.isNotEmpty() else episodeQueue.hasNext
-            next to now.holder
+            val transitioning = now.phase == PlaybackPhase.Preparing && now.wantsToPlay
+            Triple(next, now.holder, transitioning)
         }
 
     /** Whether a song is what the mini player shows, not merely one that was brought back and is waiting its turn. */
