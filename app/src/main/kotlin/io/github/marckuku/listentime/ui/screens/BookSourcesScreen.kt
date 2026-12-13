@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,22 +16,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,8 +66,10 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmTextField
@@ -78,8 +80,8 @@ import kotlinx.coroutines.withContext
 import java.net.URI
 
 /**
- * Book source management aligned with PluginsScreen's Material 3 Expressive visual language:
- * uses XmTextField, XmMenu, EmptyState and clean open rows with hairline dividers.
+ * Book source management mirroring PluginsScreen's Material 3 Expressive visual rhythm:
+ * clean single-line TopAppBar, unified import sheet, XmTextField dialogs and open rows.
  */
 @Composable
 fun BookSourcesScreen(
@@ -92,7 +94,7 @@ fun BookSourcesScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
 
-    var showImportMenu by remember { mutableStateOf(false) }
+    var showImportSheet by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
@@ -148,18 +150,7 @@ fun BookSourcesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(stringResource(R.string.book_sources_title))
-                        if (sources.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.book_sources_count, enabledCount, sources.size),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
+                title = { Text(stringResource(R.string.book_sources_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(XmIcons.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back))
@@ -179,46 +170,13 @@ fun BookSourcesScreen(
                             )
                         }
                     }
-                    Box {
-                        IconButton(onClick = { showImportMenu = true }, enabled = !importing) {
-                            Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_import_sources))
-                        }
-                        XmMenu(expanded = showImportMenu, onDismissRequest = { showImportMenu = false }) {
-                            XmMenuItem(
-                                text = stringResource(R.string.book_sources_import_file),
-                                icon = XmIcons.Outlined.FileOpen,
-                                index = 0,
-                                count = 3,
-                                onClick = {
-                                    showImportMenu = false
-                                    filePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                },
-                            )
-                            XmMenuItem(
-                                text = stringResource(R.string.book_sources_import_url),
-                                icon = XmIcons.Outlined.Link,
-                                index = 1,
-                                count = 3,
-                                onClick = {
-                                    showImportMenu = false
-                                    showUrlDialog = true
-                                },
-                            )
-                            XmMenuItem(
-                                text = stringResource(R.string.book_sources_import_paste),
-                                icon = XmIcons.Outlined.ContentPaste,
-                                index = 2,
-                                count = 3,
-                                onClick = {
-                                    showImportMenu = false
-                                    showPasteDialog = true
-                                },
-                            )
-                        }
+                    IconButton(onClick = { showImportSheet = true }, enabled = !importing) {
+                        Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_import_sources))
                     }
                 },
             )
         },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
         Box(
             modifier = Modifier
@@ -255,43 +213,13 @@ fun BookSourcesScreen(
                 }
 
                 if (sources.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(XmLayout.FormPadding),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap, Alignment.CenterVertically),
-                    ) {
-                        Icon(
-                            XmIcons.Outlined.MenuBook,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(R.string.book_sources_empty),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { filePicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                enabled = !importing,
-                            ) {
-                                Text(stringResource(R.string.book_sources_import_file))
-                            }
-                            FilledTonalButton(
-                                onClick = { showUrlDialog = true },
-                                enabled = !importing,
-                            ) {
-                                Text(stringResource(R.string.book_sources_import_url))
-                            }
-                        }
-                        TextButton(onClick = { showPasteDialog = true }, enabled = !importing) {
-                            Text(stringResource(R.string.book_sources_import_paste))
-                        }
-                    }
+                    EmptyState(
+                        text = stringResource(R.string.book_sources_empty),
+                        icon = XmIcons.Outlined.MenuBook,
+                        actionLabel = stringResource(R.string.book_import_sources),
+                        onAction = { showImportSheet = true },
+                        modifier = Modifier.weight(1f),
+                    )
                 } else {
                     if (groups.isNotEmpty()) {
                         Row(
@@ -300,6 +228,7 @@ fun BookSourcesScreen(
                                 .horizontalScroll(rememberScrollState())
                                 .padding(horizontal = XmLayout.PagePadding, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             FilterChip(
                                 selected = selectedGroup == null,
@@ -317,9 +246,17 @@ fun BookSourcesScreen(
                     }
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(bottom = 28.dp),
                     ) {
-                        itemsIndexed(filtered, key = { _, it -> it.bookSourceUrl }) { index, src ->
+                        item(key = "summary") {
+                            Text(
+                                text = stringResource(R.string.book_sources_count, enabledCount, sources.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+                            )
+                        }
+                        items(filtered, key = { it.bookSourceUrl }) { src ->
                             BookSourceRow(
                                 source = src,
                                 testing = testingUrl == src.bookSourceUrl,
@@ -339,17 +276,41 @@ fun BookSourcesScreen(
                                 },
                                 onDelete = { deleteCandidate = src },
                             )
-                            if (index < filtered.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = XmLayout.PagePadding),
-                                    thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                )
-                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    if (showImportSheet) {
+        XmSheet(onDismissRequest = { showImportSheet = false }) {
+            SheetHeader(title = stringResource(R.string.book_import_sources))
+            SourceImportActionRow(
+                icon = XmIcons.Outlined.FileOpen,
+                label = stringResource(R.string.book_sources_import_file),
+                onClick = {
+                    showImportSheet = false
+                    filePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+            )
+            SourceImportActionRow(
+                icon = XmIcons.Outlined.Link,
+                label = stringResource(R.string.book_sources_import_url),
+                onClick = {
+                    showImportSheet = false
+                    showUrlDialog = true
+                },
+            )
+            SourceImportActionRow(
+                icon = XmIcons.Outlined.ContentPaste,
+                label = stringResource(R.string.book_sources_import_paste),
+                onClick = {
+                    showImportSheet = false
+                    showPasteDialog = true
+                },
+            )
+            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -477,6 +438,25 @@ fun BookSourcesScreen(
 }
 
 @Composable
+private fun SourceImportActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
 private fun BookSourceRow(
     source: BookSource,
     testing: Boolean,
@@ -498,7 +478,9 @@ private fun BookSourceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = XmLayout.PagePadding, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            .heightIn(min = 64.dp)
+            .clickable { onToggle(!source.enabled) }
+            .padding(start = XmLayout.PagePadding, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

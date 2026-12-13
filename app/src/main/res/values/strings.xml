@@ -892,6 +892,27 @@
     <string name="book_reader_theme_mist">Mist</string>
     <string name="book_reader_theme_sample">Aa</string>
     <string name="book_search_results_count">%1$d books</string>
+    <string name="book_preset_new">New preset</string>
+    <string name="book_preset_edit">Edit theme</string>
+    <string name="book_preset_manage">Manage presets</string>
+    <string name="book_preset_name_hint">Preset name</string>
+    <string name="book_preset_default_name">Custom theme</string>
+    <string name="book_preset_text_color">Text color</string>
+    <string name="book_preset_bg_color">Background</string>
+    <string name="book_preset_bg_solid">Solid color</string>
+    <string name="book_preset_bg_image">Image</string>
+    <string name="book_preset_pick_image">Choose image</string>
+    <string name="book_preset_clear_image">Remove image</string>
+    <string name="book_preset_bg_dim">Image tint</string>
+    <string name="book_preset_dark_mode">Dark status bar icons</string>
+    <string name="book_preset_save">Save</string>
+    <string name="book_preset_save_as_new">Save as new</string>
+    <string name="book_preset_move_up">Move up</string>
+    <string name="book_preset_move_down">Move down</string>
+    <string name="book_preset_preview_title">Chapter 1</string>
+    <string name="book_preset_preview_body">The morning breeze drifted across the quiet courtyard, turning the pages gently.</string>
+    <string name="book_detail_tab_intro">Intro</string>
+    <string name="book_detail_tab_toc">Chapters</string>
     <string name="licenses_legado">Legado / Legado with MD3</string>
     <string name="license_gpl3">GPL-3.0</string>
 </resources>

@@ -163,6 +163,8 @@ internal fun BookSettingsPage(
                         bookManager.updateReaderSettings {
                             ReaderSettings(
                                 theme = it.theme,
+                                activePresetId = it.activePresetId,
+                                themePresets = it.themePresets,
                                 pageAnim = it.pageAnim,
                                 readMode = it.readMode,
                                 volumeKeyTurnPage = it.volumeKeyTurnPage,

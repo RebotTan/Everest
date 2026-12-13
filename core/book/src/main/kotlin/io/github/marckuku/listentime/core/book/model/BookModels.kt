@@ -396,6 +396,32 @@ enum class ReaderFontWeight { Light, Normal, Medium, Bold }
 enum class ReaderTheme { System, Paper, Warm, Cream, Green, Mist, Dark, Amoled }
 
 @Serializable
+data class ReaderThemePreset(
+    val id: String,
+    val name: String,
+    val textColor: Long,
+    val bgColor: Long,
+    val bgImagePath: String? = null,
+    val bgDimAlpha: Float = 0.12f,
+    val isDark: Boolean = false,
+    val builtIn: Boolean = false,
+)
+
+object DefaultReaderPresets {
+    const val SYSTEM_ID = "system"
+
+    fun builtIn(): List<ReaderThemePreset> = listOf(
+        ReaderThemePreset("paper", "", textColor = 0xFF2B2620, bgColor = 0xFFF8F4EC, isDark = false, builtIn = true),
+        ReaderThemePreset("warm", "", textColor = 0xFF3A2E1E, bgColor = 0xFFEEE2CA, isDark = false, builtIn = true),
+        ReaderThemePreset("cream", "", textColor = 0xFF352F21, bgColor = 0xFFF6F1D8, isDark = false, builtIn = true),
+        ReaderThemePreset("green", "", textColor = 0xFF203324, bgColor = 0xFFE1EFE3, isDark = false, builtIn = true),
+        ReaderThemePreset("mist", "", textColor = 0xFF242B30, bgColor = 0xFFECEFF1, isDark = false, builtIn = true),
+        ReaderThemePreset("dark", "", textColor = 0xFFC9CDD3, bgColor = 0xFF1C1D20, isDark = true, builtIn = true),
+        ReaderThemePreset("amoled", "", textColor = 0xFFA8AEB8, bgColor = 0xFF000000, isDark = true, builtIn = true),
+    )
+}
+
+@Serializable
 data class ReaderSettings(
     val fontSizeSp: Float = 19f,
     val titleSizeOffsetSp: Float = 4f,
@@ -412,6 +438,8 @@ data class ReaderSettings(
     val readMode: ReadMode = ReadMode.Paged,
     val pageAnim: PageAnimMode = PageAnimMode.Cover,
     val theme: ReaderTheme = ReaderTheme.System,
+    val activePresetId: String = DefaultReaderPresets.SYSTEM_ID,
+    val themePresets: List<ReaderThemePreset> = DefaultReaderPresets.builtIn(),
     val followSystemBrightness: Boolean = true,
     val brightness: Float = 0.5f,
     val volumeKeyTurnPage: Boolean = true,
@@ -419,7 +447,14 @@ data class ReaderSettings(
     val immersiveStatusBar: Boolean = false,
     val showHeaderInfo: Boolean = true,
     val showFooterInfo: Boolean = true,
-)
+) {
+    fun resolvedPresets(): List<ReaderThemePreset> =
+        themePresets.ifEmpty { DefaultReaderPresets.builtIn() }
+
+    fun activePreset(): ReaderThemePreset? =
+        if (activePresetId == DefaultReaderPresets.SYSTEM_ID) null
+        else resolvedPresets().firstOrNull { it.id == activePresetId }
+}
 
 data class BookSourceImportResult(
     val added: Int,

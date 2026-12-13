@@ -24,15 +24,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
@@ -203,10 +201,10 @@ fun BookSearchScreen(
                                 }
                             }
                         }
-                        itemsIndexed(
+                        items(
                             items = current.results,
-                            key = { _, it -> "${it.primary.origin}|${it.primary.bookUrl}" },
-                        ) { index, aggregated ->
+                            key = { "${it.primary.origin}|${it.primary.bookUrl}" },
+                        ) { aggregated ->
                             SearchBookRow(
                                 item = aggregated,
                                 onClick = {
@@ -214,13 +212,6 @@ fun BookSearchScreen(
                                     onOpenBook(existing ?: aggregated.primary.toBook(), aggregated.origins)
                                 },
                             )
-                            if (index < current.results.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = XmLayout.PagePadding + 78.dp, end = XmLayout.PagePadding),
-                                    thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                )
-                            }
                         }
                     }
                 }
@@ -246,42 +237,21 @@ private fun SearchBookRow(
             title = item.name,
             coverUrl = item.coverUrl,
             author = item.author,
-            modifier = Modifier.size(width = 64.dp, height = 88.dp),
+            modifier = Modifier.size(width = 62.dp, height = 86.dp),
             cornerRadius = 8.dp,
+            elevation = 2.dp,
         )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                val badge = if (item.origins.size > 1) {
-                    stringResource(R.string.book_search_source_count, item.origins.size)
-                } else {
-                    item.primary.originName
-                }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Text(
-                        text = badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val meta = listOfNotNull(
                 item.author.takeIf { it.isNotBlank() },
                 item.kind?.takeIf { it.isNotBlank() },
@@ -296,22 +266,43 @@ private fun SearchBookRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val intro = item.intro?.takeIf { it.isNotBlank() }
+            val intro = item.intro?.trim()?.takeIf { it.isNotEmpty() }
             if (intro != null) {
                 Text(
                     text = intro,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val sourceLabel = if (item.origins.size > 1) {
+                stringResource(R.string.book_search_source_count, item.origins.size)
+            } else {
+                item.primary.originName
+            }
             val latest = item.latestChapterTitle?.takeIf { it.isNotBlank() }
-            if (latest != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (latest != null) {
+                    Text(
+                        text = latest,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 Text(
-                    text = latest,
+                    text = sourceLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

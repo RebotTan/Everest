@@ -857,6 +857,27 @@
     <string name="book_reader_theme_mist">浅灰</string>
     <string name="book_reader_theme_sample">文</string>
     <string name="book_search_results_count">共 %1$d 本</string>
+    <string name="book_preset_new">新建</string>
+    <string name="book_preset_edit">编辑主题</string>
+    <string name="book_preset_manage">管理与排序</string>
+    <string name="book_preset_name_hint">预设名称</string>
+    <string name="book_preset_default_name">自定义主题</string>
+    <string name="book_preset_text_color">文字颜色</string>
+    <string name="book_preset_bg_color">背景设置</string>
+    <string name="book_preset_bg_solid">纯色</string>
+    <string name="book_preset_bg_image">图片</string>
+    <string name="book_preset_pick_image">选择背景图片</string>
+    <string name="book_preset_clear_image">移除图片</string>
+    <string name="book_preset_bg_dim">背景遮罩</string>
+    <string name="book_preset_dark_mode">深色背景模式</string>
+    <string name="book_preset_save">保存</string>
+    <string name="book_preset_save_as_new">另存为新预设</string>
+    <string name="book_preset_move_up">上移</string>
+    <string name="book_preset_move_down">下移</string>
+    <string name="book_preset_preview_title">第一章 启程</string>
+    <string name="book_preset_preview_body">　　清晨微风拂过青石小院，纸页轻轻翻动，字句如流水般清晰舒展。</string>
+    <string name="book_detail_tab_intro">简介</string>
+    <string name="book_detail_tab_toc">目录</string>
     <string name="licenses_legado">Legado / Legado with MD3</string>
     <string name="license_gpl3">GPL-3.0</string>
 </resources>

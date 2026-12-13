@@ -244,6 +244,7 @@ class ChapterCache(private val rootDir: File) {
 
 class ReaderSettingsStore(private val rootDir: File) {
     private val file = File(rootDir, "reader_settings.json")
+    private val backgroundsDir = File(rootDir, "backgrounds")
     private val mutable = MutableStateFlow(read())
     val settings: StateFlow<ReaderSettings> = mutable.asStateFlow()
 
@@ -258,6 +259,23 @@ class ReaderSettingsStore(private val rootDir: File) {
         val next = transform(mutable.value)
         mutable.value = next
         runCatching { atomicWrite(file, BookJson.encodeToString(ReaderSettings.serializer(), next)) }
+    }
+
+    /** Copies a user-picked background image into app-private storage so permissions never expire. */
+    fun saveBackgroundImage(bytes: ByteArray, extension: String = "jpg"): String {
+        backgroundsDir.mkdirs()
+        val ext = extension.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.ifEmpty { "jpg" }
+        val target = File(backgroundsDir, "bg_${System.currentTimeMillis()}.$ext")
+        target.writeBytes(bytes)
+        return target.absolutePath
+    }
+
+    fun deleteBackgroundImage(path: String?) {
+        if (path.isNullOrBlank()) return
+        val f = File(path)
+        if (f.parentFile?.canonicalPath == backgroundsDir.canonicalPath) {
+            runCatching { f.delete() }
+        }
     }
 }
 
