@@ -82,7 +82,6 @@ data class BackupSettingsPayload(
     val albumAudio: Map<String, AlbumAudio>?,
     val glossaries: List<AlbumGlossary>?,
     val autoTranscribe: Boolean? = null,
-    val speakerSeparation: Boolean? = null,
 )
 
 /** Validated, immutable backup payload ready to be applied after the user confirms the preview. */
@@ -322,7 +321,6 @@ object BackupArchive {
             put("glossaries", json.encodeToJsonElement(ListSerializer(AlbumGlossary.serializer()), list))
         }
         s.autoTranscribe?.let { put("autoTranscribe", it) }
-        s.speakerSeparation?.let { put("speakerSeparation", it) }
     }
 
     private fun decodeSettings(root: JsonObject): BackupSettingsPayload {
@@ -371,7 +369,6 @@ object BackupArchive {
             albumAudio = audio,
             glossaries = glossaries,
             autoTranscribe = root.bool("autoTranscribe"),
-            speakerSeparation = root.bool("speakerSeparation"),
         )
     }
 

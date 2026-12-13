@@ -20,6 +20,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.androidx.media3.extractor)
     implementation(libs.sherpa.onnx) {
         artifact { type = "aar" }
     }

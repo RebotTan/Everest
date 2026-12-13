@@ -41,19 +41,13 @@ class TranscriptManager(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     val models = SpeechModelManager(context, scope)
-    val speakerModels = SpeakerModelManager(context, scope)
     val glossaries = AlbumGlossaryStore(context)
     val store = GeneratedTranscriptStore(context)
-    private val voiceProfiles = AlbumVoiceProfileStore(context)
 
     private val preferences = context.applicationContext.getSharedPreferences(PrefsName, Context.MODE_PRIVATE)
-    private val mutableAutoTranscribe = MutableStateFlow(preferences.getBoolean(AutoTranscribeKey, true))
+    private val mutableAutoTranscribe = MutableStateFlow(preferences.getBoolean(AutoTranscribeKey, false))
     /** Whether missing official transcripts should be transcribed automatically while in the foreground. */
     val autoTranscribe: StateFlow<Boolean> = mutableAutoTranscribe.asStateFlow()
-
-    private val mutableSpeakerSeparation = MutableStateFlow(preferences.getBoolean(SpeakerSeparationKey, false))
-    /** Whether multi-cast narration vs dialogue speaker separation is enabled. */
-    val speakerSeparation: StateFlow<Boolean> = mutableSpeakerSeparation.asStateFlow()
 
     private val transcriber = SherpaTranscriber()
     private val lock = Any()
@@ -62,7 +56,6 @@ class TranscriptManager(
     private var activeAlbumId: String? = null
     private var activeIsManual: Boolean = false
     private var activeFollowBuffer: Boolean = false
-    private var activeVoiceTracker: AlbumVoiceTracker? = null
     private var activeLatestCues: List<TranscriptCue> = emptyList()
     private var activeLatestRanges: List<TimeRange> = emptyList()
     private var activeLatestDurationMs: Long = 0L
@@ -74,16 +67,24 @@ class TranscriptManager(
     val states: StateFlow<Map<String, EpisodeTranscriptionState>> = mutableStates.asStateFlow()
 
     fun setAutoTranscribe(enabled: Boolean) {
+        if (enabled && !preferences.getBoolean(AutoTranscribePromptedKey, false)) {
+            preferences.edit().putBoolean(AutoTranscribePromptedKey, true).apply()
+        }
         if (mutableAutoTranscribe.value == enabled) return
         mutableAutoTranscribe.value = enabled
         preferences.edit().putBoolean(AutoTranscribeKey, enabled).apply()
         if (!enabled) pauseAutoIfRunning()
     }
 
-    fun setSpeakerSeparation(enabled: Boolean) {
-        if (mutableSpeakerSeparation.value == enabled) return
-        mutableSpeakerSeparation.value = enabled
-        preferences.edit().putBoolean(SpeakerSeparationKey, enabled).apply()
+    /** True once per install: when auto-transcribe is still off and the user has not yet seen the opt-in prompt. */
+    fun shouldPromptAutoTranscribe(): Boolean =
+        !mutableAutoTranscribe.value && !preferences.getBoolean(AutoTranscribePromptedKey, false)
+
+    /** Permanently records that the one-time auto-transcribe prompt has been shown. */
+    fun markAutoTranscribePrompted() {
+        if (!preferences.getBoolean(AutoTranscribePromptedKey, false)) {
+            preferences.edit().putBoolean(AutoTranscribePromptedKey, true).apply()
+        }
     }
 
     /** True when the user stopped, deleted, or failed an automatic run on [trackId] during this session. */
@@ -97,6 +98,10 @@ class TranscriptManager(
         if (current is EpisodeTranscriptionState.Ready && current.transcript.complete) return true
         return store.read(trackId)?.complete == true
     }
+
+    /** True when [transcript] already covers playback from [positionMs] continuously through the episode end. */
+    fun isTailCovered(transcript: GeneratedTranscript, positionMs: Long): Boolean =
+        transcript.complete || TimeRanges.isTailCovered(transcript.coveredRanges, positionMs, transcript.durationMs)
 
     /** True when [trackId] is currently being transcribed. */
     fun isRunning(trackId: String): Boolean = synchronized(lock) { activeTrack == trackId }
@@ -144,9 +149,13 @@ class TranscriptManager(
         anchorPositionMs: Long,
         followBuffer: Boolean,
         playbackPositionProvider: () -> Long,
+        isByteRangeCached: (startPos: Long, endPos: Long) -> Boolean = { _, _ -> false },
+        isFullyCached: () -> Boolean = { false },
+        hasActiveWriter: () -> Boolean = { false },
+        isPlaybackEnded: () -> Boolean = { false },
         manual: Boolean = true,
         resetExisting: Boolean = false,
-        sourceFactory: (shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
+        sourceFactory: (followBuffer: Boolean, shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
     ) {
         startTranscription(
             albumId = albumId,
@@ -156,7 +165,15 @@ class TranscriptManager(
             playbackPositionProvider = playbackPositionProvider,
             manual = manual,
             resetExisting = resetExisting,
-        ) { AudioPcmDecoder.Input.DataSource(sourceFactory) }
+        ) {
+            AudioPcmDecoder.Input.DataSource(
+                isByteRangeCached = isByteRangeCached,
+                isFullyCached = isFullyCached,
+                hasActiveWriter = hasActiveWriter,
+                isPlaybackEnded = isPlaybackEnded,
+                sourceFactory = sourceFactory,
+            )
+        }
     }
 
     fun reportAudioUnavailable(trackId: String) {
@@ -205,7 +222,6 @@ class TranscriptManager(
     fun clearAllTranscripts() {
         cancel(byUser = false)
         store.clearAll()
-        voiceProfiles.clearAll()
         mutableStates.value = emptyMap()
     }
 
@@ -217,20 +233,9 @@ class TranscriptManager(
         }
     }
 
-    fun deleteSpeakerModel() {
-        cancel(byUser = false)
-        setSpeakerSeparation(false)
-        scope.launch {
-            transcriber.releaseSpeaker()
-            speakerModels.deleteModel()
-            voiceProfiles.clearAll()
-        }
-    }
-
     private fun cancelLocked(suppressForUser: Boolean) {
         val cancelledTrack = activeTrack ?: return
         val cancelledAlbum = activeAlbumId
-        val trackerSnapshot = activeVoiceTracker?.snapshot()
         val partialCues = activeLatestCues
         val partialRanges = activeLatestRanges
         val partialDuration = activeLatestDurationMs
@@ -241,12 +246,10 @@ class TranscriptManager(
         activeAlbumId = null
         activeIsManual = false
         activeFollowBuffer = false
-        activeVoiceTracker = null
         activeLatestCues = emptyList()
         activeLatestRanges = emptyList()
         activeLatestDurationMs = 0L
         if (suppressForUser) suppressedAutoTracks += cancelledTrack
-        if (trackerSnapshot != null) voiceProfiles.save(trackerSnapshot)
         val saved = if ((partialCues.isNotEmpty() || partialRanges.isNotEmpty()) && cancelledAlbum != null) {
             val isDone = partialDuration > 0L && TimeRanges.isFullyCovered(partialRanges, partialDuration)
             GeneratedTranscript(
@@ -307,13 +310,10 @@ class TranscriptManager(
             val seedCues = previous?.cues.orEmpty()
             val seedRanges = previous?.coveredRanges.orEmpty()
             val seedDuration = previous?.durationMs ?: 0L
-            val speakerPaths = if (mutableSpeakerSeparation.value) speakerModels.modelPaths() else null
-            val voiceTracker = if (speakerPaths != null) AlbumVoiceTracker(voiceProfiles.read(albumId)) else null
             activeTrack = trackId
             activeAlbumId = albumId
             activeIsManual = manual
             activeFollowBuffer = followBuffer
-            activeVoiceTracker = voiceTracker
             activeLatestCues = seedCues
             activeLatestRanges = seedRanges
             activeLatestDurationMs = seedDuration
@@ -337,7 +337,6 @@ class TranscriptManager(
                     if (shouldFlush && (progress.cues.isNotEmpty() || progress.coveredRanges.isNotEmpty())) {
                         lastSavedCueCount = progress.cues.size
                         lastSavedRanges = progress.coveredRanges
-                        if (voiceTracker != null) voiceProfiles.save(voiceTracker.snapshot())
                         store.save(
                             GeneratedTranscript(
                                 trackId = trackId,
@@ -356,8 +355,6 @@ class TranscriptManager(
                 try {
                     val result = transcriber.transcribe(
                         paths = paths,
-                        speakerPaths = speakerPaths,
-                        voiceTracker = voiceTracker,
                         input = inputFactory(),
                         anchorPositionMs = anchorPositionMs,
                         existingCues = seedCues,
@@ -370,7 +367,6 @@ class TranscriptManager(
                     )
                     val stillActive = coroutineContext.isActive && synchronized(lock) { activeTrack == trackId }
                     if (!stillActive) return@launch
-                    if (voiceTracker != null) voiceProfiles.save(voiceTracker.snapshot())
                     val finished = GeneratedTranscript(
                         trackId = trackId,
                         albumId = albumId,
@@ -402,7 +398,6 @@ class TranscriptManager(
                             activeAlbumId = null
                             activeIsManual = false
                             activeFollowBuffer = false
-                            activeVoiceTracker = null
                             activeLatestCues = emptyList()
                             activeLatestRanges = emptyList()
                             activeLatestDurationMs = 0L
@@ -434,7 +429,7 @@ class TranscriptManager(
     companion object {
         private const val PrefsName = "speech-settings"
         private const val AutoTranscribeKey = "auto_transcribe"
-        private const val SpeakerSeparationKey = "speaker_separation"
+        private const val AutoTranscribePromptedKey = "auto_transcribe_prompted"
         private const val PartialSaveBatch = 20
         private const val IdleReleaseMs = 90_000L
     }

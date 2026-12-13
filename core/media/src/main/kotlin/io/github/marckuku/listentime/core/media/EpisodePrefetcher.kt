@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.core.media
 
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
@@ -126,27 +127,35 @@ internal class EpisodePrefetcher(
         val ready = current ?: return null
         if (ready.trackId != trackId || ready.albumId != albumId) return null
         current = null
-        val fresh = clockMs() - ready.createdAtMs <= PrefetchTtlMs
-        val resolved = if (!fresh) {
-            null
-        } else {
-            try {
-                ready.link.await()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-        }
-        writer?.cancel()
-        transport?.cancelInFlight()
         val pendingCache = cacheJob
-        pendingCache?.cancel()
+        cacheJob = null
+        val fresh = clockMs() - ready.createdAtMs <= PrefetchTtlMs
+        val resolved = try {
+            if (!fresh) {
+                ready.link.cancel()
+                null
+            } else {
+                val awaited = withTimeoutOrNull(PrefetchLinkTimeoutMs) { ready.link.await() }
+                if (awaited == null && !ready.link.isCompleted) {
+                    Log.w(Tag, "prefetch link timed out for track=$trackId after ${PrefetchLinkTimeoutMs}ms; falling back")
+                    ready.link.cancel()
+                }
+                awaited
+            }
+        } catch (cancelled: CancellationException) {
+            ready.link.cancel()
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } finally {
+            writer?.cancel()
+            writer = null
+            transport?.cancelInFlight()
+            pendingCache?.cancel()
+        }
         if (pendingCache != null) {
             withTimeoutOrNull(PrefetchCancelTimeoutMs) { pendingCache.join() }
         }
-        cacheJob = null
-        writer = null
         if (resolved == null || resolved.credentialsVersion != credentialsVersion) return null
         return resolved
     }
@@ -172,6 +181,8 @@ internal class EpisodePrefetcher(
     }
 
     companion object {
+        private const val Tag = "EpisodePrefetcher"
+
         /** How far into an episode the next one is cached, when its outro does not end it sooner. */
         const val TriggerProgressFraction = 0.9
 
@@ -183,6 +194,9 @@ internal class EpisodePrefetcher(
 
         /** First 512 KB (30–60 s of speech audio) committed on close for instant playback and ASR start. */
         const val PrefetchHeadBytes = 512L * 1024L
+
+        /** Upper bound for waiting on an in-flight prefetch link resolution before falling back to a direct resolve. */
+        const val PrefetchLinkTimeoutMs = 3_000L
 
         /** Upper bound for waiting on a cancelled prefetch writer before opening the next episode. */
         const val PrefetchCancelTimeoutMs = 1_500L

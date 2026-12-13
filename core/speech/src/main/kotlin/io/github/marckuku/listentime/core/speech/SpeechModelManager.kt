@@ -29,7 +29,11 @@ class SpeechModelManager(
     constructor(context: Context, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) : this(
         directory = File(context.applicationContext.filesDir, "speech/models/x-asr-zipformer-int8"),
         scope = scope,
-        legacyDirectories = listOf(File(context.applicationContext.filesDir, "speech/models/sense-voice-int8")),
+        legacyDirectories = listOf(
+            File(context.applicationContext.filesDir, "speech/models/sense-voice-int8"),
+            File(context.applicationContext.filesDir, "speech/models/speaker-diarization-v1"),
+            File(context.applicationContext.filesDir, "speech/voices"),
+        ),
     )
 
     private val pack = OnDemandAssetPackManager(

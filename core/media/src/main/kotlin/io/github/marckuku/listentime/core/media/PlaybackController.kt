@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.core.media
 
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.MainThread
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -849,11 +850,19 @@ class PlaybackController(
             selection, PlaybackPhase.Preparing, wantsToPlay = true,
             positionMs = position ?: 0, durationMs = (selection.track.durationSeconds * 1000).toLong().coerceAtLeast(0),
         )
+        val openRequestedAt = SystemClock.elapsedRealtime()
         completeCommand(request) {
+            val lockAcquiredAt = SystemClock.elapsedRealtime()
+            val lockWaitMs = lockAcquiredAt - openRequestedAt
+            if (lockWaitMs >= SlowStepLogMs) {
+                Log.w(Tag, "open track=${selection.track.id} waited ${lockWaitMs}ms for ordered lock")
+            }
             val player = withTimeoutOrNull(5_000) { engine.filterNotNull().first() }
                 ?: throw XmlyException("playback_unavailable")
             awaitLedger()
+            val settleStart = SystemClock.elapsedRealtime()
             settleCurrent(keepUnsettled = true)
+            val settleMs = SystemClock.elapsedRealtime() - settleStart
             val credentials = accounts.primaryCredentials()
             if (refreshing != null && refreshing.authorization.credentialsVersion != credentials?.cacheIdentity) {
                 throw XmlyException("account_mismatch", definitive = true)
@@ -861,18 +870,30 @@ class PlaybackController(
             // A finished download plays from its file and is never charged listening time.
             val offline = downloads.completedFile(selection.track.id)
             // A link read ahead near the end of the previous episode saves the round trip; a refresh wants a new one.
+            val resolveStart = SystemClock.elapsedRealtime()
             val ahead = if (refreshing == null) {
                 prefetcher.take(selection.album.id, selection.track.id, credentials?.cacheIdentity)
             } else {
                 null
             }
+            val resolveMode: String
             val resolved = when {
-                offline != null -> PlaybackAuthorization.offline(
-                    selection.track, offline, credentials?.identity ?: "anonymous", credentials?.cacheIdentity,
-                )
-                ahead != null -> ahead
-                else -> resolver.resolve(selection.track.id, credentials, ledger::queryQuota)
+                offline != null -> {
+                    resolveMode = "offline"
+                    PlaybackAuthorization.offline(
+                        selection.track, offline, credentials?.identity ?: "anonymous", credentials?.cacheIdentity,
+                    )
+                }
+                ahead != null -> {
+                    resolveMode = "prefetch"
+                    ahead
+                }
+                else -> {
+                    resolveMode = "remote"
+                    resolver.resolve(selection.track.id, credentials, ledger::queryQuota)
+                }
             }
+            val resolveMs = SystemClock.elapsedRealtime() - resolveStart
             if (resolved.track.id != selection.track.id ||
                 (resolved.track.albumId.isNotBlank() && resolved.track.albumId != selection.album.id)
             ) throw XmlyException("id_mismatch", definitive = true)
@@ -886,7 +907,9 @@ class PlaybackController(
             val start = if (position == null || position == 0L) introStart(resume, duration) else resume
             verifyAccount(resolved)
             currentCoroutineContext().ensureActive()
+            val meterStart = SystemClock.elapsedRealtime()
             startMeter(resolved)
+            val meterMs = SystemClock.elapsedRealtime() - meterStart
             currentCoroutineContext().ensureActive()
 
             val metadata = MediaMetadata.Builder()
@@ -920,6 +943,11 @@ class PlaybackController(
             transitionWakeLock?.release()
             recordPlaying(player)
             publishPlayer(player)
+            Log.i(
+                Tag,
+                "open ready track=${selection.track.id} mode=$resolveMode metered=${resolved.requiresListeningTime} " +
+                    "lock=${lockWaitMs}ms settle=${settleMs}ms resolve=${resolveMs}ms meter=${meterMs}ms",
+            )
             if (position == null && credentials != null && cloudIntent == restoreIntent) {
                 restoreCloudProgress(player, source, credentials, selection.album.id, local)
             }
@@ -1039,11 +1067,11 @@ class PlaybackController(
 
     /** Stops the loaded episode; a song holding the player is left untouched. */
     private fun clearSource() {
-        val loaded = opened != null
+        val player = engine.value?.takeIf(::isCurrent)
         opened = null
-        engine.value?.takeIf { loaded && isCurrent(it) }?.let { player ->
-            player.stop()
-            player.clearMediaItems()
+        player?.let {
+            it.stop()
+            it.clearMediaItems()
         }
     }
 
@@ -1134,10 +1162,16 @@ class PlaybackController(
         sampling = scope.launch(Dispatchers.Main) {
             ordered.withLock {
                 if (admitted && request == revision) try {
+                    val startedAt = SystemClock.elapsedRealtime()
                     ledger.sampleCurrentState()
+                    val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+                    if (elapsedMs >= SlowStepLogMs) {
+                        Log.w(Tag, "sample/settle took ${elapsedMs}ms for track=${opened?.authorization?.track?.id}")
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
+                    Log.w(Tag, "sample/settle failed code=${errorCode(failure)} track=${opened?.authorization?.track?.id}", failure)
                     if (request == revision) fail(request, failure)
                 }
             }
@@ -1184,6 +1218,11 @@ class PlaybackController(
         val current = mutableState.value
         val selected = current.selection ?: return
         val position = player.currentPosition.coerceAtLeast(0)
+        Log.w(
+            Tag,
+            "source error track=${selected.track.id} code=${errorCode(error)} refreshes=${source.refreshes} pos=$position",
+            error,
+        )
         if (source.refreshes < MaxAuthorizationRefreshes && player.playWhenReady && error.hasExpiredAuthorization()) {
             open(selected, position, refreshing = source)
         } else {
@@ -1230,6 +1269,7 @@ class PlaybackController(
     }
 
     private suspend fun fail(request: Long, failure: Exception) {
+        Log.w(Tag, "playback failed code=${errorCode(failure)} track=${mutableState.value.selection?.track?.id}", failure)
         transitionWakeLock?.release()
         mute()
         clearSource()
@@ -1254,9 +1294,11 @@ class PlaybackController(
             ?: if (failure.hasExpiredAuthorization()) "media_unauthorized" else "playback_unavailable"
 
     private companion object {
+        const val Tag = "PlaybackController"
         const val MaxAuthorizationRefreshes = 3
         const val ProgressIntervalMs = 5_000L
         const val CloudStartupWindowMs = 2_000L
+        const val SlowStepLogMs = 2_000L
 
         val AccountSettlementErrors = setOf("login_required", "login_expired", "insufficient_quota")
     }

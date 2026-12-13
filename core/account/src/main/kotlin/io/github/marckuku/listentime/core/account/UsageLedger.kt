@@ -80,12 +80,15 @@ class UsageLedger(
 
     fun receipts(identity: String): List<DebitEntry> = state(identity).receipts
     fun isBlocked(identity: String): Boolean = state(identity).blocked
+    /** Persisted owed seconds only; settlement journals and debits against this store field alone. */
+    private fun storedDebt(identity: String): Double = state(identity).debtSeconds
+
     /**
      * Owed seconds: those the store holds plus those the meter has gathered since its last save. Counting both keeps
      * a balance check from spending time that is about to be written.
      */
     fun debt(identity: String): Double {
-        val stored = state(identity).debtSeconds
+        val stored = storedDebt(identity)
         val current = watch ?: return stored
         if (current.identity != identity) return stored
         return stored + synchronized(current) { current.unsaved }
@@ -294,11 +297,12 @@ class UsageLedger(
         val current = watch
         if (pause && current?.identity == identity) pauseWatch(current)
         recover(identity)
-        // Settlement works on what the meter holds, not only on what the last save wrote.
+        // Settlement works on what the meter held at entry, flushed into the store. Seconds gathered while a network
+        // debit is in flight remain in unsaved memory for the next cycle; finish() only deducts persisted debtSeconds.
         current?.takeIf { it.identity == identity }?.let { flush(it) }
-        if (!isBlocked(identity) && debt(identity) < 1 && current?.identity != identity) return
+        if (!isBlocked(identity) && storedDebt(identity) < 1 && current?.identity != identity) return
         guard(identity)
-        var seconds = floor(debt(identity)).toLong()
+        var seconds = floor(storedDebt(identity)).toLong()
         while (seconds > 0) {
             val amount = minOf(seconds, Int.MAX_VALUE.toLong()).toInt()
             locks.withLock(identity) {
@@ -308,7 +312,7 @@ class UsageLedger(
                 val track = current?.takeIf { it.identity == identity }?.trackId.orEmpty()
                 submit(identity, DebitEntry(newId(), track, "", amount, quota.remainingSeconds, null, clock(), DebitState.Submitting), online = true)
             }
-            seconds = floor(debt(identity)).toLong()
+            seconds = floor(storedDebt(identity)).toLong()
         }
         if (current?.identity == identity) synchronized(current) { current.settledAt = monotonicNanos() }
     }

@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
@@ -27,8 +28,22 @@ internal object AudioPcmDecoder {
     sealed interface Input {
         data class LocalFile(val file: File) : Input
         data class DataSource(
-            val sourceFactory: (shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
-        ) : Input
+            val isByteRangeCached: (startPos: Long, endPos: Long) -> Boolean = { _, _ -> false },
+            val isFullyCached: () -> Boolean = { false },
+            val hasActiveWriter: () -> Boolean = { false },
+            val isPlaybackEnded: () -> Boolean = { false },
+            val sourceFactory: (followBuffer: Boolean, shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
+        ) : Input {
+            fun asNonBlocking(): DataSource = DataSource(
+                isByteRangeCached = isByteRangeCached,
+                isFullyCached = isFullyCached,
+                hasActiveWriter = { false },
+                isPlaybackEnded = { true },
+                sourceFactory = { _, shouldAbort, onWaitingChanged ->
+                    sourceFactory(false, shouldAbort, onWaitingChanged)
+                },
+            )
+        }
     }
 
     data class DecodeOutcome(
@@ -37,27 +52,160 @@ internal object AudioPcmDecoder {
         val aborted: Boolean,
     )
 
+    private data class Packet(
+        val size: Int,
+        val ptsUs: Long,
+    )
+
+    private interface PacketSource : AutoCloseable {
+        val format: MediaFormat
+        val durationMs: Long
+        val isRawPcm: Boolean
+        fun seekToMs(positionMs: Long)
+        fun readInto(target: ByteBuffer): Packet?
+    }
+
+    private class LocalFilePacketSource(file: File) : PacketSource {
+        private val extractor = MediaExtractor()
+        override val format: MediaFormat
+        override val durationMs: Long
+        override val isRawPcm: Boolean
+
+        init {
+            try {
+                extractor.setDataSource(file.absolutePath)
+                val trackIndex = findAudioTrack(extractor)
+                if (trackIndex < 0) throw IOException("No audio track found")
+                extractor.selectTrack(trackIndex)
+                format = extractor.getTrackFormat(trackIndex)
+                durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    format.getLong(MediaFormat.KEY_DURATION) / 1000L
+                } else {
+                    0L
+                }
+                isRawPcm = format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_RAW
+            } catch (error: Throwable) {
+                runCatching { extractor.release() }
+                throw error
+            }
+        }
+
+        override fun seekToMs(positionMs: Long) {
+            if (positionMs > 0L) {
+                extractor.seekTo(positionMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
+        }
+
+        override fun readInto(target: ByteBuffer): Packet? {
+            val size = extractor.readSampleData(target, 0)
+            if (size < 0) return null
+            val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
+            extractor.advance()
+            return Packet(size, ptsUs)
+        }
+
+        override fun close() {
+            runCatching { extractor.release() }
+        }
+    }
+
+    private class StreamingPacketSource(
+        private val demuxer: Media3AudioDemuxer,
+    ) : PacketSource {
+        override val format: MediaFormat = demuxer.mediaFormat()
+        override val durationMs: Long = demuxer.durationMs
+        override val isRawPcm: Boolean = Media3AudioDemuxer.isRawPcm(demuxer.format)
+
+        private var leftover: Media3AudioDemuxer.Sample? = null
+        private var leftoverOffset: Int = 0
+
+        override fun seekToMs(positionMs: Long) {
+            leftover = null
+            leftoverOffset = 0
+            demuxer.seekToMs(positionMs)
+        }
+
+        override fun readInto(target: ByteBuffer): Packet? {
+            val sample = leftover ?: demuxer.nextSample() ?: return null
+            val remainingInSample = sample.data.size - leftoverOffset
+            val toCopy = minOf(remainingInSample, target.capacity())
+            if (toCopy <= 0) {
+                leftover = null
+                leftoverOffset = 0
+                return null
+            }
+            target.clear()
+            target.put(sample.data, leftoverOffset, toCopy)
+            target.flip()
+            val ptsUs = sample.timeUs
+            if (toCopy < remainingInSample) {
+                leftover = sample
+                leftoverOffset += toCopy
+            } else {
+                leftover = null
+                leftoverOffset = 0
+            }
+            return Packet(toCopy, ptsUs)
+        }
+
+        override fun close() {
+            leftover = null
+            leftoverOffset = 0
+            demuxer.close()
+        }
+    }
+
+    /**
+     * Returns the subset of uncovered [gaps] whose audio bytes are already completely present in local disk cache
+     * (zero network traffic, non-blocking).
+     */
+    fun filterCachedGaps(
+        input: Input.DataSource,
+        gaps: List<TimeRange>,
+    ): List<TimeRange> {
+        if (gaps.isEmpty()) return emptyList()
+        if (input.isFullyCached()) return gaps
+        var source: MediaDataSource? = null
+        var demuxer: Media3AudioDemuxer? = null
+        return try {
+            val created = input.sourceFactory(false, { false }, {})
+            source = created
+            val opened = Media3AudioDemuxer.open(created) { false } ?: return emptyList()
+            demuxer = opened
+            opened.filterCachedGaps(gaps, input.isByteRangeCached)
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            runCatching { demuxer?.close() }
+            runCatching { source?.close() }
+        }
+    }
+
     /**
      * Decodes audio within `[startMs, endMs)` (`endMs == null` means through EOF), invoking [onChunk] with
      * monotonically ordered 16 kHz mono float slices and the exact presentation timestamp of each chunk's first sample.
      *
-     * When backed by a cache-only [Input.DataSource], cancelling the coroutine latches the abort flag immediately so
-     * [MediaDataSource.readAt] exits cleanly and the `finally` block releases the extractor before closing the source.
+     * Local files use Android's [MediaExtractor]; cache-only [Input.DataSource] streams use [Media3AudioDemuxer] so
+     * header parsing and seek byte positions match ExoPlayer's streaming extractors without ever probing EOF.
      */
     suspend fun decodeRange(
         input: Input,
         startMs: Long = 0L,
+        minStartMs: Long = startMs,
         endMs: Long? = null,
         shouldAbort: () -> Boolean = { false },
+        onDurationResolved: (Long) -> Unit = {},
+        onEffectiveStart: (Long) -> Unit = {},
         onWaitingChanged: (Boolean) -> Unit = {},
         onChunk: suspend (samples: FloatArray, startPtsMs: Long) -> Unit,
     ): DecodeOutcome {
-        val extractor = MediaExtractor()
+        var packetSource: PacketSource? = null
         var customSource: MediaDataSource? = null
         var codec: MediaCodec? = null
         var cancelHandle: kotlinx.coroutines.DisposableHandle? = null
         var durationMs = 0L
-        var lastDecodedMs = startMs
+        var effectiveStartMs = startMs.coerceAtLeast(0L)
+        var lastDecodedMs = effectiveStartMs
         val currentCtx = coroutineContext
         val abortLatched = AtomicBoolean(false)
         val combinedAbort = {
@@ -71,39 +219,106 @@ internal object AudioPcmDecoder {
             }
         }
         try {
-            when (input) {
-                is Input.LocalFile -> extractor.setDataSource(input.file.absolutePath)
+            packetSource = when (input) {
+                is Input.LocalFile -> LocalFilePacketSource(input.file)
                 is Input.DataSource -> {
-                    val created = input.sourceFactory(combinedAbort, onWaitingChanged)
+                    val created = input.sourceFactory(true, combinedAbort, onWaitingChanged)
                     customSource = created
                     cancelHandle = currentCtx[Job]?.invokeOnCompletion {
                         abortLatched.set(true)
                     }
-                    extractor.setDataSource(created)
+                    val demuxer = Media3AudioDemuxer.open(created, combinedAbort)
+                        ?: return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+                    effectiveStartMs = demuxer.resolveCachedStartMs(
+                        desiredStartMs = effectiveStartMs,
+                        minAllowedStartMs = minStartMs,
+                        isByteRangeCached = input.isByteRangeCached,
+                    )
+                    lastDecodedMs = effectiveStartMs
+                    StreamingPacketSource(demuxer)
                 }
             }
             if (combinedAbort()) {
                 return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
             }
-            val trackIndex = findAudioTrack(extractor)
-            if (trackIndex < 0) throw IOException("No audio track found")
-            extractor.selectTrack(trackIndex)
+            onEffectiveStart(effectiveStartMs)
 
-            val format = extractor.getTrackFormat(trackIndex)
+            val format = packetSource.format
             val mime = format.getString(MediaFormat.KEY_MIME) ?: throw IOException("Missing audio MIME")
-            durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                format.getLong(MediaFormat.KEY_DURATION) / 1000L
+            durationMs = packetSource.durationMs
+            if (durationMs > 0L) onDurationResolved(durationMs)
+
+            if (effectiveStartMs > 0L) {
+                packetSource.seekToMs(effectiveStartMs)
+            }
+
+            var sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             } else {
-                0L
+                44_100
+            }
+            var channelCount = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            } else {
+                1
+            }
+            var pcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                format.getInteger(MediaFormat.KEY_PCM_ENCODING)
+            } else {
+                AudioFormat.ENCODING_PCM_16BIT
+            }
+            val resampler = LinearResampler(sampleRate, TargetSampleRate)
+
+            suspend fun emitPcm(buffer: ByteBuffer, sizeBytes: Int, framePtsMs: Long) {
+                val inWindow = (framePtsMs + 2000L >= effectiveStartMs) && (endMs == null || framePtsMs < endMs)
+                if (!inWindow || sizeBytes <= 0) return
+                val mono = downmixToMono(buffer, sizeBytes, channelCount, pcmEncoding)
+                val resampled = resampler.process(mono)
+                if (resampled.isEmpty()) return
+                var trimStart = 0
+                var chunkStartMs = framePtsMs
+                if (framePtsMs < effectiveStartMs) {
+                    val skipMs = effectiveStartMs - framePtsMs
+                    trimStart = ((skipMs * TargetSampleRate) / 1000L).toInt().coerceAtMost(resampled.size)
+                    chunkStartMs = effectiveStartMs
+                }
+                var trimEnd = resampled.size
+                if (endMs != null) {
+                    val maxSamples = (((endMs - framePtsMs) * TargetSampleRate) / 1000L).toInt()
+                    if (maxSamples < trimEnd) trimEnd = maxSamples.coerceAtLeast(trimStart)
+                }
+                if (trimEnd > trimStart) {
+                    val slice = if (trimStart == 0 && trimEnd == resampled.size) {
+                        resampled
+                    } else {
+                        resampled.copyOfRange(trimStart, trimEnd)
+                    }
+                    val chunkDurationMs = (slice.size.toLong() * 1000L) / TargetSampleRate
+                    lastDecodedMs = maxOf(lastDecodedMs, chunkStartMs + chunkDurationMs)
+                    onChunk(slice, chunkStartMs)
+                }
             }
 
-            if (startMs > 0L) {
-                extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            if (packetSource.isRawPcm) {
+                val rawBuffer = ByteBuffer.allocate(32 * 1024)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    if (combinedAbort()) {
+                        return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+                    }
+                    rawBuffer.clear()
+                    val packet = packetSource.readInto(rawBuffer) ?: break
+                    if (combinedAbort()) {
+                        return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+                    }
+                    val ptsMs = packet.ptsUs / 1000L
+                    if (endMs != null && ptsMs >= endMs + 500L) break
+                    rawBuffer.position(0)
+                    rawBuffer.limit(packet.size)
+                    emitPcm(rawBuffer, packet.size, ptsMs)
+                }
+                return DecodeOutcome(durationMs, lastDecodedMs, aborted = combinedAbort())
             }
-
-            var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            var channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
 
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(format, null, null, 0)
@@ -112,7 +327,6 @@ internal object AudioPcmDecoder {
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
-            val resampler = LinearResampler(sampleRate, TargetSampleRate)
 
             while (!outputDone) {
                 coroutineContext.ensureActive()
@@ -124,30 +338,26 @@ internal object AudioPcmDecoder {
                     val inputIndex = codec.dequeueInputBuffer(DequeueTimeoutUs)
                     if (inputIndex >= 0) {
                         val buffer = codec.getInputBuffer(inputIndex)
-                        val sampleSize = if (buffer != null) {
+                        val packet = if (buffer != null) {
                             try {
-                                extractor.readSampleData(buffer, 0)
+                                packetSource.readInto(buffer)
                             } catch (_: InterruptedIOException) {
                                 return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
                             }
                         } else {
-                            -1
+                            null
                         }
                         if (combinedAbort()) {
                             return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
                         }
-                        if (sampleSize < 0) {
+                        if (packet == null) {
+                            codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else if (endMs != null && packet.ptsUs >= (endMs + 500L) * 1000L) {
                             codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
-                            if (endMs != null && ptsUs >= (endMs + 500L) * 1000L) {
-                                codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                                inputDone = true
-                            } else {
-                                codec.queueInputBuffer(inputIndex, 0, sampleSize, ptsUs, 0)
-                                extractor.advance()
-                            }
+                            codec.queueInputBuffer(inputIndex, 0, packet.size, packet.ptsUs, 0)
                         }
                     }
                 }
@@ -170,39 +380,9 @@ internal object AudioPcmDecoder {
                     outputIndex >= 0 -> {
                         val outBuffer = codec.getOutputBuffer(outputIndex)
                         if (outBuffer != null && info.size > 0) {
-                            val framePtsMs = info.presentationTimeUs / 1000L
-                            val inWindow = (framePtsMs + 2000L >= startMs) && (endMs == null || framePtsMs < endMs)
-                            if (inWindow) {
-                                outBuffer.position(info.offset)
-                                outBuffer.limit(info.offset + info.size)
-                                val mono = downmixToMono(outBuffer, info.size, channelCount, pcmEncoding)
-                                val resampled = resampler.process(mono)
-                                if (resampled.isNotEmpty()) {
-                                    // Trim samples strictly before startMs or after endMs if needed.
-                                    var trimStart = 0
-                                    var chunkStartMs = framePtsMs
-                                    if (framePtsMs < startMs) {
-                                        val skipMs = startMs - framePtsMs
-                                        trimStart = ((skipMs * TargetSampleRate) / 1000L).toInt().coerceAtMost(resampled.size)
-                                        chunkStartMs = startMs
-                                    }
-                                    var trimEnd = resampled.size
-                                    if (endMs != null) {
-                                        val maxSamples = (((endMs - framePtsMs) * TargetSampleRate) / 1000L).toInt()
-                                        if (maxSamples < trimEnd) trimEnd = maxSamples.coerceAtLeast(trimStart)
-                                    }
-                                    if (trimEnd > trimStart) {
-                                        val slice = if (trimStart == 0 && trimEnd == resampled.size) {
-                                            resampled
-                                        } else {
-                                            resampled.copyOfRange(trimStart, trimEnd)
-                                        }
-                                        val chunkDurationMs = (slice.size.toLong() * 1000L) / TargetSampleRate
-                                        lastDecodedMs = maxOf(lastDecodedMs, chunkStartMs + chunkDurationMs)
-                                        onChunk(slice, chunkStartMs)
-                                    }
-                                }
-                            }
+                            outBuffer.position(info.offset)
+                            outBuffer.limit(info.offset + info.size)
+                            emitPcm(outBuffer, info.size, info.presentationTimeUs / 1000L)
                         }
                         codec.releaseOutputBuffer(outputIndex, false)
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -229,7 +409,7 @@ internal object AudioPcmDecoder {
             onWaitingChanged(false)
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
-            runCatching { extractor.release() }
+            runCatching { packetSource?.close() }
             runCatching { customSource?.close() }
         }
     }

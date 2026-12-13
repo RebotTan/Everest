@@ -2,23 +2,12 @@ package io.github.marckuku.listentime.core.speech
 
 import kotlinx.serialization.Serializable
 
-/** Broad voice category for a recognized cue, used to distinguish character dialogue from narration. */
-@Serializable
-enum class VoiceTone {
-    Narrator,
-    Male,
-    Female,
-    Neutral,
-}
-
 /** One timestamped line produced by on-device speech recognition. */
 @Serializable
 data class TranscriptCue(
     val startMs: Long,
     val endMs: Long,
     val text: String,
-    val speakerId: Int = 0,
-    val voiceTone: VoiceTone = VoiceTone.Narrator,
 )
 
 /** One half-open audio interval `[startMs, endMs)` that has already been decoded by on-device ASR. */
@@ -112,6 +101,20 @@ internal object TimeRanges {
         if (merged.isEmpty()) return false
         val first = merged.first()
         return first.startMs <= MergeToleranceMs && first.endMs >= (durationMs - CompletionTailToleranceMs).coerceAtLeast(0L)
+    }
+
+    /**
+     * True when [covered] already spans continuously from [positionMs] through the end of [durationMs] within
+     * [CompletionTailToleranceMs], so buffer-following ASR has no remaining work ahead of playback.
+     */
+    fun isTailCovered(covered: List<TimeRange>, positionMs: Long, durationMs: Long): Boolean {
+        if (durationMs <= 0L) return false
+        val merged = merge(covered)
+        if (merged.isEmpty()) return false
+        val tailThreshold = (durationMs - CompletionTailToleranceMs).coerceAtLeast(0L)
+        val pos = positionMs.coerceAtLeast(0L)
+        val last = merged.last()
+        return last.endMs >= tailThreshold && pos >= (last.startMs - MergeToleranceMs).coerceAtLeast(0L)
     }
 
     /**
