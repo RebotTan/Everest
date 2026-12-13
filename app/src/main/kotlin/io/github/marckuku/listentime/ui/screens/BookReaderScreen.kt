@@ -7,6 +7,8 @@ import android.os.Build
 import android.view.KeyEvent
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -14,6 +16,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -87,6 +92,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -114,6 +120,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -145,15 +152,21 @@ internal fun resolveActivePalette(settings: ReaderSettings): ReaderPalette {
 internal fun paletteFromPreset(preset: ReaderThemePreset): ReaderPalette {
     val bg = Color(preset.bgColor)
     val text = Color(preset.textColor)
-    val muted = lerp(text, bg, 0.42f)
-    val chrome = if (preset.isDark) lerp(bg, Color.White, 0.08f) else lerp(bg, Color.Black, 0.05f)
+    val imagePath = preset.bgImagePath?.takeIf { File(it).exists() }
+    val chrome = when {
+        imagePath != null && preset.isDark -> Color(0xFF1F2126)
+        imagePath != null -> Color(0xFFF6F5F2)
+        preset.isDark -> lerp(bg, Color.White, 0.08f)
+        else -> lerp(bg, Color.Black, 0.05f)
+    }
+    val muted = lerp(text, chrome, 0.38f)
     return ReaderPalette(
         background = bg,
         text = text,
         muted = muted,
         chromeBackground = chrome,
         isDark = preset.isDark,
-        bgImagePath = preset.bgImagePath?.takeIf { File(it).exists() },
+        bgImagePath = imagePath,
         bgDimAlpha = preset.bgDimAlpha,
     )
 }
@@ -441,7 +454,9 @@ fun BookReaderScreen(
                         chapterIndex = chapterIndex,
                         totalChapters = chapters.size,
                         chapterProgressPct = chapterProgressPct,
+                        chromeVisible = showChrome,
                         onToggleChrome = { showChrome = !showChrome },
+                        onDismissChrome = { showChrome = false },
                         onBindVolumeKeys = { prev, next ->
                             volumeTurnPrev = prev
                             volumeTurnNext = next
@@ -460,7 +475,9 @@ fun BookReaderScreen(
                         totalChapters = chapters.size,
                         initialCharPos = targetCharPos,
                         startAtLastPage = jumpToLastPage,
+                        chromeVisible = showChrome,
                         onToggleChrome = { showChrome = !showChrome },
+                        onDismissChrome = { showChrome = false },
                         onBindVolumeKeys = { prev, next ->
                             volumeTurnPrev = prev
                             volumeTurnNext = next
@@ -693,7 +710,9 @@ private fun PagedChapterSurface(
     totalChapters: Int,
     initialCharPos: Int,
     startAtLastPage: Boolean,
+    chromeVisible: Boolean,
     onToggleChrome: () -> Unit,
+    onDismissChrome: () -> Unit,
     onBindVolumeKeys: (prev: () -> Unit, next: () -> Unit) -> Unit,
     onPageChanged: (Int) -> Unit,
     onPrevChapter: () -> Unit,
@@ -703,30 +722,33 @@ private fun PagedChapterSurface(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val bodyStyle = remember(
+    // Use TextUnit.Unspecified for lineHeight when measuring/drawing individual lines so Android's
+    // StaticLayout first-line/middle-line trim asymmetry cannot cause uneven line gaps in 3+ line paragraphs.
+    val bodyLineStyle = remember(
         settings.fontSizeSp,
-        settings.lineHeightMultiplier,
         settings.letterSpacingEm,
         settings.fontWeight,
         palette.text,
     ) {
         TextStyle(
             fontSize = settings.fontSizeSp.sp,
-            lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
+            lineHeight = TextUnit.Unspecified,
             letterSpacing = settings.letterSpacingEm.em,
             fontWeight = settings.fontWeight.toComposeWeight(),
             color = palette.text,
         )
     }
-    val titleStyle = remember(settings.fontSizeSp, settings.titleSizeOffsetSp, settings.titleCenter, palette.text) {
+    val titleLineStyle = remember(settings.fontSizeSp, settings.titleSizeOffsetSp, settings.titleCenter, palette.text) {
         TextStyle(
             fontSize = (settings.fontSizeSp + settings.titleSizeOffsetSp).sp,
-            lineHeight = ((settings.fontSizeSp + settings.titleSizeOffsetSp) * 1.38f).sp,
+            lineHeight = TextUnit.Unspecified,
             fontWeight = FontWeight.SemiBold,
             textAlign = if (settings.titleCenter) TextAlign.Center else TextAlign.Start,
             color = palette.text,
         )
     }
+    val targetLineStepPx = with(density) { (settings.fontSizeSp * settings.lineHeightMultiplier).sp.toPx() }
+    val targetTitleStepPx = with(density) { ((settings.fontSizeSp + settings.titleSizeOffsetSp) * 1.38f).sp.toPx() }
 
     // Edge-to-edge full-screen container so Cover/Slide/Fade pages cover status bar & nav bar seamlessly,
     // while header text stays safely below camera cutouts even in immersive mode.
@@ -760,8 +782,10 @@ private fun PagedChapterSurface(
             body,
             availWidthPx,
             availHeightPx,
-            bodyStyle,
-            titleStyle,
+            bodyLineStyle,
+            titleLineStyle,
+            targetLineStepPx,
+            targetTitleStepPx,
             paraGapPx,
             settings.paragraphIndent,
             settings.justifyText,
@@ -772,8 +796,10 @@ private fun PagedChapterSurface(
                 body = body,
                 indentSpaces = settings.paragraphIndent,
                 justify = settings.justifyText,
-                titleStyle = titleStyle,
-                bodyStyle = bodyStyle,
+                titleStyle = titleLineStyle,
+                bodyStyle = bodyLineStyle,
+                titleLineStepPx = targetTitleStepPx,
+                bodyLineStepPx = targetLineStepPx,
                 widthPx = availWidthPx,
                 heightPx = availHeightPx,
                 paragraphGapPx = paraGapPx,
@@ -795,36 +821,66 @@ private fun PagedChapterSurface(
             pageCount = { totalPagerPages.coerceAtLeast(1) },
         )
 
-        fun turnPrev() {
-            val cur = pagerState.currentPage
-            if (cur > prevOffset) {
-                scope.launch {
-                    if (settings.pageAnim == PageAnimMode.None) pagerState.scrollToPage(cur - 1)
-                    else pagerState.animateScrollToPage(cur - 1)
+        // Track target page independently of settledPage so rapid consecutive taps advance page-by-page smoothly
+        // without waiting for the previous page animation to finish or getting swallowed by HorizontalPager.
+        var targetPage by remember(title, pages.size, prevOffset) { mutableIntStateOf(pagerState.currentPage) }
+        var turnJob by remember { mutableStateOf<Job?>(null) }
+
+        LaunchedEffect(pagerState.isScrollInProgress, pagerState.settledPage) {
+            if (!pagerState.isScrollInProgress) {
+                targetPage = pagerState.settledPage
+            }
+        }
+
+        fun turnTo(next: Int) {
+            val clamped = next.coerceIn(prevOffset, prevOffset + pages.lastIndex)
+            targetPage = clamped
+            turnJob?.cancel()
+            turnJob = scope.launch {
+                if (settings.pageAnim == PageAnimMode.None) {
+                    pagerState.scrollToPage(clamped)
+                } else {
+                    pagerState.animateScrollToPage(
+                        page = clamped,
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    )
                 }
+            }
+        }
+
+        fun turnPrev() {
+            val base = if (turnJob?.isActive == true) targetPage else pagerState.currentPage
+            if (base > prevOffset) {
+                turnTo(base - 1)
             } else {
+                turnJob?.cancel()
                 onPrevChapter()
             }
         }
 
         fun turnNext() {
-            val cur = pagerState.currentPage
-            if (cur < prevOffset + pages.lastIndex) {
-                scope.launch {
-                    if (settings.pageAnim == PageAnimMode.None) pagerState.scrollToPage(cur + 1)
-                    else pagerState.animateScrollToPage(cur + 1)
-                }
+            val base = if (turnJob?.isActive == true) targetPage else pagerState.currentPage
+            if (base < prevOffset + pages.lastIndex) {
+                turnTo(base + 1)
             } else {
+                turnJob?.cancel()
                 onNextChapter()
             }
         }
 
+        val latestChromeVisible by rememberUpdatedState(chromeVisible)
+        val latestTurnPrev by rememberUpdatedState(::turnPrev)
+        val latestTurnNext by rememberUpdatedState(::turnNext)
+        val latestToggleChrome by rememberUpdatedState(onToggleChrome)
+        val latestDismissChrome by rememberUpdatedState(onDismissChrome)
+
         LaunchedEffect(pagerState, pages.size, prevOffset, settings.pageAnim) {
-            onBindVolumeKeys(::turnPrev, ::turnNext)
+            onBindVolumeKeys({ latestTurnPrev() }, { latestTurnNext() })
         }
 
         LaunchedEffect(title, pages.size, startAtLastPage) {
             val dest = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
+            targetPage = dest
             if (pagerState.currentPage != dest) pagerState.scrollToPage(dest)
         }
 
@@ -842,143 +898,177 @@ private fun PagedChapterSurface(
 
         val shadowWidthPx = with(density) { 20.dp.toPx() }
 
-        HorizontalPager(
-            state = pagerState,
+        // Observe taps in PointerEventPass.Initial so rapid clicks during a page-turn animation are never
+        // eaten by HorizontalPager's internal scroll-stop interceptor, while real drags still swipe normally.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(pagerState, pages.size, prevOffset, hasPrev, hasNext, settings.pageAnim) {
-                    detectTapGestures { offset ->
-                        val width = size.width.toFloat()
-                        when {
-                            offset.x < width * 0.30f -> turnPrev()
-                            offset.x > width * 0.70f -> turnNext()
-                            else -> onToggleChrome()
+                .pointerInput(Unit) {
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val firstEvent = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = firstEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                            ?: return@awaitEachGesture
+                        if (firstEvent.changes.size != 1) return@awaitEachGesture
+                        val downId = down.id
+                        val downPos = down.position
+                        val downTime = System.currentTimeMillis()
+                        var isTap = true
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            if (ev.changes.size > 1) {
+                                isTap = false
+                            }
+                            val change = ev.changes.firstOrNull { it.id == downId } ?: break
+                            if ((change.position - downPos).getDistance() > slop) {
+                                isTap = false
+                            }
+                            if (!change.pressed) {
+                                if (isTap && System.currentTimeMillis() - downTime < 320L) {
+                                    if (latestChromeVisible) {
+                                        latestDismissChrome()
+                                    } else {
+                                        val width = size.width.toFloat()
+                                        when {
+                                            downPos.x < width * 0.34f -> latestTurnPrev()
+                                            downPos.x > width * 0.66f -> latestTurnNext()
+                                            else -> latestToggleChrome()
+                                        }
+                                    }
+                                }
+                                break
+                            }
                         }
                     }
                 },
-        ) { pageIdx ->
-            val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
-            val isPrevSentinel = hasPrev && pageIdx == 0
-            val isNextSentinel = hasNext && pageIdx == prevOffset + pages.size
-            val realIdx = (pageIdx - prevOffset).coerceIn(0, pages.lastIndex)
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { pageIdx ->
+                val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
+                val isPrevSentinel = hasPrev && pageIdx == 0
+                val isNextSentinel = hasNext && pageIdx == prevOffset + pages.size
+                val realIdx = (pageIdx - prevOffset).coerceIn(0, pages.lastIndex)
 
-            val pageModifier = when (settings.pageAnim) {
-                PageAnimMode.Cover -> {
-                    val isUnder = pageOffset < 0f
-                    Modifier
-                        .fillMaxSize()
-                        .zIndex(if (isUnder) 0f else 1f)
-                        .graphicsLayer {
-                            clip = false
-                            if (isUnder) {
-                                // Incoming page stays anchored underneath edge-to-edge.
-                                translationX = pageOffset * size.width
-                            }
-                        }
-                        .drawWithContent {
-                            drawContent()
-                            // Subtle right-edge page cast shadow ONLY along the vertical page fold — never at top/bottom!
-                            if (!isUnder && pageOffset > 0.002f && pageOffset < 0.998f) {
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(Color.Black.copy(alpha = 0.20f), Color.Transparent),
-                                        startX = size.width,
-                                        endX = size.width + shadowWidthPx,
-                                    ),
-                                    topLeft = Offset(size.width, 0f),
-                                    size = Size(shadowWidthPx, size.height),
-                                )
-                            } else if (isUnder && pageOffset < -0.002f) {
-                                // Gentle depth dimming on the page underneath that lifts smoothly as top page moves away.
-                                val dim = (abs(pageOffset) * 0.14f).coerceIn(0f, 0.14f)
-                                drawRect(color = Color.Black.copy(alpha = dim))
-                            }
-                        }
-                }
-                PageAnimMode.Fade -> {
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            translationX = pageOffset * size.width
-                            alpha = (1f - abs(pageOffset)).coerceIn(0f, 1f)
-                        }
-                }
-                else -> Modifier.fillMaxSize()
-            }
-
-            Box(pageModifier) {
-                // Full-bleed edge-to-edge paper/image background on every individual page (covers status & nav bars!)
-                ReaderPageBackground(palette = palette, modifier = Modifier.fillMaxSize())
-
-                if (isPrevSentinel || isNextSentinel) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = palette.muted)
-                    }
-                } else {
-                    val slice = pages[realIdx]
-                    // Pixel-symmetrical Canvas text renderer for true CJK full justification
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        for (line in slice.lines) {
-                            val y = contentTopPx + line.yPx
-                            if (line.isTitle) {
-                                val layout = measurer.measure(
-                                    text = line.text,
-                                    style = titleStyle,
-                                    constraints = Constraints(maxWidth = availWidthPx),
-                                )
-                                val x = if (settings.titleCenter) {
-                                    hPadPx + ((availWidthPx - layout.size.width).coerceAtLeast(0) / 2f)
-                                } else {
-                                    hPadPx
+                val pageModifier = when (settings.pageAnim) {
+                    PageAnimMode.Cover -> {
+                        val isUnder = pageOffset < 0f
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(if (isUnder) 0f else 1f)
+                            .graphicsLayer {
+                                clip = false
+                                if (isUnder) {
+                                    // Incoming page stays anchored underneath edge-to-edge.
+                                    translationX = pageOffset * size.width
                                 }
-                                drawText(layout, topLeft = Offset(x, y))
-                            } else if (line.justify) {
-                                drawJustifiedLine(
-                                    measurer = measurer,
-                                    text = line.text,
-                                    style = bodyStyle,
-                                    startX = hPadPx,
-                                    y = y,
-                                    targetWidthPx = availWidthPx.toFloat(),
-                                )
-                            } else {
-                                val layout = measurer.measure(text = line.text, style = bodyStyle)
-                                drawText(layout, topLeft = Offset(hPadPx, y))
+                            }
+                            .drawWithContent {
+                                drawContent()
+                                // Subtle right-edge page cast shadow ONLY along the vertical page fold — never at top/bottom!
+                                if (!isUnder && pageOffset > 0.002f && pageOffset < 0.998f) {
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(Color.Black.copy(alpha = 0.20f), Color.Transparent),
+                                            startX = size.width,
+                                            endX = size.width + shadowWidthPx,
+                                        ),
+                                        topLeft = Offset(size.width, 0f),
+                                        size = Size(shadowWidthPx, size.height),
+                                    )
+                                } else if (isUnder && pageOffset < -0.002f) {
+                                    // Gentle depth dimming on the page underneath that lifts smoothly as top page moves away.
+                                    val dim = (abs(pageOffset) * 0.14f).coerceIn(0f, 0.14f)
+                                    drawRect(color = Color.Black.copy(alpha = dim))
+                                }
+                            }
+                    }
+                    PageAnimMode.Fade -> {
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                translationX = pageOffset * size.width
+                                alpha = (1f - abs(pageOffset)).coerceIn(0f, 1f)
+                            }
+                    }
+                    else -> Modifier.fillMaxSize()
+                }
+
+                Box(pageModifier) {
+                    // Full-bleed edge-to-edge paper/image background on every individual page (covers status & nav bars!)
+                    ReaderPageBackground(palette = palette, modifier = Modifier.fillMaxSize())
+
+                    if (isPrevSentinel || isNextSentinel) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = palette.muted)
+                        }
+                    } else {
+                        val slice = pages[realIdx]
+                        // Pixel-symmetrical Canvas text renderer for true CJK full justification
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            for (line in slice.lines) {
+                                val y = contentTopPx + line.yPx
+                                if (line.isTitle) {
+                                    val layout = measurer.measure(
+                                        text = line.text,
+                                        style = titleLineStyle,
+                                        constraints = Constraints(maxWidth = availWidthPx),
+                                    )
+                                    val x = if (settings.titleCenter) {
+                                        hPadPx + ((availWidthPx - layout.size.width).coerceAtLeast(0) / 2f)
+                                    } else {
+                                        hPadPx
+                                    }
+                                    drawText(layout, topLeft = Offset(x, y))
+                                } else if (line.justify) {
+                                    drawJustifiedLine(
+                                        measurer = measurer,
+                                        text = line.text,
+                                        style = bodyLineStyle,
+                                        startX = hPadPx,
+                                        y = y,
+                                        targetWidthPx = availWidthPx.toFloat(),
+                                    )
+                                } else {
+                                    val layout = measurer.measure(text = line.text, style = bodyLineStyle)
+                                    drawText(layout, topLeft = Offset(hPadPx, y))
+                                }
                             }
                         }
-                    }
 
-                    // Per-page header & footer move naturally with the page during Cover/Slide turns!
-                    if (settings.showHeaderInfo) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .fillMaxWidth()
-                                .padding(top = statusTopDp, start = hPad, end = hPad)
-                                .height(topBarH),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.labelSmall,
+                        // Per-page header & footer move naturally with the page during Cover/Slide turns!
+                        if (settings.showHeaderInfo) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .fillMaxWidth()
+                                    .padding(top = statusTopDp, start = hPad, end = hPad)
+                                    .height(topBarH),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.muted.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (settings.showFooterInfo) {
+                            val pagePct = formatReadingProgress(chapterIndex, realIdx, pages.size, totalChapters)
+                            ReaderStatusFooter(
+                                leftLabel = clockText,
+                                rightLabel = "${stringResource(R.string.book_reader_page_indicator, realIdx + 1, pages.size)} · $pagePct",
                                 color = palette.muted.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(bottom = navBottomDp, start = hPad, end = hPad)
+                                    .height(footerH),
                             )
                         }
-                    }
-                    if (settings.showFooterInfo) {
-                        val pagePct = formatReadingProgress(chapterIndex, realIdx, pages.size, totalChapters)
-                        ReaderStatusFooter(
-                            leftLabel = clockText,
-                            rightLabel = "${stringResource(R.string.book_reader_page_indicator, realIdx + 1, pages.size)} · $pagePct",
-                            color = palette.muted.copy(alpha = 0.72f),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(bottom = navBottomDp, start = hPad, end = hPad)
-                                .height(footerH),
-                        )
                     }
                 }
             }
@@ -996,7 +1086,9 @@ private fun ScrollChapterSurface(
     chapterIndex: Int,
     totalChapters: Int,
     chapterProgressPct: Float,
+    chromeVisible: Boolean,
     onToggleChrome: () -> Unit,
+    onDismissChrome: () -> Unit,
     onBindVolumeKeys: (prev: () -> Unit, next: () -> Unit) -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
@@ -1009,40 +1101,21 @@ private fun ScrollChapterSurface(
     val density = LocalDensity.current
     LaunchedEffect(chapterIndex, title) { listState.scrollToItem(0) }
 
-    LaunchedEffect(listState) {
-        onBindVolumeKeys(
-            {
-                scope.launch {
-                    val prevIdx = (listState.firstVisibleItemIndex - 2).coerceAtLeast(0)
-                    listState.animateScrollToItem(prevIdx)
-                }
-            },
-            {
-                scope.launch {
-                    val nextIdx = (listState.firstVisibleItemIndex + 2).coerceAtMost(paragraphs.size)
-                    listState.animateScrollToItem(nextIdx)
-                }
-            },
-        )
-    }
-
-    val bodyStyle = remember(
+    val bodyLineStyle = remember(
         settings.fontSizeSp,
-        settings.lineHeightMultiplier,
         settings.letterSpacingEm,
         settings.fontWeight,
-        settings.justifyText,
         palette.text,
     ) {
         TextStyle(
             fontSize = settings.fontSizeSp.sp,
-            lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
+            lineHeight = TextUnit.Unspecified,
             letterSpacing = settings.letterSpacingEm.em,
             fontWeight = settings.fontWeight.toComposeWeight(),
-            textAlign = if (settings.justifyText) TextAlign.Justify else TextAlign.Start,
             color = palette.text,
         )
     }
+    val targetLineStepPx = with(density) { (settings.fontSizeSp * settings.lineHeightMultiplier).sp.toPx() }
     val titleStyle = remember(settings.fontSizeSp, settings.titleSizeOffsetSp, settings.titleCenter, palette.text) {
         TextStyle(
             fontSize = (settings.fontSizeSp + settings.titleSizeOffsetSp).sp,
@@ -1062,14 +1135,37 @@ private fun ScrollChapterSurface(
         if (settings.immersiveStatusBar) 0.dp else WindowInsets.navigationBars.getBottom(this).toDp()
     }
     val measurer = rememberTextMeasurer()
+    val latestChromeVisible by rememberUpdatedState(chromeVisible)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val availWidthPx = with(density) { (maxWidth - hPad * 2).toPx().roundToInt().coerceAtLeast(100) }
+        val scrollStepPx = with(density) { maxHeight.toPx() * 0.80f }
+
+        LaunchedEffect(listState, scrollStepPx) {
+            onBindVolumeKeys(
+                { scope.launch { listState.animateScrollBy(-scrollStepPx) } },
+                { scope.launch { listState.animateScrollBy(scrollStepPx) } },
+            )
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) { detectTapGestures { onToggleChrome() } },
+                .pointerInput(scrollStepPx) {
+                    detectTapGestures { offset ->
+                        if (latestChromeVisible) {
+                            onDismissChrome()
+                        } else {
+                            val h = size.height.toFloat()
+                            when {
+                                offset.y < h * 0.30f -> scope.launch { listState.animateScrollBy(-scrollStepPx) }
+                                offset.y > h * 0.70f -> scope.launch { listState.animateScrollBy(scrollStepPx) }
+                                else -> onToggleChrome()
+                            }
+                        }
+                    }
+                },
             contentPadding = PaddingValues(
                 start = hPad,
                 end = hPad,
@@ -1086,17 +1182,14 @@ private fun ScrollChapterSurface(
                 )
             }
             items(paragraphs.size, key = { it }) { idx ->
-                val para = paragraphs[idx]
-                if (settings.justifyText) {
-                    JustifiedParagraphCanvas(
-                        text = para,
-                        style = bodyStyle.copy(textAlign = TextAlign.Start),
-                        measurer = measurer,
-                        widthPx = availWidthPx,
-                    )
-                } else {
-                    Text(text = para, style = bodyStyle, modifier = Modifier.fillMaxWidth())
-                }
+                UniformParagraphCanvas(
+                    text = paragraphs[idx],
+                    style = bodyLineStyle,
+                    targetLineStepPx = targetLineStepPx,
+                    justify = settings.justifyText,
+                    measurer = measurer,
+                    widthPx = availWidthPx,
+                )
             }
             item(key = "nav") {
                 Row(
@@ -1211,20 +1304,31 @@ private fun ReaderBottomBar(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (dragging && previewChapter != null) {
+            val previewNum = sliderPos.roundToInt().coerceIn(0, chapters.lastIndex) + 1
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = palette.chromeBackground,
                 shadowElevation = 4.dp,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             ) {
-                Text(
-                    text = previewChapter.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = previewChapter.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.book_reader_page_indicator, previewNum, chapters.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted,
+                    )
+                }
             }
         }
         Surface(
@@ -1253,7 +1357,8 @@ private fun ReaderBottomBar(
                         }
                         ReaderSlider(
                             label = stringResource(R.string.book_reader_toc),
-                            tint = palette.text,                            value = sliderPos.coerceIn(0f, chapters.lastIndex.toFloat()),
+                            tint = palette.text,
+                            value = sliderPos.coerceIn(0f, chapters.lastIndex.toFloat()),
                             onValueChange = {
                                 dragging = true
                                 sliderPos = it
@@ -1343,29 +1448,40 @@ private fun ReaderTocSheet(
     val displayList = remember(chapters, reversed) {
         if (reversed) chapters.asReversed() else chapters
     }
-    val initialScroll = remember(displayList, currentIndex) {
+    val currentPos = remember(displayList, currentIndex) {
         displayList.indexOfFirst { it.index == currentIndex }.coerceAtLeast(0)
     }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (initialScroll - 3).coerceAtLeast(0))
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentPos - 3).coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(reversed) {
+        listState.scrollToItem((currentPos - 3).coerceAtLeast(0))
+    }
 
     XmSheet(onDismissRequest = onDismiss) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.book_detail_toc_title, chapters.size),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = { reversed = !reversed }) {
-                Icon(XmIcons.Outlined.SwapVert, stringResource(R.string.book_toc_reverse),
-                    tint = if (reversed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        BookSheetHeader(
+            title = stringResource(R.string.book_detail_toc_title, chapters.size),
+            action = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = {
+                        scope.launch { listState.animateScrollToItem((currentPos - 3).coerceAtLeast(0)) }
+                    }) {
+                        Icon(
+                            XmIcons.Outlined.MenuBook,
+                            contentDescription = stringResource(R.string.book_toc_locate_current),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { reversed = !reversed }) {
+                        Icon(
+                            XmIcons.Outlined.SwapVert,
+                            contentDescription = stringResource(R.string.book_toc_reverse),
+                            tint = if (reversed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+        )
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         LazyColumn(
             state = listState,
@@ -1459,6 +1575,8 @@ private fun paginateChapter(
     justify: Boolean,
     titleStyle: TextStyle,
     bodyStyle: TextStyle,
+    titleLineStepPx: Float,
+    bodyLineStepPx: Float,
     widthPx: Int,
     heightPx: Int,
     paragraphGapPx: Float,
@@ -1470,17 +1588,23 @@ private fun paginateChapter(
     var curY = 0f
     var curPageStartOffset = 0
 
+    // Measure single-line natural glyph height once so every line step is pixel-identical regardless of paragraph length.
+    val sampleGlyph = "Ag" // ui-text: data
+    val singleTitleH = measurer.measure(sampleGlyph, titleStyle).size.height.toFloat()
+    val singleBodyH = measurer.measure(sampleGlyph, bodyStyle).size.height.toFloat()
+    val titleStep = maxOf(singleTitleH, titleLineStepPx)
+    val bodyStep = maxOf(singleBodyH, bodyLineStepPx)
+
     // Measure and place chapter title at the top of page 0.
     val titleLayout = measurer.measure(title, titleStyle, constraints = constraints)
     for (ti in 0 until titleLayout.lineCount) {
         val s = titleLayout.getLineStart(ti)
         val e = titleLayout.getLineEnd(ti, visibleEnd = true).coerceIn(s, title.length)
         val lineText = title.substring(s, e)
-        val lineH = titleLayout.getLineBottom(ti) - titleLayout.getLineTop(ti)
         curLines.add(RenderedLine(lineText, curY, isTitle = true, justify = false))
-        curY += lineH
+        curY += titleStep
     }
-    curY += paragraphGapPx + 18f
+    curY += paragraphGapPx + 12f
 
     if (rawParagraphs.isEmpty()) {
         return listOf(ReaderPageSlice(curLines, 0))
@@ -1502,14 +1626,13 @@ private fun paginateChapter(
         for (lineIdx in 0 until lineCount) {
             val isFirstLineOfPara = lineIdx == 0
             val isLastLineOfPara = lineIdx == lineCount - 1
-            val lineH = layout.getLineBottom(lineIdx) - layout.getLineTop(lineIdx)
             val gapBefore = if (isFirstLineOfPara && curLines.isNotEmpty() && !curLines.last().isTitle) {
                 paragraphGapPx
             } else {
                 0f
             }
 
-            if (curY + gapBefore + lineH > heightPx && curLines.isNotEmpty()) {
+            if (curY + gapBefore + singleBodyH > heightPx && curLines.isNotEmpty()) {
                 val sliceStart = layout.getLineStart(lineIdx)
                 flushPage(runningOffset + sliceStart)
             } else {
@@ -1529,7 +1652,7 @@ private fun paginateChapter(
                     ),
                 )
             }
-            curY += lineH
+            curY += bodyStep
         }
         runningOffset += para.length + 1
     }
@@ -1541,9 +1664,11 @@ private fun paginateChapter(
 }
 
 @Composable
-private fun JustifiedParagraphCanvas(
+private fun UniformParagraphCanvas(
     text: String,
     style: TextStyle,
+    targetLineStepPx: Float,
+    justify: Boolean,
     measurer: TextMeasurer,
     widthPx: Int,
 ) {
@@ -1555,15 +1680,20 @@ private fun JustifiedParagraphCanvas(
             constraints = Constraints(maxWidth = widthPx),
         )
     }
-    val heightDp = with(density) { layout.size.height.toDp() }
+    val singleLineH = remember(style) {
+        measurer.measure("Ag", style).size.height.toFloat() // ui-text: data
+    }
+    val lineStep = maxOf(singleLineH, targetLineStepPx)
+    val totalHeightPx = (layout.lineCount * lineStep).coerceAtLeast(singleLineH)
+    val heightDp = with(density) { totalHeightPx.toDp() }
     Canvas(modifier = Modifier.fillMaxWidth().height(heightDp)) {
         val count = layout.lineCount
         for (i in 0 until count) {
             val s = layout.getLineStart(i)
             val e = layout.getLineEnd(i, visibleEnd = true).coerceIn(s, text.length)
             val lineText = text.substring(s, e)
-            val y = layout.getLineTop(i)
-            if (i < count - 1) {
+            val y = i * lineStep
+            if (justify && i < count - 1) {
                 drawJustifiedLine(
                     measurer = measurer,
                     text = lineText,

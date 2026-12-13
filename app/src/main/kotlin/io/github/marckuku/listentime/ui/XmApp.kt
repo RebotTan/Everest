@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -215,6 +216,18 @@ internal fun XmAppContent(
     val isBookReader = pages.lastOrNull() is AppRoute.BookReader
     val isPlayer = stack.lastOrNull() == AppRoute.Player
     val bookOriginsCache = remember { HashMap<String, List<SearchBook>>() }
+    val bookCoverRegistry = remember { HashMap<String, Rect>() }
+    var bookTransition by remember { mutableStateOf<BookOpenTransition?>(null) }
+    var finishBookOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(finishBookOpen) {
+        if (finishBookOpen) {
+            withFrameNanos {}
+            bookTransition = null
+            finishBookOpen = false
+        }
+    }
+    val readerSettingsState = bookManager?.readerSettings?.collectAsStateWithLifecycle()
+    val readerPalette = readerSettingsState?.value?.let { resolveActivePalette(it) }
     val stateHolder = rememberSaveableStateHolder()
     val security = rememberSensitiveWindow()
     val suite = rememberNavigationSuiteScaffoldState()
@@ -347,7 +360,23 @@ internal fun XmAppContent(
         navigator.push(AppRoute.BookDetail(encodeBookRoute(book)))
     }
     fun openBookReader(book: Book, chapterIndex: Int = -1) {
-        navigator.push(AppRoute.BookReader(encodeBookRoute(book), chapterIndex))
+        if (bookTransition != null) return
+        val rect = bookCoverRegistry[book.bookUrl]
+        if (rect != null && rect.width > 1f && rect.height > 1f && readerPalette != null) {
+            bookTransition = BookOpenTransition(book = book, fallbackRect = rect, opening = true, chapterIndex = chapterIndex)
+        } else {
+            navigator.push(AppRoute.BookReader(encodeBookRoute(book), chapterIndex))
+        }
+    }
+    fun closeBookReader(book: Book) {
+        if (bookTransition != null) return
+        val rect = bookCoverRegistry[book.bookUrl]
+        if (rect != null && rect.width > 1f && rect.height > 1f && readerPalette != null) {
+            bookTransition = BookOpenTransition(book = book, fallbackRect = rect, opening = false)
+            navigator.pop()
+        } else {
+            navigator.pop()
+        }
     }
 
     val colors = ShortNavigationBarItemDefaults.colors(
@@ -362,6 +391,8 @@ internal fun XmAppContent(
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val routeDecorator = remember(onRoutePopped) { NavEntryDecorator<NavKey>(onPop = onRoutePopped) { it.Content() } }
+    CompositionLocalProvider(LocalBookCoverRegistry provides bookCoverRegistry) {
+    Box(Modifier.fillMaxSize()) {
     NavigationSuiteScaffold(
         state = suite,
         navigationSuiteType = navigationType,
@@ -388,10 +419,27 @@ internal fun XmAppContent(
                 onBack = { if (!isPlayer) navigator.pop() },
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), routeDecorator),
-                transitionSpec = { openTransform(direction, spatial, effects) },
+                transitionSpec = {
+                    if (targetState.key is AppRoute.BookReader) {
+                        if (bookTransition != null) EnterTransition.None togetherWith ExitTransition.None
+                        else bookOpenTransform(effects)
+                    } else {
+                        openTransform(direction, spatial, effects)
+                    }
+                },
                 // Back, by gesture from either edge or by button, is the opening slide in reverse (see BackMotion.kt).
-                popTransitionSpec = { backTransform(direction, spatial, effects) },
-                predictivePopTransitionSpec = { backTransform(direction, spatial, effects) },
+                popTransitionSpec = {
+                    if (initialState.key is AppRoute.BookReader) {
+                        if (bookTransition != null) EnterTransition.None togetherWith ExitTransition.None
+                        else bookCloseTransform(effects)
+                    } else {
+                        backTransform(direction, spatial, effects)
+                    }
+                },
+                predictivePopTransitionSpec = {
+                    if (initialState.key is AppRoute.BookReader) bookCloseTransform(effects)
+                    else backTransform(direction, spatial, effects)
+                },
                 entryProvider = entryProvider {
                     entry<AppRoute.Home> {
                         Surface(Modifier.fillMaxSize()) {
@@ -659,11 +707,12 @@ internal fun XmAppContent(
                         Surface(Modifier.fillMaxSize()) {
                             val book = remember(route.bookJson) { decodeBookRoute(route.bookJson) }
                             if (bookManager != null && book != null) {
+                                BackHandler(enabled = bookTransition == null) { closeBookReader(book) }
                                 BookReaderScreen(
                                     initialBook = book,
                                     startChapterIndex = route.chapterIndex,
                                     bookManager = bookManager,
-                                    onBack = { navigator.pop() },
+                                    onBack = { closeBookReader(book) },
                                 )
                             }
                         }
@@ -728,6 +777,29 @@ internal fun XmAppContent(
                 )
             }
         }
+    }
+    val activeBookTransition = bookTransition
+    if (activeBookTransition != null && readerPalette != null) {
+        BookOpenOverlay(
+            transition = activeBookTransition,
+            palette = readerPalette,
+            coverRegistry = bookCoverRegistry,
+            onFinished = {
+                if (activeBookTransition.opening) {
+                    navigator.push(
+                        AppRoute.BookReader(
+                            encodeBookRoute(activeBookTransition.book),
+                            activeBookTransition.chapterIndex,
+                        ),
+                    )
+                    finishBookOpen = true
+                } else {
+                    bookTransition = null
+                }
+            },
+        )
+    }
+    }
     }
     // What the player opens on is what the mini player shows, so the two can never disagree.
     val songActive = playingSong != null

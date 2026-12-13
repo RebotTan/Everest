@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -23,10 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,7 +36,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -65,12 +66,11 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.SearchEntry
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
 /**
- * The 读书 tab: clean editorial bookshelf matching Listen Time's typography and motion.
+ * The 读书 tab: clean, compact grid / list bookshelf without bulky banners.
  */
 @Composable
 fun BookShelfScreen(
@@ -85,8 +85,6 @@ fun BookShelfScreen(
     val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
 
     var gridMode by rememberSaveable { mutableStateOf(true) }
-    val recent = remember(books) { books.maxByOrNull { it.durChapterTime }?.takeIf { it.durChapterTime > 0 } }
-    val remaining = remember(books, recent) { books.filterNot { it.bookUrl == recent?.bookUrl } }
     var menuBook by remember { mutableStateOf<Book?>(null) }
     var switchBook by remember { mutableStateOf<Book?>(null) }
     var switching by remember { mutableStateOf(false) }
@@ -113,16 +111,21 @@ fun BookShelfScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            if (remaining.isNotEmpty()) {
+            if (enabledCount > 0) {
+                IconButton(onClick = onOpenSearch) {
+                    Icon(XmIcons.Outlined.Search, contentDescription = stringResource(R.string.book_go_search))
+                }
+            }
+            if (books.isNotEmpty()) {
                 IconButton(onClick = { gridMode = !gridMode }) {
                     Icon(
                         if (gridMode) XmIcons.Outlined.ViewList else XmIcons.Outlined.GridView,
-                        stringResource(if (gridMode) R.string.book_layout_list else R.string.book_layout_grid),
+                        contentDescription = stringResource(if (gridMode) R.string.book_layout_list else R.string.book_layout_grid),
                     )
                 }
             }
             IconButton(onClick = onOpenSources) {
-                Icon(XmIcons.Outlined.LibraryBooks, stringResource(R.string.book_sources_title))
+                Icon(XmIcons.Outlined.LibraryBooks, contentDescription = stringResource(R.string.book_sources_title))
             }
         }
 
@@ -136,12 +139,8 @@ fun BookShelfScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-            if (enabledCount > 0) {
-                SearchEntry(emptyList(), onOpenSearch, hint = stringResource(R.string.book_search_hint))
-            }
             BookshelfItems(
-                books = remaining,
-                recent = recent,
+                books = books,
                 gridMode = gridMode,
                 onClick = onOpenReader,
                 onMore = { menuBook = it },
@@ -248,24 +247,24 @@ fun BookShelfScreen(
 @Composable
 private fun BookshelfItems(
     books: List<Book>,
-    recent: Book?,
     gridMode: Boolean,
     onClick: (Book) -> Unit,
     onMore: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyVerticalGrid(
-        columns = if (gridMode) GridCells.Adaptive(94.dp) else GridCells.Fixed(1),
+        columns = if (gridMode) GridCells.Adaptive(100.dp) else GridCells.Fixed(1),
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(
+            start = XmLayout.PagePadding,
+            end = XmLayout.PagePadding,
+            top = 6.dp,
+            bottom = 16.dp + navBottom,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(if (gridMode) 20.dp else 4.dp),
     ) {
-        if (recent != null) {
-            item(key = recent.bookUrl, span = { GridItemSpan(maxLineSpan) }) {
-                ContinueReading(recent, onClick, onMore)
-            }
-        }
         items(books, key = { it.bookUrl }) { book ->
             if (gridMode) ShelfTile(book, onClick, onMore) else ShelfRow(book, onClick, onMore)
         }
@@ -273,55 +272,9 @@ private fun BookshelfItems(
 }
 
 @Composable
-private fun ContinueReading(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Unit) {
-    val haptic = LocalHapticFeedback.current
-    val scheme = MaterialTheme.colorScheme
-    val progress = progressPercent(book)
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = scheme.secondaryContainer,
-        contentColor = scheme.onSecondaryContainer,
-    ) {
-        Row(
-            Modifier.fillMaxWidth().combinedClickable(
-                onClick = { onClick(book) },
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onMore(book)
-                },
-            ).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BookCover(book.name, book.coverUrl, Modifier.size(80.dp, 112.dp), 8.dp, 3.dp, book.author)
-            Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(XmIcons.Outlined.MenuBook, null, Modifier.size(18.dp))
-                    Text(stringResource(R.string.book_detail_continue_reading), style = MaterialTheme.typography.labelMedium)
-                }
-                Text(book.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(book.durChapterTitle?.takeIf { it.isNotBlank() } ?: book.author,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (progress != null && book.totalChapterNum > 0) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LinearProgressIndicator(
-                            progress = { progress / 100f },
-                            modifier = Modifier.weight(1f).height(4.dp).clip(CircleShape),
-                            color = scheme.onSecondaryContainer,
-                            trackColor = scheme.onSecondaryContainer.copy(alpha = 0.15f),
-                        )
-                        Text(stringResource(R.string.book_progress_percent, progress), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            IconButton({ onMore(book) }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.action_more)) }
-        }
-    }
-}
-
-@Composable
 private fun ShelfTile(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Unit) {
     val haptic = LocalHapticFeedback.current
+    val coverRegistry = LocalBookCoverRegistry.current
     val progressPct = progressPercent(book)
     Column(
         modifier = Modifier
@@ -341,7 +294,8 @@ private fun ShelfTile(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Uni
             author = book.author,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.72f),
+                .aspectRatio(0.72f)
+                .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
             cornerRadius = 8.dp,
             elevation = 3.dp,
         )
@@ -372,10 +326,12 @@ private fun ShelfTile(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Uni
 @Composable
 private fun ShelfRow(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Unit) {
     val haptic = LocalHapticFeedback.current
+    val coverRegistry = LocalBookCoverRegistry.current
     val progressPct = progressPercent(book)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
             .combinedClickable(
                 onClick = { onClick(book) },
                 onLongClick = {
@@ -383,14 +339,16 @@ private fun ShelfRow(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Unit
                     onMore(book)
                 },
             )
-            .padding(start = 0.dp, top = 10.dp, bottom = 10.dp),
+            .padding(top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BookCover(
             title = book.name,
             coverUrl = book.coverUrl,
             author = book.author,
-            modifier = Modifier.size(width = 60.dp, height = 84.dp),
+            modifier = Modifier
+                .size(width = 60.dp, height = 84.dp)
+                .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
             cornerRadius = 8.dp,
             elevation = 2.dp,
         )
@@ -464,6 +422,7 @@ private fun SheetActionRow(
 
 private fun progressPercent(book: Book): Int? {
     if (book.durChapterTime <= 0L && book.durChapterIndex == 0 && book.durChapterPos == 0) return null
-    if (book.totalChapterNum <= 0) return 0
-    return (((book.durChapterIndex + 1).toFloat() / book.totalChapterNum) * 100f).toInt().coerceIn(0, 100)
+    if (book.totalChapterNum <= 0) return 1
+    val raw = (((book.durChapterIndex + 1).toFloat() / book.totalChapterNum) * 100f).toInt()
+    return raw.coerceIn(1, 100)
 }

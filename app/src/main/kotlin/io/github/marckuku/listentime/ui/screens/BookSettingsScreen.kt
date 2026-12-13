@@ -193,10 +193,15 @@ internal fun BookSettingsPage(
                                     themePresets = it.themePresets,
                                     pageAnim = it.pageAnim,
                                     readMode = it.readMode,
+                                    followSystemBrightness = it.followSystemBrightness,
+                                    brightness = it.brightness,
                                     volumeKeyTurnPage = it.volumeKeyTurnPage,
                                     keepScreenOn = it.keepScreenOn,
                                     immersiveStatusBar = it.immersiveStatusBar,
                                 )
+                            }
+                            scope.launch {
+                                snackbar?.showSnackbar(resources.getString(R.string.book_settings_reset_done))
                             }
                         },
                     )

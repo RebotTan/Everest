@@ -932,4 +932,6 @@
     <string name="book_appearance_summary">%1$s · Font size %2$d</string>
     <string name="book_source_import_title">Add sources</string>
     <string name="book_manage_themes">Manage themes</string>
+    <string name="book_settings_reset_done">Default layout restored</string>
+    <string name="book_toc_locate_current">Locate current chapter</string>
 </resources>

@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -145,18 +147,20 @@ internal fun BookSearchScreen(
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
             label = "bookSearchProgress",
         )
-        AnimatedVisibility(
-            visible = isStreaming,
-            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-        ) {
-            LinearProgressIndicator(
-                progress = { animatedRatio },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
-            )
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isStreaming,
+                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
+                LinearProgressIndicator(
+                    progress = { animatedRatio },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp),
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+                )
+            }
         }
 
         when {
@@ -185,12 +189,15 @@ internal fun BookSearchScreen(
 
             current == null || (!current.done && current.results.isEmpty()) -> {
                 if (current != null) {
-                    Text(
-                        stringResource(R.string.book_search_progress, current.completedSources, current.totalSources),
-                        Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(R.string.book_search_progress, current.completedSources, current.totalSources),
+                            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth()
+                                .padding(horizontal = XmLayout.PagePadding, vertical = 10.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 ListSkeleton(Modifier.weight(1f))
             }
@@ -204,12 +211,13 @@ internal fun BookSearchScreen(
             }
 
             else -> {
+                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(
                         modifier = Modifier
                             .widthIn(max = XmLayout.ContentWidth)
                             .fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp + navBottom),
                     ) {
                         item(key = "count") {
                             Row(
@@ -227,7 +235,7 @@ internal fun BookSearchScreen(
                                 if (!current.done) {
                                     Text(
                                         stringResource(R.string.book_search_progress, current.completedSources, current.totalSources),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }

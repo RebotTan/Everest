@@ -3,6 +3,7 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,10 +11,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,8 +29,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -45,6 +49,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +68,7 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.DetailHero
 import io.github.marckuku.listentime.ui.components.DetailPage
 import io.github.marckuku.listentime.ui.components.DetailTabs
+import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -178,6 +186,7 @@ fun BookDetailScreen(
                     book = displayBook,
                     chapterCount = chapters.size,
                     list = introList,
+                    onOpenToc = { scope.launch { pager.animateScrollToPage(BookDetailTab.Chapters) } },
                 )
 
                 else -> BookTocPage(
@@ -243,11 +252,14 @@ private fun BookDetailHero(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val coverRegistry = LocalBookCoverRegistry.current
                 BookCover(
                     title = book.name,
                     coverUrl = book.coverUrl,
                     author = book.author,
-                    modifier = Modifier.size(width = 108.dp, height = 150.dp),
+                    modifier = Modifier
+                        .size(width = 108.dp, height = 150.dp)
+                        .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
                     cornerRadius = 8.dp,
                     elevation = 4.dp,
                 )
@@ -353,12 +365,13 @@ private fun BookDetailHero(
 
 @Composable
 private fun ColumnScope.BookDetailListPage(list: LazyListState, content: LazyListScope.() -> Unit) {
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
                 state = list,
-                contentPadding = PaddingValues(bottom = XmLayout.SectionGap),
+                contentPadding = PaddingValues(bottom = XmLayout.SectionGap + navBottom),
                 content = content,
             )
         }
@@ -370,15 +383,10 @@ private fun BookIntroPage(
     book: Book,
     chapterCount: Int,
     list: LazyListState,
+    onOpenToc: () -> Unit,
 ) {
     val introText = book.intro?.trim()?.takeIf { it.isNotEmpty() }
     val latest = book.latestChapterTitle?.takeIf { it.isNotBlank() }
-    val extraMeta = listOfNotNull(
-        chapterCount.takeIf { it > 0 }?.let {
-            stringResource(R.string.book_detail_toc_title, it)
-        },
-        latest,
-    )
     Column(Modifier.fillMaxSize()) {
         BookDetailListPage(list) {
             item(key = "intro") {
@@ -395,21 +403,53 @@ private fun BookIntroPage(
                         .padding(horizontal = XmLayout.PagePadding, vertical = 16.dp),
                 )
             }
-            if (extraMeta.isNotEmpty()) {
+            if (chapterCount > 0 || latest != null) {
                 item(key = "meta") {
-                    Column(
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = XmLayout.PagePadding, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = XmLayout.PagePadding, vertical = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onOpenToc),
                     ) {
-                        extraMeta.forEach { line ->
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                XmIcons.Outlined.Toc,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (chapterCount > 0) {
+                                    Text(
+                                        text = stringResource(R.string.book_detail_toc_title, chapterCount),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                if (latest != null) {
+                                    Text(
+                                        text = latest,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Icon(
+                                XmIcons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -432,7 +472,20 @@ private fun BookTocPage(
     onRetry: () -> Unit,
     onSelectChapter: (BookChapter) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
+    val scope = rememberCoroutineScope()
+    val hasProgress = book.durChapterTime > 0L || book.durChapterIndex > 0
+    val currentPos = remember(chapters, book.durChapterIndex) {
+        chapters.indexOfFirst { it.index == book.durChapterIndex }
+    }
+    var autoScrolled by remember(book.bookUrl) { mutableStateOf(false) }
+    LaunchedEffect(chapters.size, currentPos) {
+        if (!autoScrolled && hasProgress && currentPos > 3) {
+            autoScrolled = true
+            list.scrollToItem((currentPos - 2).coerceAtLeast(0))
+        }
+    }
+
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             modifier = Modifier
                 .widthIn(max = XmLayout.ContentWidth)
@@ -447,6 +500,17 @@ private fun BookTocPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
+            if (hasProgress && currentPos >= 0) {
+                IconButton(onClick = {
+                    scope.launch { list.animateScrollToItem((currentPos - 2).coerceAtLeast(0)) }
+                }) {
+                    Icon(
+                        XmIcons.Outlined.MenuBook,
+                        contentDescription = stringResource(R.string.book_toc_locate_current),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             IconButton(onClick = onToggleOrder) {
                 Icon(
                     XmIcons.Outlined.SwapVert,
@@ -455,50 +519,35 @@ private fun BookTocPage(
                 )
             }
         }
-        BookDetailListPage(list) {
-            when {
-                loading && chapters.isEmpty() -> item(key = "loading") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 40.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = stringResource(R.string.book_detail_toc_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                error && chapters.isEmpty() -> item(key = "error") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.book_detail_toc_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = onRetry) {
-                            Text(stringResource(R.string.action_retry))
+        if (loading && chapters.isEmpty()) {
+            ListSkeleton(Modifier.weight(1f))
+        } else {
+            BookDetailListPage(list) {
+                when {
+                    error && chapters.isEmpty() -> item(key = "error") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.book_detail_toc_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = onRetry) {
+                                Text(stringResource(R.string.action_retry))
+                            }
                         }
                     }
-                }
 
-                else -> {
-                    items(chapters, key = { "${it.index}:${it.url}" }) { chapter ->
-                        val isCurrent = chapter.index == book.durChapterIndex &&
-                            (book.durChapterTime > 0L || book.durChapterIndex > 0)
-                        ChapterRow(chapter, current = isCurrent) { onSelectChapter(chapter) }
+                    else -> {
+                        items(chapters, key = { "${it.index}:${it.url}" }) { chapter ->
+                            val isCurrent = chapter.index == book.durChapterIndex && hasProgress
+                            ChapterRow(chapter, current = isCurrent) { onSelectChapter(chapter) }
+                        }
                     }
                 }
             }

@@ -93,6 +93,7 @@ import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
 import io.github.marckuku.listentime.core.designsystem.XmSheet
+import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.io.File
@@ -343,6 +344,8 @@ private fun ReaderStyleTab(
                     bgColor = MaterialTheme.colorScheme.surface,
                     textColor = MaterialTheme.colorScheme.onSurface,
                     bgImagePath = null,
+                    bgDimAlpha = 0f,
+                    isDark = false,
                     selected = systemSelected,
                     onClick = { onUpdate { it.copy(activePresetId = DefaultReaderPresets.SYSTEM_ID) } },
                 )
@@ -354,6 +357,8 @@ private fun ReaderStyleTab(
                     bgColor = Color(preset.bgColor),
                     textColor = Color(preset.textColor),
                     bgImagePath = preset.bgImagePath?.takeIf { File(it).exists() },
+                    bgDimAlpha = preset.bgDimAlpha,
+                    isDark = preset.isDark,
                     selected = selected,
                     onClick = { onUpdate { it.copy(activePresetId = preset.id) } },
                 )
@@ -419,6 +424,8 @@ private fun ThemeSwatchTile(
     bgColor: Color,
     textColor: Color,
     bgImagePath: String?,
+    bgDimAlpha: Float,
+    isDark: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -452,6 +459,15 @@ private fun ThemeSwatchTile(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (bgDimAlpha > 0.005f) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                (if (isDark) Color.Black else bgColor).copy(alpha = bgDimAlpha.coerceIn(0f, 0.85f)),
+                            ),
+                    )
+                }
             }
             Text(
                 text = stringResource(R.string.book_reader_theme_sample),
@@ -497,19 +513,30 @@ private fun ReaderTypographyTab(
 ) {
     SheetSectionCard {
         Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.book_reader_font_size),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = settings.fontSizeSp.roundToInt().toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(R.string.book_reader_font_size),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.width(64.dp),
-            )
             FilledTonalIconButton(
                 onClick = { onUpdate { it.copy(fontSizeSp = (it.fontSizeSp - 1f).coerceIn(12f, 36f)) } },
+                modifier = Modifier.size(36.dp),
             ) {
-                Icon(XmIcons.Filled.Remove, stringResource(R.string.book_text_smaller), Modifier.size(20.dp))
+                Icon(XmIcons.Filled.Remove, stringResource(R.string.book_text_smaller), Modifier.size(18.dp))
             }
             ReaderSlider(
                 label = stringResource(R.string.book_reader_font_size),
@@ -520,16 +547,10 @@ private fun ReaderTypographyTab(
             )
             FilledTonalIconButton(
                 onClick = { onUpdate { it.copy(fontSizeSp = (it.fontSizeSp + 1f).coerceIn(12f, 36f)) } },
+                modifier = Modifier.size(36.dp),
             ) {
-                Icon(XmIcons.Outlined.Add, stringResource(R.string.book_text_larger), Modifier.size(20.dp))
+                Icon(XmIcons.Outlined.Add, stringResource(R.string.book_text_larger), Modifier.size(18.dp))
             }
-            Text(
-                text = settings.fontSizeSp.roundToInt().toString(),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(26.dp),
-                textAlign = TextAlign.End,
-            )
         }
         Text(stringResource(R.string.book_reader_weight), style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(vertical = 8.dp))
@@ -656,18 +677,28 @@ private fun ReaderMarginsAndMoreTab(
         )
     }
 
+    val snackbar = LocalAppSnackbar.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(
             onClick = {
                 onUpdate {
                     ReaderSettings(
+                        theme = it.theme,
                         activePresetId = it.activePresetId,
                         themePresets = it.themePresets,
                         pageAnim = it.pageAnim,
                         readMode = it.readMode,
                         followSystemBrightness = it.followSystemBrightness,
                         brightness = it.brightness,
+                        volumeKeyTurnPage = it.volumeKeyTurnPage,
+                        keepScreenOn = it.keepScreenOn,
+                        immersiveStatusBar = it.immersiveStatusBar,
                     )
+                }
+                scope.launch {
+                    snackbar?.showSnackbar(resources.getString(R.string.book_settings_reset_done))
                 }
             },
         ) {
@@ -829,6 +860,7 @@ private fun ThemePresetEditorSheet(
                             selected = !useImageBg,
                             onClick = { useImageBg = false },
                             shape = SegmentedButtonDefaults.itemShape(0, 2),
+                            icon = {},
                         ) {
                             Text(stringResource(R.string.book_preset_bg_solid))
                         }
@@ -836,6 +868,7 @@ private fun ThemePresetEditorSheet(
                             selected = useImageBg,
                             onClick = { useImageBg = true },
                             shape = SegmentedButtonDefaults.itemShape(1, 2),
+                            icon = {},
                         ) {
                             Text(stringResource(R.string.book_preset_bg_image))
                         }
@@ -878,14 +911,16 @@ private fun ThemePresetEditorSheet(
                             }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    ReaderSliderRow(
-                        label = stringResource(R.string.book_preset_bg_dim),
-                        value = bgDimAlpha,
-                        valueRange = 0f..0.75f,
-                        display = "${(bgDimAlpha * 100).roundToInt()}%",
-                        onChange = { bgDimAlpha = it },
-                    )
+                    if (!bgImagePath.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        ReaderSliderRow(
+                            label = stringResource(R.string.book_preset_bg_dim),
+                            value = bgDimAlpha,
+                            valueRange = 0f..0.75f,
+                            display = "${(bgDimAlpha * 100).roundToInt()}%",
+                            onChange = { bgDimAlpha = it },
+                        )
+                    }
                 }
                 ReaderSwitchRow(
                     label = stringResource(R.string.book_preset_dark_mode),
@@ -933,19 +968,22 @@ private fun ThemePresetManageSheet(
                 .fillMaxWidth()
                 .heightIn(max = 420.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(presets, key = { _, p -> p.id }) { idx, preset ->
+                val topR = if (idx == 0) 20.dp else 4.dp
+                val bottomR = if (idx == presets.lastIndex) 20.dp else 4.dp
+                val rowShape = RoundedCornerShape(topR, topR, bottomR, bottomR)
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = rowShape,
                     color = if (preset.id == activeId) {
-                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
                     } else {
                         MaterialTheme.colorScheme.surface
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(rowShape)
                         .clickable(onClickLabel = stringResource(R.string.book_preset_edit)) { onEdit(preset) },
                 ) {
                     Row(
@@ -970,6 +1008,16 @@ private fun ThemePresetManageSheet(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                                if (preset.bgDimAlpha > 0.005f) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                (if (preset.isDark) Color.Black else Color(preset.bgColor))
+                                                    .copy(alpha = preset.bgDimAlpha.coerceIn(0f, 0.85f)),
+                                            ),
+                                    )
+                                }
                             }
                             Text(
                                 text = stringResource(R.string.book_reader_theme_sample),
@@ -1262,7 +1310,8 @@ internal fun ReaderSlider(
             Box(Modifier.size(20.dp).shadow(2.dp, CircleShape).background(tint, CircleShape))
         },
         track = { state ->
-            val fraction = (state.value - valueRange.start) / (valueRange.endInclusive - valueRange.start)
+            val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
+            val fraction = (state.value - valueRange.start) / span
             Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f))) {
                 Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(5.dp).background(tint))
             }

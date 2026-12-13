@@ -6,8 +6,10 @@ import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,10 +20,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -203,10 +207,11 @@ fun BookSourcesScreen(
                 if (importing) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                 }
+                val motion = MaterialTheme.motionScheme
                 AnimatedVisibility(
                     visible = searching && sources.isNotEmpty(),
-                    enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
                 ) {
                     val filterFocus = remember { FocusRequester() }
                     LaunchedEffect(searching) { if (searching) runCatching { filterFocus.requestFocus() } }
@@ -257,9 +262,10 @@ fun BookSourcesScreen(
                             }
                         }
                     }
+                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 28.dp),
+                        contentPadding = PaddingValues(bottom = 28.dp + navBottom),
                     ) {
                         item(key = "summary") {
                             Text(
@@ -270,11 +276,11 @@ fun BookSourcesScreen(
                             )
                         }
                         if (filtered.isEmpty()) {
-                            item {
+                            item(key = "empty_filter") {
                                 EmptyState(
                                     text = stringResource(R.string.book_sources_none),
                                     icon = XmIcons.Outlined.Search,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().fillParentMaxHeight(0.72f),
                                 )
                             }
                         }
@@ -530,7 +536,7 @@ private fun BookSourceRow(
                 Text(
                     text = subLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (source.enabled) 1f else 0.65f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -2,12 +2,17 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,25 +44,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
@@ -67,6 +81,7 @@ import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import kotlin.math.roundToInt
 
 private val BookCoverPalettes = listOf(
     Color(0xFF4A6272) to Color(0xFF283842),
@@ -342,5 +357,121 @@ internal fun BookSheetHeader(
 ) {
     Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
         SheetHeader(title, supporting, action)
+    }
+}
+
+/** Shared live registry of book cover root bounds so reader open/close can animate from/to the cover. */
+internal val LocalBookCoverRegistry = staticCompositionLocalOf<MutableMap<String, Rect>?> { null }
+
+internal data class BookOpenTransition(
+    val book: Book,
+    val fallbackRect: Rect,
+    val opening: Boolean,
+    val chapterIndex: Int = -1,
+)
+
+/**
+ * 3D book-open / book-close overlay: expands from the tapped cover rect to full screen while swinging
+ * the front cover open along its left spine hinge (and reverses smoothly when closing the reader).
+ */
+@Composable
+internal fun BookOpenOverlay(
+    transition: BookOpenTransition,
+    palette: ReaderPalette,
+    coverRegistry: Map<String, Rect>,
+    onFinished: () -> Unit,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val animationsEnabled = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+    val progress = remember(transition) { Animatable(if (transition.opening) 0f else 1f) }
+
+    LaunchedEffect(transition) {
+        if (!animationsEnabled) {
+            onFinished()
+            return@LaunchedEffect
+        }
+        val target = if (transition.opening) 1f else 0f
+        val duration = if (transition.opening) 340 else 300
+        progress.animateTo(
+            targetValue = target,
+            animationSpec = tween(durationMillis = duration, easing = FastOutSlowInEasing),
+        )
+        onFinished()
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val fullH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val anchor = coverRegistry[transition.book.bookUrl] ?: transition.fallbackRect
+        val p = progress.value.coerceIn(0f, 1f)
+
+        val curLeft = lerp(anchor.left, 0f, p)
+        val curTop = lerp(anchor.top, 0f, p)
+        val curW = lerp(anchor.width, fullW, p).coerceAtLeast(1f)
+        val curH = lerp(anchor.height, fullH, p).coerceAtLeast(1f)
+        val curCorner = (8f * (1f - p)).dp
+
+        val widthDp = with(density) { curW.toDp() }
+        val heightDp = with(density) { curH.toDp() }
+        val shape = RoundedCornerShape(curCorner)
+
+        // Subtle scrim dimming the bookshelf behind the opening/closing book.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.28f * p)),
+        )
+
+        // Inner reader page expanding cleanly to full screen (exact paper color / background image).
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                .size(widthDp, heightDp)
+                .shadow(elevation = (10f * (1f - p * 0.6f)).dp, shape = shape)
+                .clip(shape),
+        ) {
+            ReaderPageBackground(palette = palette, modifier = Modifier.fillMaxSize())
+            // Spine crease shadow on the inner page that fades out as the cover swings open.
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .width(24.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.24f * (1f - p)), Color.Transparent),
+                        ),
+                    ),
+            )
+        }
+
+        // 3D hardcover front cover hinged on the left spine edge, swinging open / shut.
+        val coverAlpha = (1f - ((p - 0.52f) / 0.36f)).coerceIn(0f, 1f)
+        if (coverAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                    .size(widthDp, heightDp)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        rotationY = -108f * p
+                        cameraDistance = 16f * density.density
+                        alpha = coverAlpha
+                    },
+            ) {
+                BookCover(
+                    title = transition.book.name,
+                    coverUrl = transition.book.coverUrl,
+                    author = transition.book.author,
+                    cornerRadius = curCorner,
+                    elevation = 0.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
     }
 }
