@@ -3,9 +3,13 @@
 package io.github.marckuku.listentime.ui.screens
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -13,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -70,17 +76,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -92,6 +104,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -188,11 +202,21 @@ private data class RenderedLine(
     val yPx: Float,
     val isTitle: Boolean,
     val justify: Boolean,
+    val paraIndex: Int,
 )
 
 private data class ReaderPageSlice(
     val lines: List<RenderedLine>,
     val startCharOffset: Int,
+)
+
+/** Pixel-accurate character hit box on a rendered page or paragraph for long-press text selection. */
+private data class ReaderCharBox(
+    val index: Int,
+    val paraIndex: Int,
+    val lineIndex: Int,
+    val char: Char,
+    val rect: Rect,
 )
 
 /**
@@ -446,6 +470,7 @@ fun BookReaderScreen(
                 val text = chapterText!!
                 if (settings.pageAnim == PageAnimMode.Scroll) {
                     ScrollChapterSurface(
+                        bookName = book.name,
                         title = chapterTitle,
                         body = text,
                         settings = settings,
@@ -466,6 +491,7 @@ fun BookReaderScreen(
                     )
                 } else {
                     PagedChapterSurface(
+                        bookName = book.name,
                         title = chapterTitle,
                         body = text,
                         settings = settings,
@@ -701,6 +727,7 @@ internal fun ReaderPageBackground(
 
 @Composable
 private fun PagedChapterSurface(
+    bookName: String,
     title: String,
     body: String,
     settings: ReaderSettings,
@@ -720,6 +747,10 @@ private fun PagedChapterSurface(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val snackbar = LocalAppSnackbar.current
     val scope = rememberCoroutineScope()
 
     // Use TextUnit.Unspecified for lineHeight when measuring/drawing individual lines so Android's
@@ -897,9 +928,42 @@ private fun PagedChapterSurface(
         }
 
         val shadowWidthPx = with(density) { 20.dp.toPx() }
+        val statusTopPx = with(density) { statusTopDp.toPx() }
+        val navBottomPx = with(density) { navBottomDp.toPx() }
 
-        // Observe taps in PointerEventPass.Initial so rapid clicks during a page-turn animation are never
-        // eaten by HorizontalPager's internal scroll-stop interceptor, while real drags still swipe normally.
+        // Long-press text selection state for the currently settled page.
+        var selection by remember(title, pages.size, pagerState.settledPage) { mutableStateOf<IntRange?>(null) }
+        val activeRealIdx = (pagerState.settledPage - prevOffset).coerceIn(0, pages.lastIndex)
+        val activeSlice = pages.getOrNull(activeRealIdx)
+        val activeCharBoxes = remember(
+            activeSlice,
+            bodyLineStyle,
+            titleLineStyle,
+            settings.titleCenter,
+            hPadPx,
+            contentTopPx,
+            availWidthPx,
+        ) {
+            if (activeSlice == null) emptyList()
+            else buildPageCharBoxes(
+                slice = activeSlice,
+                measurer = measurer,
+                titleStyle = titleLineStyle,
+                bodyStyle = bodyLineStyle,
+                titleCenter = settings.titleCenter,
+                hPadPx = hPadPx,
+                contentTopPx = contentTopPx,
+                availWidthPx = availWidthPx,
+            )
+        }
+        val latestCharBoxes by rememberUpdatedState(activeCharBoxes)
+        val latestSelection by rememberUpdatedState(selection)
+        val longPressMaxDistPx = with(density) { 44.dp.toPx() }
+
+        BackHandler(enabled = selection != null) { selection = null }
+
+        // Observe taps and long-presses in PointerEventPass.Initial so rapid clicks during a page-turn animation
+        // are never eaten by HorizontalPager, while real drags still swipe normally and long-press enters selection.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -907,6 +971,7 @@ private fun PagedChapterSurface(
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val firstEvent = awaitPointerEvent(PointerEventPass.Initial)
+                        if (latestSelection != null) return@awaitEachGesture
                         val down = firstEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
                             ?: return@awaitEachGesture
                         if (firstEvent.changes.size != 1) return@awaitEachGesture
@@ -914,36 +979,58 @@ private fun PagedChapterSurface(
                         val downPos = down.position
                         val downTime = System.currentTimeMillis()
                         var isTap = true
-                        while (true) {
-                            val ev = awaitPointerEvent(PointerEventPass.Initial)
-                            if (ev.changes.size > 1) {
-                                isTap = false
+                        var triggeredLongPress = false
+                        val longPressJob = scope.launch {
+                            delay(380L)
+                            if (isTap && !latestChromeVisible) {
+                                val boxes = latestCharBoxes
+                                val hit = findNearestCharIndex(boxes, downPos, longPressMaxDistPx)
+                                if (hit >= 0) {
+                                    triggeredLongPress = true
+                                    isTap = false
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selection = findClauseRange(boxes, hit)
+                                }
                             }
-                            val change = ev.changes.firstOrNull { it.id == downId } ?: break
-                            if ((change.position - downPos).getDistance() > slop) {
-                                isTap = false
-                            }
-                            if (!change.pressed) {
-                                if (isTap && System.currentTimeMillis() - downTime < 320L) {
-                                    if (latestChromeVisible) {
-                                        latestDismissChrome()
-                                    } else {
-                                        val width = size.width.toFloat()
-                                        when {
-                                            downPos.x < width * 0.34f -> latestTurnPrev()
-                                            downPos.x > width * 0.66f -> latestTurnNext()
-                                            else -> latestToggleChrome()
+                        }
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                if (ev.changes.size > 1) {
+                                    isTap = false
+                                    longPressJob.cancel()
+                                }
+                                val change = ev.changes.firstOrNull { it.id == downId } ?: break
+                                if ((change.position - downPos).getDistance() > slop) {
+                                    isTap = false
+                                    longPressJob.cancel()
+                                }
+                                if (!change.pressed) {
+                                    longPressJob.cancel()
+                                    if (isTap && !triggeredLongPress && System.currentTimeMillis() - downTime < 340L) {
+                                        if (latestChromeVisible) {
+                                            latestDismissChrome()
+                                        } else {
+                                            val width = size.width.toFloat()
+                                            when {
+                                                downPos.x < width * 0.34f -> latestTurnPrev()
+                                                downPos.x > width * 0.66f -> latestTurnNext()
+                                                else -> latestToggleChrome()
+                                            }
                                         }
                                     }
+                                    break
                                 }
-                                break
                             }
+                        } finally {
+                            longPressJob.cancel()
                         }
                     }
                 },
         ) {
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = selection == null,
                 modifier = Modifier.fillMaxSize(),
             ) { pageIdx ->
                 val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
@@ -1072,12 +1159,63 @@ private fun PagedChapterSurface(
                     }
                 }
             }
+
+            val activeSel = selection
+            if (activeSel != null && activeCharBoxes.isNotEmpty()) {
+                ReaderSelectionOverlay(
+                    boxes = activeCharBoxes,
+                    selection = activeSel,
+                    palette = palette,
+                    safeTopPx = statusTopPx,
+                    safeBottomPx = navBottomPx,
+                    showSelectPage = true,
+                    onSelectionChange = { selection = it },
+                    onCopy = {
+                        val picked = extractSelectedText(activeCharBoxes, activeSel)
+                        if (picked.isNotEmpty()) {
+                            val cm = context.getSystemService(ClipboardManager::class.java)
+                            cm?.setPrimaryClip(ClipData.newPlainText(bookName, picked))
+                            scope.launch {
+                                snackbar?.showSnackbar(resources.getString(R.string.book_selection_copied))
+                            }
+                        }
+                        selection = null
+                    },
+                    onSelectParagraph = {
+                        val para = activeCharBoxes.getOrNull(activeSel.first)?.paraIndex
+                        if (para != null) {
+                            val firstIdx = activeCharBoxes.indexOfFirst { it.paraIndex == para }
+                            val lastIdx = activeCharBoxes.indexOfLast { it.paraIndex == para }
+                            if (firstIdx >= 0 && lastIdx >= firstIdx) {
+                                selection = firstIdx..lastIdx
+                            }
+                        }
+                    },
+                    onSelectPage = {
+                        selection = 0..activeCharBoxes.lastIndex
+                    },
+                    onShare = {
+                        val picked = extractSelectedText(activeCharBoxes, activeSel)
+                        if (picked.isNotEmpty()) {
+                            val quote = resources.getString(R.string.book_selection_share_quote, picked, bookName)
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, quote)
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(intent, null)) }
+                        }
+                        selection = null
+                    },
+                    onDismiss = { selection = null },
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun ScrollChapterSurface(
+    bookName: String,
     title: String,
     body: String,
     settings: ReaderSettings,
@@ -1099,7 +1237,20 @@ private fun ScrollChapterSurface(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val snackbar = LocalAppSnackbar.current
     LaunchedEffect(chapterIndex, title) { listState.scrollToItem(0) }
+
+    var selectedParaIdx by remember(chapterIndex, title) { mutableStateOf<Int?>(null) }
+    var selectedRange by remember(chapterIndex, title) { mutableStateOf<IntRange?>(null) }
+    var selectedParaBoxes by remember(chapterIndex, title) { mutableStateOf<List<ReaderCharBox>>(emptyList()) }
+
+    BackHandler(enabled = selectedParaIdx != null) {
+        selectedParaIdx = null
+        selectedRange = null
+    }
 
     val bodyLineStyle = remember(
         settings.fontSizeSp,
@@ -1150,11 +1301,15 @@ private fun ScrollChapterSurface(
 
         LazyColumn(
             state = listState,
+            userScrollEnabled = selectedParaIdx == null,
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(scrollStepPx) {
                     detectTapGestures { offset ->
-                        if (latestChromeVisible) {
+                        if (selectedParaIdx != null) {
+                            selectedParaIdx = null
+                            selectedRange = null
+                        } else if (latestChromeVisible) {
                             onDismissChrome()
                         } else {
                             val h = size.height.toFloat()
@@ -1182,13 +1337,28 @@ private fun ScrollChapterSurface(
                 )
             }
             items(paragraphs.size, key = { it }) { idx ->
+                val isSelectedPara = selectedParaIdx == idx
                 UniformParagraphCanvas(
+                    paraIndex = idx,
                     text = paragraphs[idx],
                     style = bodyLineStyle,
                     targetLineStepPx = targetLineStepPx,
                     justify = settings.justifyText,
                     measurer = measurer,
                     widthPx = availWidthPx,
+                    selection = if (isSelectedPara) selectedRange else null,
+                    onLongPressSelect = { boxes, range ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDismissChrome()
+                        selectedParaBoxes = boxes
+                        selectedParaIdx = idx
+                        selectedRange = range
+                    },
+                    onSelectionChange = { newRange -> selectedRange = newRange },
+                    onDismissSelection = {
+                        selectedParaIdx = null
+                        selectedRange = null
+                    },
                 )
             }
             item(key = "nav") {
@@ -1250,6 +1420,49 @@ private fun ScrollChapterSurface(
                     .padding(bottom = navBottomDp, start = hPad, end = hPad)
                     .height(26.dp),
             )
+        }
+
+        val activeScrollRange = selectedRange
+        if (selectedParaIdx != null && activeScrollRange != null && selectedParaBoxes.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = navBottomDp + 44.dp),
+            ) {
+                ReaderSelectionToolbar(
+                    palette = palette,
+                    showSelectPage = false,
+                    onCopy = {
+                        val picked = extractSelectedText(selectedParaBoxes, activeScrollRange)
+                        if (picked.isNotEmpty()) {
+                            val cm = context.getSystemService(ClipboardManager::class.java)
+                            cm?.setPrimaryClip(ClipData.newPlainText(bookName, picked))
+                            scope.launch {
+                                snackbar?.showSnackbar(resources.getString(R.string.book_selection_copied))
+                            }
+                        }
+                        selectedParaIdx = null
+                        selectedRange = null
+                    },
+                    onSelectParagraph = {
+                        selectedRange = 0..selectedParaBoxes.lastIndex
+                    },
+                    onSelectPage = {},
+                    onShare = {
+                        val picked = extractSelectedText(selectedParaBoxes, activeScrollRange)
+                        if (picked.isNotEmpty()) {
+                            val quote = resources.getString(R.string.book_selection_share_quote, picked, bookName)
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, quote)
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(intent, null)) }
+                        }
+                        selectedParaIdx = null
+                        selectedRange = null
+                    },
+                )
+            }
         }
     }
 }
@@ -1601,7 +1814,7 @@ private fun paginateChapter(
         val s = titleLayout.getLineStart(ti)
         val e = titleLayout.getLineEnd(ti, visibleEnd = true).coerceIn(s, title.length)
         val lineText = title.substring(s, e)
-        curLines.add(RenderedLine(lineText, curY, isTitle = true, justify = false))
+        curLines.add(RenderedLine(lineText, curY, isTitle = true, justify = false, paraIndex = -1))
         curY += titleStep
     }
     curY += paragraphGapPx + 12f
@@ -1620,7 +1833,7 @@ private fun paginateChapter(
     }
 
     var runningOffset = 0
-    for (para in rawParagraphs) {
+    for ((paraIdx, para) in rawParagraphs.withIndex()) {
         val layout = measurer.measure(para, bodyStyle, constraints = constraints)
         val lineCount = layout.lineCount
         for (lineIdx in 0 until lineCount) {
@@ -1649,6 +1862,7 @@ private fun paginateChapter(
                         yPx = curY,
                         isTitle = false,
                         justify = justify && !isLastLineOfPara,
+                        paraIndex = paraIdx,
                     ),
                 )
             }
@@ -1665,14 +1879,22 @@ private fun paginateChapter(
 
 @Composable
 private fun UniformParagraphCanvas(
+    paraIndex: Int,
     text: String,
     style: TextStyle,
     targetLineStepPx: Float,
     justify: Boolean,
     measurer: TextMeasurer,
     widthPx: Int,
+    selection: IntRange?,
+    onLongPressSelect: (List<ReaderCharBox>, IntRange) -> Unit,
+    onSelectionChange: (IntRange) -> Unit,
+    onDismissSelection: () -> Unit,
 ) {
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val accent = MaterialTheme.colorScheme.primary
     val layout = remember(text, style, widthPx) {
         measurer.measure(
             text = text,
@@ -1686,26 +1908,565 @@ private fun UniformParagraphCanvas(
     val lineStep = maxOf(singleLineH, targetLineStepPx)
     val totalHeightPx = (layout.lineCount * lineStep).coerceAtLeast(singleLineH)
     val heightDp = with(density) { totalHeightPx.toDp() }
-    Canvas(modifier = Modifier.fillMaxWidth().height(heightDp)) {
-        val count = layout.lineCount
-        for (i in 0 until count) {
+    val paraBoxes = remember(text, style, lineStep, justify, widthPx, paraIndex) {
+        val lines = (0 until layout.lineCount).mapNotNull { i ->
             val s = layout.getLineStart(i)
             val e = layout.getLineEnd(i, visibleEnd = true).coerceIn(s, text.length)
             val lineText = text.substring(s, e)
-            val y = i * lineStep
-            if (justify && i < count - 1) {
-                drawJustifiedLine(
-                    measurer = measurer,
-                    text = lineText,
-                    style = style,
-                    startX = 0f,
-                    y = y,
-                    targetWidthPx = widthPx.toFloat(),
+            if (lineText.isEmpty()) null
+            else RenderedLine(
+                text = lineText,
+                yPx = i * lineStep,
+                isTitle = false,
+                justify = justify && i < layout.lineCount - 1,
+                paraIndex = paraIndex,
+            )
+        }
+        buildPageCharBoxes(
+            slice = ReaderPageSlice(lines, 0),
+            measurer = measurer,
+            titleStyle = style,
+            bodyStyle = style,
+            titleCenter = false,
+            hPadPx = 0f,
+            contentTopPx = 0f,
+            availWidthPx = widthPx,
+        )
+    }
+    val latestSel by rememberUpdatedState(selection)
+    val handleGrabRadiusPx = with(density) { 36.dp.toPx() }
+    val knobRadiusPx = with(density) { 7.dp.toPx() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heightDp)
+            .pointerInput(paraBoxes) {
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val first = awaitPointerEvent(PointerEventPass.Initial)
+                    val down = first.changes.firstOrNull { it.pressed && !it.previousPressed }
+                        ?: return@awaitEachGesture
+                    val sel = latestSel
+                    if (sel != null && paraBoxes.isNotEmpty()) {
+                        val sBox = paraBoxes[sel.first.coerceIn(0, paraBoxes.lastIndex)]
+                        val eBox = paraBoxes[sel.last.coerceIn(0, paraBoxes.lastIndex)]
+                        val startKnob = Offset(sBox.rect.left - knobRadiusPx * 0.5f, sBox.rect.bottom + knobRadiusPx)
+                        val endKnob = Offset(eBox.rect.right + knobRadiusPx * 0.5f, eBox.rect.bottom + knobRadiusPx)
+                        val dStart = (down.position - startKnob).getDistance()
+                        val dEnd = (down.position - endKnob).getDistance()
+                        val draggingHandle = when {
+                            dStart <= handleGrabRadiusPx && dStart <= dEnd -> 1
+                            dEnd <= handleGrabRadiusPx -> 2
+                            else -> 0
+                        }
+                        if (draggingHandle != 0) {
+                            down.consume()
+                            val fixedAnchor = if (draggingHandle == 1) sel.last else sel.first
+                            var lastBoundary = if (draggingHandle == 1) sel.first else sel.last
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                ch.consume()
+                                if (!ch.pressed) break
+                                val hit = findNearestCharIndex(paraBoxes, Offset(ch.position.x, ch.position.y - knobRadiusPx), Float.MAX_VALUE)
+                                if (hit >= 0 && hit != lastBoundary) {
+                                    lastBoundary = hit
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectionChange(minOf(fixedAnchor, hit)..maxOf(fixedAnchor, hit))
+                                }
+                            }
+                            return@awaitEachGesture
+                        }
+                    }
+                    // Long-press on paragraph to start selection (timer fires even if finger stays motionless).
+                    val downPos = down.position
+                    var moved = false
+                    var fired = false
+                    val lpJob = scope.launch {
+                        delay(380L)
+                        if (!moved) {
+                            val hit = findNearestCharIndex(paraBoxes, downPos, Float.MAX_VALUE)
+                            if (hit >= 0) {
+                                fired = true
+                                onLongPressSelect(paraBoxes, findClauseRange(paraBoxes, hit))
+                            }
+                        }
+                    }
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if ((ch.position - downPos).getDistance() > slop) {
+                                moved = true
+                                lpJob.cancel()
+                            }
+                            if (!ch.pressed) {
+                                lpJob.cancel()
+                                if (!moved && !fired && latestSel != null) {
+                                    onDismissSelection()
+                                }
+                                break
+                            }
+                        }
+                    } finally {
+                        lpJob.cancel()
+                    }
+                }
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val activeSel = selection
+            if (activeSel != null && paraBoxes.isNotEmpty()) {
+                drawSelectionHighlightAndHandles(
+                    boxes = paraBoxes,
+                    selection = activeSel,
+                    accent = accent,
+                    knobRadiusPx = knobRadiusPx,
                 )
-            } else {
-                val measured = measurer.measure(text = lineText, style = style)
-                drawText(measured, topLeft = Offset(0f, y))
+            }
+            val count = layout.lineCount
+            for (i in 0 until count) {
+                val s = layout.getLineStart(i)
+                val e = layout.getLineEnd(i, visibleEnd = true).coerceIn(s, text.length)
+                val lineText = text.substring(s, e)
+                val y = i * lineStep
+                if (justify && i < count - 1) {
+                    drawJustifiedLine(
+                        measurer = measurer,
+                        text = lineText,
+                        style = style,
+                        startX = 0f,
+                        y = y,
+                        targetWidthPx = widthPx.toFloat(),
+                    )
+                } else {
+                    val measured = measurer.measure(text = lineText, style = style)
+                    drawText(measured, topLeft = Offset(0f, y))
+                }
             }
         }
     }
+}
+
+/**
+ * Interactive text selection overlay for Paged mode: renders merged rounded highlight per line,
+ * draggable start/end teardrop handles, and a floating Material 3 action toolbar.
+ */
+@Composable
+private fun ReaderSelectionOverlay(
+    boxes: List<ReaderCharBox>,
+    selection: IntRange,
+    palette: ReaderPalette,
+    safeTopPx: Float,
+    safeBottomPx: Float,
+    showSelectPage: Boolean,
+    onSelectionChange: (IntRange) -> Unit,
+    onCopy: () -> Unit,
+    onSelectParagraph: () -> Unit,
+    onSelectPage: () -> Unit,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val accent = MaterialTheme.colorScheme.primary
+    val handleGrabRadiusPx = with(density) { 38.dp.toPx() }
+    val knobRadiusPx = with(density) { 7.dp.toPx() }
+    val latestSelection by rememberUpdatedState(selection)
+    val latestBoxes by rememberUpdatedState(boxes)
+    var toolbarSize by remember { mutableStateOf(IntSize.Zero) }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val screenW = constraints.maxWidth.toFloat()
+        val screenH = constraints.maxHeight.toFloat()
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val first = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = first.changes.firstOrNull { it.pressed && !it.previousPressed }
+                            ?: return@awaitEachGesture
+                        val curBoxes = latestBoxes
+                        val curSel = latestSelection
+                        if (curBoxes.isEmpty()) return@awaitEachGesture
+                        val sBox = curBoxes[curSel.first.coerceIn(0, curBoxes.lastIndex)]
+                        val eBox = curBoxes[curSel.last.coerceIn(0, curBoxes.lastIndex)]
+                        val startKnob = Offset(sBox.rect.left - knobRadiusPx * 0.5f, sBox.rect.bottom + knobRadiusPx)
+                        val endKnob = Offset(eBox.rect.right + knobRadiusPx * 0.5f, eBox.rect.bottom + knobRadiusPx)
+                        val dStart = (down.position - startKnob).getDistance()
+                        val dEnd = (down.position - endKnob).getDistance()
+                        val draggingHandle = when {
+                            dStart <= handleGrabRadiusPx && dStart <= dEnd -> 1
+                            dEnd <= handleGrabRadiusPx -> 2
+                            else -> 0
+                        }
+                        if (draggingHandle != 0) {
+                            down.consume()
+                            val fixedAnchor = if (draggingHandle == 1) curSel.last else curSel.first
+                            var lastBoundary = if (draggingHandle == 1) curSel.first else curSel.last
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                ch.consume()
+                                if (!ch.pressed) break
+                                val targetPoint = Offset(ch.position.x, ch.position.y - knobRadiusPx * 1.4f)
+                                val hit = findNearestCharIndex(curBoxes, targetPoint, Float.MAX_VALUE)
+                                if (hit >= 0 && hit != lastBoundary) {
+                                    lastBoundary = hit
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectionChange(minOf(fixedAnchor, hit)..maxOf(fixedAnchor, hit))
+                                }
+                            }
+                        } else {
+                            val downPos = down.position
+                            var moved = false
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if ((ch.position - downPos).getDistance() > slop) moved = true
+                                if (!ch.pressed) {
+                                    if (!moved) onDismiss()
+                                    break
+                                }
+                            }
+                        }
+                    }
+                },
+        ) {
+            drawSelectionHighlightAndHandles(
+                boxes = boxes,
+                selection = selection,
+                accent = accent,
+                knobRadiusPx = knobRadiusPx,
+            )
+        }
+
+        // Compute smart floating toolbar coordinates above selection (or below if near the top edge).
+        val clampedStart = selection.first.coerceIn(0, boxes.lastIndex)
+        val clampedEnd = selection.last.coerceIn(clampedStart, boxes.lastIndex)
+        var minTop = Float.MAX_VALUE
+        var maxBottom = 0f
+        var minLeft = Float.MAX_VALUE
+        var maxRight = 0f
+        for (i in clampedStart..clampedEnd) {
+            val r = boxes[i].rect
+            if (r.top < minTop) minTop = r.top
+            if (r.bottom > maxBottom) maxBottom = r.bottom
+            if (r.left < minLeft) minLeft = r.left
+            if (r.right > maxRight) maxRight = r.right
+        }
+        val gapAbovePx = with(density) { 12.dp.toPx() }
+        val gapBelowPx = with(density) { 28.dp.toPx() }
+        val edgePadPx = with(density) { 12.dp.toPx() }
+        val barW = toolbarSize.width.toFloat().coerceAtLeast(1f)
+        val barH = toolbarSize.height.toFloat().coerceAtLeast(with(density) { 44.dp.toPx() })
+        val preferredAboveY = minTop - barH - gapAbovePx
+        val preferredBelowY = maxBottom + gapBelowPx
+        val minY = safeTopPx + edgePadPx
+        val maxY = (screenH - safeBottomPx - barH - edgePadPx).coerceAtLeast(minY)
+        val toolbarY = when {
+            preferredAboveY >= minY -> preferredAboveY
+            preferredBelowY <= maxY -> preferredBelowY
+            else -> minY
+        }.coerceIn(minY, maxY)
+        val centerX = (minLeft + maxRight) * 0.5f
+        val maxX = (screenW - barW - edgePadPx).coerceAtLeast(edgePadPx)
+        val toolbarX = (centerX - barW * 0.5f).coerceIn(edgePadPx, maxX)
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(toolbarX.roundToInt(), toolbarY.roundToInt()) }
+                .onSizeChanged { toolbarSize = it },
+        ) {
+            ReaderSelectionToolbar(
+                palette = palette,
+                showSelectPage = showSelectPage,
+                onCopy = onCopy,
+                onSelectParagraph = onSelectParagraph,
+                onSelectPage = onSelectPage,
+                onShare = onShare,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderSelectionToolbar(
+    palette: ReaderPalette,
+    showSelectPage: Boolean,
+    onCopy: () -> Unit,
+    onSelectParagraph: () -> Unit,
+    onSelectPage: () -> Unit,
+    onShare: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = palette.chromeBackground,
+        contentColor = palette.text,
+        shadowElevation = 8.dp,
+        border = BorderStroke(0.5.dp, palette.muted.copy(alpha = 0.22f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SelectionToolbarAction(stringResource(R.string.book_selection_copy), palette.text, onCopy)
+            SelectionToolbarDivider(palette.muted)
+            SelectionToolbarAction(stringResource(R.string.book_selection_paragraph), palette.text, onSelectParagraph)
+            if (showSelectPage) {
+                SelectionToolbarDivider(palette.muted)
+                SelectionToolbarAction(stringResource(R.string.book_selection_page), palette.text, onSelectPage)
+            }
+            SelectionToolbarDivider(palette.muted)
+            SelectionToolbarAction(stringResource(R.string.book_selection_share), palette.text, onShare)
+        }
+    }
+}
+
+@Composable
+private fun SelectionToolbarAction(
+    label: String,
+    color: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SelectionToolbarDivider(muted: Color) {
+    Box(
+        Modifier
+            .width(0.5.dp)
+            .height(16.dp)
+            .background(muted.copy(alpha = 0.26f)),
+    )
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSelectionHighlightAndHandles(
+    boxes: List<ReaderCharBox>,
+    selection: IntRange,
+    accent: Color,
+    knobRadiusPx: Float,
+) {
+    if (boxes.isEmpty()) return
+    val startIdx = selection.first.coerceIn(0, boxes.lastIndex)
+    val endIdx = selection.last.coerceIn(startIdx, boxes.lastIndex)
+    val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+    val highlightColor = accent.copy(alpha = 0.26f)
+
+    // Merge consecutive character rects on each line into one clean rounded highlight band.
+    var lineId = boxes[startIdx].lineIndex
+    var l = boxes[startIdx].rect.left
+    var t = boxes[startIdx].rect.top
+    var r = boxes[startIdx].rect.right
+    var b = boxes[startIdx].rect.bottom
+    for (i in (startIdx + 1)..endIdx) {
+        val box = boxes[i]
+        if (box.lineIndex == lineId) {
+            if (box.rect.left < l) l = box.rect.left
+            if (box.rect.top < t) t = box.rect.top
+            if (box.rect.right > r) r = box.rect.right
+            if (box.rect.bottom > b) b = box.rect.bottom
+        } else {
+            drawRoundRect(
+                color = highlightColor,
+                topLeft = Offset(l - 1f, t),
+                size = Size((r - l + 2f).coerceAtLeast(2f), (b - t).coerceAtLeast(2f)),
+                cornerRadius = corner,
+            )
+            lineId = box.lineIndex
+            l = box.rect.left
+            t = box.rect.top
+            r = box.rect.right
+            b = box.rect.bottom
+        }
+    }
+    drawRoundRect(
+        color = highlightColor,
+        topLeft = Offset(l - 1f, t),
+        size = Size((r - l + 2f).coerceAtLeast(2f), (b - t).coerceAtLeast(2f)),
+        cornerRadius = corner,
+    )
+
+    // Start & end selection handles (vertical stem + tactile circular knob slightly offset outward).
+    val stemW = 2.dp.toPx()
+    val startRect = boxes[startIdx].rect
+    val endRect = boxes[endIdx].rect
+    drawRect(
+        color = accent,
+        topLeft = Offset(startRect.left - stemW * 0.5f, startRect.top),
+        size = Size(stemW, startRect.height + knobRadiusPx * 0.6f),
+    )
+    drawCircle(
+        color = accent,
+        radius = knobRadiusPx,
+        center = Offset(startRect.left - knobRadiusPx * 0.45f, startRect.bottom + knobRadiusPx * 0.9f),
+    )
+    drawRect(
+        color = accent,
+        topLeft = Offset(endRect.right - stemW * 0.5f, endRect.top),
+        size = Size(stemW, endRect.height + knobRadiusPx * 0.6f),
+    )
+    drawCircle(
+        color = accent,
+        radius = knobRadiusPx,
+        center = Offset(endRect.right + knobRadiusPx * 0.45f, endRect.bottom + knobRadiusPx * 0.9f),
+    )
+}
+
+/** Builds exact screen-space bounding boxes matching drawJustifiedLine & drawText character-for-character. */
+private fun buildPageCharBoxes(
+    slice: ReaderPageSlice,
+    measurer: TextMeasurer,
+    titleStyle: TextStyle,
+    bodyStyle: TextStyle,
+    titleCenter: Boolean,
+    hPadPx: Float,
+    contentTopPx: Float,
+    availWidthPx: Int,
+): List<ReaderCharBox> {
+    val out = ArrayList<ReaderCharBox>(256)
+    var charIdx = 0
+    slice.lines.forEachIndexed { lineIdx, line ->
+        val y = contentTopPx + line.yPx
+        if (line.isTitle) {
+            val layout = measurer.measure(line.text, titleStyle, constraints = Constraints(maxWidth = availWidthPx))
+            val startX = if (titleCenter) hPadPx + ((availWidthPx - layout.size.width).coerceAtLeast(0) / 2f) else hPadPx
+            val h = layout.size.height.toFloat()
+            for (i in line.text.indices) {
+                val c = line.text[i]
+                if (c == '\u3000') continue
+                val bb = layout.getBoundingBox(i)
+                out.add(ReaderCharBox(charIdx++, line.paraIndex, lineIdx, c, Rect(startX + bb.left, y, startX + bb.right, y + h)))
+            }
+        } else if (line.justify) {
+            val units = splitJustifyUnits(line.text)
+            val layouts = units.map { measurer.measure(it, bodyStyle) }
+            val totalAdvance = layouts.sumOf { it.getLineRight(0).toDouble() }.toFloat()
+            val slack = availWidthPx.toFloat() - totalAdvance
+            if (units.size < 2 || slack <= 0.5f || totalAdvance < availWidthPx * 0.58f) {
+                val layout = measurer.measure(line.text, bodyStyle)
+                val h = layout.size.height.toFloat()
+                for (i in line.text.indices) {
+                    val c = line.text[i]
+                    if (c == '\u3000') continue
+                    val bb = layout.getBoundingBox(i)
+                    out.add(ReaderCharBox(charIdx++, line.paraIndex, lineIdx, c, Rect(hPadPx + bb.left, y, hPadPx + bb.right, y + h)))
+                }
+            } else {
+                val gap = slack / (units.size - 1)
+                var curX = hPadPx
+                for (uIdx in units.indices) {
+                    val unit = units[uIdx]
+                    val ul = layouts[uIdx]
+                    val h = ul.size.height.toFloat()
+                    if (unit.length == 1) {
+                        val c = unit[0]
+                        val w = ul.getLineRight(0)
+                        if (c != '\u3000') {
+                            out.add(ReaderCharBox(charIdx++, line.paraIndex, lineIdx, c, Rect(curX, y, curX + w, y + h)))
+                        }
+                        curX += w + gap
+                    } else {
+                        for (j in unit.indices) {
+                            val c = unit[j]
+                            if (c == '\u3000') continue
+                            val bb = ul.getBoundingBox(j)
+                            out.add(ReaderCharBox(charIdx++, line.paraIndex, lineIdx, c, Rect(curX + bb.left, y, curX + bb.right, y + h)))
+                        }
+                        curX += ul.getLineRight(0) + gap
+                    }
+                }
+            }
+        } else {
+            val layout = measurer.measure(line.text, bodyStyle)
+            val h = layout.size.height.toFloat()
+            for (i in line.text.indices) {
+                val c = line.text[i]
+                if (c == '\u3000') continue
+                val bb = layout.getBoundingBox(i)
+                out.add(ReaderCharBox(charIdx++, line.paraIndex, lineIdx, c, Rect(hPadPx + bb.left, y, hPadPx + bb.right, y + h)))
+            }
+        }
+    }
+    return out
+}
+
+private fun findNearestCharIndex(boxes: List<ReaderCharBox>, point: Offset, maxDistPx: Float): Int {
+    if (boxes.isEmpty()) return -1
+    var bestIdx = -1
+    var bestDist = Float.MAX_VALUE
+    for (i in boxes.indices) {
+        val r = boxes[i].rect
+        val dx = when {
+            point.x < r.left -> r.left - point.x
+            point.x > r.right -> point.x - r.right
+            else -> 0f
+        }
+        val dy = when {
+            point.y < r.top -> r.top - point.y
+            point.y > r.bottom -> point.y - r.bottom
+            else -> 0f
+        }
+        // Weight vertical distance slightly higher so dragging along a line stays locked to that line cleanly.
+        val dist = dx + dy * 1.6f
+        if (dist < bestDist) {
+            bestDist = dist
+            bestIdx = i
+        }
+    }
+    return if (bestDist <= maxDistPx) bestIdx else -1
+}
+
+private fun findClauseRange(boxes: List<ReaderCharBox>, hitIndex: Int): IntRange {
+    if (boxes.isEmpty() || hitIndex !in boxes.indices) return 0..0
+    val para = boxes[hitIndex].paraIndex
+    val delimiters = "，。！？；：、,.!?;:\n" // ui-text: data
+    var start = hitIndex
+    while (start > 0 && boxes[start - 1].paraIndex == para && boxes[start - 1].char !in delimiters) {
+        start--
+    }
+    var end = hitIndex
+    while (end < boxes.lastIndex && boxes[end + 1].paraIndex == para && boxes[end].char !in delimiters) {
+        end++
+    }
+    // Include trailing punctuation if right at end of clause; avoid selecting only a lone punctuation mark.
+    if (end == start && end < boxes.lastIndex && boxes[end + 1].paraIndex == para) {
+        end++
+    }
+    return start..end
+}
+
+private fun extractSelectedText(boxes: List<ReaderCharBox>, selection: IntRange): String {
+    if (boxes.isEmpty()) return ""
+    val start = selection.first.coerceIn(0, boxes.lastIndex)
+    val end = selection.last.coerceIn(start, boxes.lastIndex)
+    val sb = StringBuilder(end - start + 16)
+    var prevPara = boxes[start].paraIndex
+    for (i in start..end) {
+        val b = boxes[i]
+        if (b.paraIndex != prevPara) {
+            sb.append('\n')
+            prevPara = b.paraIndex
+        }
+        sb.append(b.char)
+    }
+    return sb.toString().trim()
 }

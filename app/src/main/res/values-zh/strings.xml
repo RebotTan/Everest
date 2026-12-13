@@ -899,4 +899,10 @@
     <string name="book_manage_themes">管理主题</string>
     <string name="book_settings_reset_done">已恢复默认排版</string>
     <string name="book_toc_locate_current">定位当前章节</string>
+    <string name="book_selection_copy">复制</string>
+    <string name="book_selection_copied">已复制到剪贴板</string>
+    <string name="book_selection_paragraph">选整段</string>
+    <string name="book_selection_page">选本页</string>
+    <string name="book_selection_share">分享</string>
+    <string name="book_selection_share_quote">%1$s\n——《%2$s》</string>
 </resources>
