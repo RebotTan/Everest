@@ -387,17 +387,38 @@ data class BookChapter(
 enum class ReadMode { Paged, Scroll }
 
 @Serializable
-enum class ReaderTheme { System, Paper, Warm, Green, Dark, Amoled }
+enum class PageAnimMode { Cover, Slide, Fade, Scroll, None }
+
+@Serializable
+enum class ReaderFontWeight { Light, Normal, Medium, Bold }
+
+@Serializable
+enum class ReaderTheme { System, Paper, Warm, Cream, Green, Mist, Dark, Amoled }
 
 @Serializable
 data class ReaderSettings(
     val fontSizeSp: Float = 19f,
+    val titleSizeOffsetSp: Float = 4f,
+    val fontWeight: ReaderFontWeight = ReaderFontWeight.Normal,
+    val letterSpacingEm: Float = 0.02f,
     val lineHeightMultiplier: Float = 1.65f,
     val paragraphSpacingDp: Float = 12f,
+    val paragraphIndent: Int = 2,
+    val justifyText: Boolean = true,
+    val titleCenter: Boolean = false,
     val horizontalPaddingDp: Float = 20f,
+    val topPaddingDp: Float = 16f,
+    val bottomPaddingDp: Float = 12f,
     val readMode: ReadMode = ReadMode.Paged,
+    val pageAnim: PageAnimMode = PageAnimMode.Cover,
     val theme: ReaderTheme = ReaderTheme.System,
+    val followSystemBrightness: Boolean = true,
+    val brightness: Float = 0.5f,
+    val volumeKeyTurnPage: Boolean = true,
     val keepScreenOn: Boolean = false,
+    val immersiveStatusBar: Boolean = false,
+    val showHeaderInfo: Boolean = true,
+    val showFooterInfo: Boolean = true,
 )
 
 data class BookSourceImportResult(

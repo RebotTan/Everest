@@ -229,6 +229,17 @@ class ChapterCache(private val rootDir: File) {
     fun clearBook(bookUrl: String) {
         runCatching { bookDir(bookUrl).deleteRecursively() }
     }
+
+    fun totalSizeBytes(): Long {
+        if (!chaptersDir.exists()) return 0L
+        return runCatching {
+            chaptersDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
+
+    fun clearAll() {
+        runCatching { chaptersDir.deleteRecursively() }
+    }
 }
 
 class ReaderSettingsStore(private val rootDir: File) {
@@ -266,6 +277,12 @@ class BookSearchHistoryStore(private val rootDir: File) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
         val next = (listOf(trimmed) + mutable.value.filterNot { it == trimmed }).take(20)
+        mutable.value = next
+        runCatching { atomicWrite(file, BookJson.encodeToString(ListSerializer(String.serializer()), next)) }
+    }
+
+    fun remove(query: String) {
+        val next = mutable.value.filterNot { it == query }
         mutable.value = next
         runCatching { atomicWrite(file, BookJson.encodeToString(ListSerializer(String.serializer()), next)) }
     }

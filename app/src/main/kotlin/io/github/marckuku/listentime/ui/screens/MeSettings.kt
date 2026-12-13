@@ -61,6 +61,7 @@ internal fun SettingsGroups(
     onDownloads: () -> Unit,
     onListen: () -> Unit,
     onMusic: () -> Unit,
+    onBook: () -> Unit = {},
     onAppearance: () -> Unit,
     onBackup: () -> Unit,
     onAbout: () -> Unit,
@@ -79,6 +80,11 @@ internal fun SettingsGroups(
         SettingsGroup(R.string.settings_music) {
             SettingsCard {
                 SettingsRow(stringResource(R.string.settings_music_settings), icon = XmIcons.Outlined.QueueMusic, onClick = onMusic)
+            }
+        }
+        SettingsGroup(R.string.settings_book) {
+            SettingsCard {
+                SettingsRow(stringResource(R.string.settings_book_settings), icon = XmIcons.Outlined.MenuBook, onClick = onBook)
             }
         }
         SettingsGroup(R.string.settings_app) {

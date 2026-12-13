@@ -5,6 +5,9 @@ package io.github.marckuku.listentime.ui.screens
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,30 +21,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +50,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,7 +66,11 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.XmMenu
+import io.github.marckuku.listentime.ui.components.XmMenuItem
+import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -70,7 +78,8 @@ import kotlinx.coroutines.withContext
 import java.net.URI
 
 /**
- * Book source management: import from local file / URL / pasted text, filter by group, toggle, test and delete.
+ * Book source management aligned with PluginsScreen's Material 3 Expressive visual language:
+ * uses XmTextField, XmMenu, EmptyState and clean open rows with hairline dividers.
  */
 @Composable
 fun BookSourcesScreen(
@@ -93,9 +102,7 @@ fun BookSourcesScreen(
     var testingUrl by remember { mutableStateOf<String?>(null) }
     var deleteCandidate by remember { mutableStateOf<BookSource?>(null) }
 
-    val groups = remember(sources) {
-        sources.flatMap { it.groups() }.distinct().sorted()
-    }
+    val groups = remember(sources) { sources.flatMap { it.groups() }.distinct().sorted() }
     val filtered = remember(sources, filterQuery, selectedGroup) {
         val q = filterQuery.trim().lowercase()
         sources.filter { src ->
@@ -142,75 +149,66 @@ fun BookSourcesScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    if (searching) {
-                        OutlinedTextField(
-                            value = filterQuery,
-                            onValueChange = { filterQuery = it },
-                            placeholder = { Text(stringResource(R.string.book_sources_search_hint)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        Column {
-                            Text(stringResource(R.string.book_sources_title))
-                            if (sources.isNotEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.book_sources_count, enabledCount, sources.size),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                    Column {
+                        Text(stringResource(R.string.book_sources_title))
+                        if (sources.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.book_sources_count, enabledCount, sources.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (searching) {
-                                searching = false
-                                filterQuery = ""
-                            } else {
-                                onBack()
-                            }
-                        },
-                    ) {
-                        Icon(XmIcons.Outlined.ArrowBack, contentDescription = null)
+                    IconButton(onClick = onBack) {
+                        Icon(XmIcons.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
                 actions = {
-                    if (sources.isNotEmpty() && !searching) {
-                        IconButton(onClick = { searching = true }) {
-                            Icon(XmIcons.Outlined.Search, contentDescription = stringResource(R.string.book_sources_search_hint))
+                    if (sources.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                searching = !searching
+                                if (!searching) filterQuery = ""
+                            },
+                        ) {
+                            Icon(
+                                if (searching) XmIcons.Outlined.Close else XmIcons.Outlined.Search,
+                                contentDescription = stringResource(R.string.book_sources_search_hint),
+                            )
                         }
                     }
                     Box {
                         IconButton(onClick = { showImportMenu = true }, enabled = !importing) {
                             Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_import_sources))
                         }
-                        DropdownMenu(
-                            expanded = showImportMenu,
-                            onDismissRequest = { showImportMenu = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.book_sources_import_file)) },
-                                leadingIcon = { Icon(XmIcons.Outlined.FileOpen, contentDescription = null) },
+                        XmMenu(expanded = showImportMenu, onDismissRequest = { showImportMenu = false }) {
+                            XmMenuItem(
+                                text = stringResource(R.string.book_sources_import_file),
+                                icon = XmIcons.Outlined.FileOpen,
+                                index = 0,
+                                count = 3,
                                 onClick = {
                                     showImportMenu = false
                                     filePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.book_sources_import_url)) },
-                                leadingIcon = { Icon(XmIcons.Outlined.Link, contentDescription = null) },
+                            XmMenuItem(
+                                text = stringResource(R.string.book_sources_import_url),
+                                icon = XmIcons.Outlined.Link,
+                                index = 1,
+                                count = 3,
                                 onClick = {
                                     showImportMenu = false
                                     showUrlDialog = true
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.book_sources_import_paste)) },
-                                leadingIcon = { Icon(XmIcons.Outlined.ContentPaste, contentDescription = null) },
+                            XmMenuItem(
+                                text = stringResource(R.string.book_sources_import_paste),
+                                icon = XmIcons.Outlined.ContentPaste,
+                                index = 2,
+                                count = 3,
                                 onClick = {
                                     showImportMenu = false
                                     showPasteDialog = true
@@ -222,42 +220,58 @@ fun BookSourcesScreen(
             )
         },
     ) { padding ->
-        Column(
-            Modifier
+        Box(
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            if (importing) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            if (sources.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center,
+            Column(
+                Modifier
+                    .widthIn(max = XmLayout.ContentWidth)
+                    .fillMaxSize(),
+            ) {
+                if (importing) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                }
+                AnimatedVisibility(
+                    visible = searching && sources.isNotEmpty(),
+                    enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 ) {
+                    val filterFocus = remember { FocusRequester() }
+                    LaunchedEffect(searching) { if (searching) runCatching { filterFocus.requestFocus() } }
+                    XmTextField(
+                        value = filterQuery,
+                        onValueChange = { filterQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = XmLayout.PagePadding, vertical = 6.dp)
+                            .focusRequester(filterFocus),
+                        placeholder = stringResource(R.string.book_sources_search_hint),
+                        leadingIcon = XmIcons.Outlined.Search,
+                        imeAction = ImeAction.Search,
+                    )
+                }
+
+                if (sources.isEmpty()) {
                     Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(XmLayout.FormPadding),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap, Alignment.CenterVertically),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                            modifier = Modifier.size(68.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    XmIcons.Outlined.MenuBook,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(30.dp),
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            }
-                        }
+                        Icon(
+                            XmIcons.Outlined.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Text(
                             text = stringResource(R.string.book_sources_empty),
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -278,55 +292,61 @@ fun BookSourcesScreen(
                             Text(stringResource(R.string.book_sources_import_paste))
                         }
                     }
-                }
-            } else {
-                if (groups.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = XmLayout.PagePadding, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FilterChip(
-                            selected = selectedGroup == null,
-                            onClick = { selectedGroup = null },
-                            label = { Text(stringResource(R.string.book_sources_all_groups)) },
-                        )
-                        groups.forEach { group ->
+                } else {
+                    if (groups.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = XmLayout.PagePadding, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             FilterChip(
-                                selected = selectedGroup == group,
-                                onClick = { selectedGroup = if (selectedGroup == group) null else group },
-                                label = { Text(group) },
+                                selected = selectedGroup == null,
+                                onClick = { selectedGroup = null },
+                                label = { Text(stringResource(R.string.book_sources_all_groups)) },
                             )
+                            groups.forEach { group ->
+                                FilterChip(
+                                    selected = selectedGroup == group,
+                                    onClick = { selectedGroup = if (selectedGroup == group) null else group },
+                                    label = { Text(group) },
+                                )
+                            }
                         }
                     }
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(filtered, key = { it.bookSourceUrl }) { src ->
-                        BookSourceRow(
-                            source = src,
-                            testing = testingUrl == src.bookSourceUrl,
-                            onToggle = { bookManager.setSourceEnabled(src.bookSourceUrl, it) },
-                            onTest = {
-                                testingUrl = src.bookSourceUrl
-                                scope.launch {
-                                    val res = bookManager.testSource(src)
-                                    testingUrl = null
-                                    val msg = when {
-                                        res.ok -> resources.getString(R.string.book_sources_test_ok, res.hitCount)
-                                        res.error == null -> resources.getString(R.string.book_sources_test_empty)
-                                        else -> resources.getString(R.string.book_sources_test_fail)
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        itemsIndexed(filtered, key = { _, it -> it.bookSourceUrl }) { index, src ->
+                            BookSourceRow(
+                                source = src,
+                                testing = testingUrl == src.bookSourceUrl,
+                                onToggle = { bookManager.setSourceEnabled(src.bookSourceUrl, it) },
+                                onTest = {
+                                    testingUrl = src.bookSourceUrl
+                                    scope.launch {
+                                        val res = bookManager.testSource(src)
+                                        testingUrl = null
+                                        val msg = when {
+                                            res.ok -> resources.getString(R.string.book_sources_test_ok, res.hitCount)
+                                            res.error == null -> resources.getString(R.string.book_sources_test_empty)
+                                            else -> resources.getString(R.string.book_sources_test_fail)
+                                        }
+                                        snackbar?.showSnackbar("${src.bookSourceName}: $msg")
                                     }
-                                    snackbar?.showSnackbar("${src.bookSourceName}: $msg")
-                                }
-                            },
-                            onDelete = { deleteCandidate = src },
-                        )
+                                },
+                                onDelete = { deleteCandidate = src },
+                            )
+                            if (index < filtered.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = XmLayout.PagePadding),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -340,34 +360,39 @@ fun BookSourcesScreen(
             if (clip.startsWith("http://", true) || clip.startsWith("https://", true)) clip else ""
         }
         var urlInput by remember { mutableStateOf(clipboardUrl) }
+        val focus = remember { FocusRequester() }
+        fun submitUrl() {
+            val target = urlInput.trim()
+            if (target.isEmpty()) return
+            showUrlDialog = false
+            importing = true
+            scope.launch {
+                val res = bookManager.importSourcesFromUrl(target)
+                importing = false
+                res.onSuccess(::reportImport).onFailure {
+                    snackbar?.showSnackbar(resources.getString(R.string.book_sources_import_failed))
+                }
+            }
+        }
         XmAlertDialog(
             onDismissRequest = { showUrlDialog = false },
             title = { Text(stringResource(R.string.book_sources_import_url)) },
             text = {
-                OutlinedTextField(
+                XmTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
-                    placeholder = { Text(stringResource(R.string.book_sources_url_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    placeholder = stringResource(R.string.book_sources_url_hint),
+                    leadingIcon = XmIcons.Outlined.Link,
+                    keyboardType = KeyboardType.Uri,
+                    autoCorrect = false,
+                    imeAction = ImeAction.Done,
+                    onImeAction = ::submitUrl,
                 )
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             },
             confirmButton = {
-                TextButton(
-                    enabled = urlInput.isNotBlank() && !importing,
-                    onClick = {
-                        val target = urlInput.trim()
-                        showUrlDialog = false
-                        importing = true
-                        scope.launch {
-                            val res = bookManager.importSourcesFromUrl(target)
-                            importing = false
-                            res.onSuccess(::reportImport).onFailure {
-                                snackbar?.showSnackbar(resources.getString(R.string.book_sources_import_failed))
-                            }
-                        }
-                    },
-                ) {
+                TextButton(enabled = urlInput.isNotBlank() && !importing, onClick = ::submitUrl) {
                     Text(stringResource(R.string.book_import_sources))
                 }
             },
@@ -381,18 +406,22 @@ fun BookSourcesScreen(
 
     if (showPasteDialog) {
         var textInput by remember { mutableStateOf("") }
+        val focus = remember { FocusRequester() }
         XmAlertDialog(
             onDismissRequest = { showPasteDialog = false },
             title = { Text(stringResource(R.string.book_sources_import_paste)) },
             text = {
-                OutlinedTextField(
+                XmTextField(
                     value = textInput,
                     onValueChange = { textInput = it },
-                    placeholder = { Text(stringResource(R.string.book_sources_paste_hint)) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    placeholder = stringResource(R.string.book_sources_paste_hint),
+                    leadingIcon = XmIcons.Outlined.ContentPaste,
                     minLines = 4,
                     maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
+                    autoCorrect = false,
                 )
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             },
             confirmButton = {
                 TextButton(
@@ -466,71 +495,66 @@ private fun BookSourceRow(
         ).joinToString(" · ")
     }
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = XmLayout.PagePadding, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = source.bookSourceName,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (source.enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subLine.isNotEmpty()) {
                 Text(
-                    text = source.bookSourceName,
-                    style = MaterialTheme.typography.titleSmall,
+                    text = subLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (subLine.isNotEmpty()) {
-                    Text(
-                        text = subLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
-            if (testing) {
-                Spacer(Modifier.width(8.dp))
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
+        }
+        if (testing) {
+            Spacer(Modifier.width(8.dp))
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Switch(checked = source.enabled, onCheckedChange = onToggle)
+        Box {
+            IconButton(onClick = { menuOpen = true }) {
+                Icon(
+                    XmIcons.Outlined.MoreVert,
+                    contentDescription = stringResource(R.string.action_more),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Switch(
-                checked = source.enabled,
-                onCheckedChange = onToggle,
-            )
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        XmIcons.Outlined.MoreVert,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.book_sources_test)) },
-                        leadingIcon = { Icon(XmIcons.Outlined.Check, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onTest()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.book_sources_delete), color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = {
-                            Icon(XmIcons.Outlined.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onDelete()
-                        },
-                    )
-                }
+            XmMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                XmMenuItem(
+                    text = stringResource(R.string.book_sources_test),
+                    icon = XmIcons.Outlined.Check,
+                    index = 0,
+                    count = 2,
+                    onClick = {
+                        menuOpen = false
+                        onTest()
+                    },
+                )
+                XmMenuItem(
+                    text = stringResource(R.string.book_sources_delete),
+                    icon = XmIcons.Outlined.DeleteOutline,
+                    index = 1,
+                    count = 2,
+                    onClick = {
+                        menuOpen = false
+                        onDelete()
+                    },
+                )
             }
         }
     }

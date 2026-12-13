@@ -3,14 +3,15 @@
 package io.github.marckuku.listentime.ui.screens
 
 import android.app.Activity
+import android.os.Build
+import android.view.KeyEvent
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -36,7 +37,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,12 +46,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,11 +59,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -78,26 +76,37 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
-import io.github.marckuku.listentime.core.book.model.ReadMode
+import io.github.marckuku.listentime.core.book.model.PageAnimMode
+import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderTheme
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private data class ReaderPalette(
+internal data class ReaderPalette(
     val background: Color,
     val text: Color,
     val muted: Color,
@@ -106,7 +115,7 @@ private data class ReaderPalette(
 )
 
 @Composable
-private fun resolveReaderPalette(theme: ReaderTheme): ReaderPalette {
+internal fun resolveReaderPalette(theme: ReaderTheme): ReaderPalette {
     val sysDark = isSystemInDarkTheme()
     val scheme = MaterialTheme.colorScheme
     return when (theme) {
@@ -131,11 +140,25 @@ private fun resolveReaderPalette(theme: ReaderTheme): ReaderPalette {
             chromeBackground = Color(0xFFE5D5B8),
             isDark = false,
         )
+        ReaderTheme.Cream -> ReaderPalette(
+            background = Color(0xFFF6F1D8),
+            text = Color(0xFF352F21),
+            muted = Color(0xFF7A735D),
+            chromeBackground = Color(0xFFECE5C7),
+            isDark = false,
+        )
         ReaderTheme.Green -> ReaderPalette(
             background = Color(0xFFE1EFE3),
             text = Color(0xFF203324),
             muted = Color(0xFF5D7661),
             chromeBackground = Color(0xFFD4E6D7),
+            isDark = false,
+        )
+        ReaderTheme.Mist -> ReaderPalette(
+            background = Color(0xFFECEFF1),
+            text = Color(0xFF242B30),
+            muted = Color(0xFF667078),
+            chromeBackground = Color(0xFFE0E5E9),
             isDark = false,
         )
         ReaderTheme.Dark -> ReaderPalette(
@@ -155,6 +178,13 @@ private fun resolveReaderPalette(theme: ReaderTheme): ReaderPalette {
     }
 }
 
+private fun ReaderFontWeight.toComposeWeight(): FontWeight = when (this) {
+    ReaderFontWeight.Light -> FontWeight.Light
+    ReaderFontWeight.Normal -> FontWeight.Normal
+    ReaderFontWeight.Medium -> FontWeight.Medium
+    ReaderFontWeight.Bold -> FontWeight.Bold
+}
+
 private data class ReaderPageSlice(
     val showTitle: Boolean,
     val paragraphs: List<String>,
@@ -162,8 +192,8 @@ private data class ReaderPageSlice(
 )
 
 /**
- * Full-screen immersive book reader supporting both horizontal paged reading and vertical continuous scroll,
- * offline chapter caching, typography customization, TOC navigation and live source switching.
+ * Full-screen immersive book reader supporting 5 page-turn modes (Cover / Slide / Fade / Scroll / None),
+ * full typography & 4-side margin controls, independent brightness, volume-key turning, TOC and source switching.
  */
 @Composable
 fun BookReaderScreen(
@@ -203,28 +233,93 @@ fun BookReaderScreen(
     var showSwitchSource by remember { mutableStateOf(false) }
     var switchingSource by remember { mutableStateOf(false) }
 
+    // Callbacks wired by the active reading surface so hardware volume keys can turn pages seamlessly.
+    var volumeTurnNext by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var volumeTurnPrev by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     val scope = rememberCoroutineScope()
     val snackbar = LocalAppSnackbar.current
     val resources = LocalResources.current
     val view = LocalView.current
     val systemDark = isSystemInDarkTheme()
 
-    // Keep screen on if user enabled it in reader settings.
+    // Live clock string for footer status bar.
+    var clockText by remember { mutableStateOf(currentClock()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockText = currentClock()
+            delay(30_000L)
+        }
+    }
+
+    // Keep screen on while enabled.
     DisposableEffect(view, settings.keepScreenOn) {
         val prev = view.keepScreenOn
         view.keepScreenOn = settings.keepScreenOn
         onDispose { view.keepScreenOn = prev }
     }
 
-    // Match system status & nav bar icon luminance to the reader theme, restoring on exit.
-    DisposableEffect(view, palette.isDark, systemDark) {
+    // Independent screen brightness, restored cleanly on exit.
+    DisposableEffect(view, settings.followSystemBrightness, settings.brightness) {
+        val window = (view.context as? Activity)?.window
+        val orig = window?.attributes?.screenBrightness ?: -1f
+        if (window != null) {
+            val lp = window.attributes
+            lp.screenBrightness = if (settings.followSystemBrightness) -1f else settings.brightness.coerceIn(0.02f, 1f)
+            window.attributes = lp
+        }
+        onDispose {
+            if (window != null) {
+                val lp = window.attributes
+                lp.screenBrightness = orig
+                window.attributes = lp
+            }
+        }
+    }
+
+    // Match system bar contrast and optional immersive hiding.
+    DisposableEffect(view, palette.isDark, systemDark, settings.immersiveStatusBar, showChrome) {
         val window = (view.context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         controller?.isAppearanceLightStatusBars = !palette.isDark
         controller?.isAppearanceLightNavigationBars = !palette.isDark
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (settings.immersiveStatusBar && !showChrome) {
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
         onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
             controller?.isAppearanceLightStatusBars = !systemDark
             controller?.isAppearanceLightNavigationBars = !systemDark
+        }
+    }
+
+    // Volume key page turning (API 28+ OnUnhandledKeyEventListener).
+    val volEnabled by rememberUpdatedState(settings.volumeKeyTurnPage && !showChrome && !showSettings && !showToc)
+    val latestNext by rememberUpdatedState(volumeTurnNext)
+    val latestPrev by rememberUpdatedState(volumeTurnPrev)
+    DisposableEffect(view) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val listener = View.OnUnhandledKeyEventListener { _, event ->
+                if (!volEnabled) return@OnUnhandledKeyEventListener false
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) latestNext?.invoke()
+                        true
+                    }
+                    KeyEvent.KEYCODE_VOLUME_UP -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) latestPrev?.invoke()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            view.addOnUnhandledKeyEventListener(listener)
+            onDispose { view.removeOnUnhandledKeyEventListener(listener) }
+        } else {
+            onDispose { }
         }
     }
 
@@ -247,7 +342,7 @@ fun BookReaderScreen(
         }
     }
 
-    // Load active chapter content whenever chapterIndex, chapters or reloadNonce changes.
+    // Load active chapter content.
     LaunchedEffect(book.bookUrl, chapters.size, chapterIndex, reloadNonce) {
         val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
         loading = true
@@ -309,7 +404,7 @@ fun BookReaderScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(26.dp),
                             strokeWidth = 2.5.dp,
                             color = palette.muted,
                         )
@@ -352,17 +447,40 @@ fun BookReaderScreen(
 
             chapterText != null -> {
                 val text = chapterText!!
-                if (settings.readMode == ReadMode.Paged) {
+                if (settings.pageAnim == PageAnimMode.Scroll) {
+                    ScrollChapterSurface(
+                        title = chapterTitle,
+                        body = text,
+                        settings = settings,
+                        palette = palette,
+                        clockText = clockText,
+                        chapterIndex = chapterIndex,
+                        totalChapters = chapters.size,
+                        chapterProgressPct = chapterProgressPct,
+                        onToggleChrome = { showChrome = !showChrome },
+                        onBindVolumeKeys = { prev, next ->
+                            volumeTurnPrev = prev
+                            volumeTurnNext = next
+                        },
+                        onPrevChapter = { goChapter(chapterIndex - 1, endOfChapter = false) },
+                        onNextChapter = { goChapter(chapterIndex + 1, endOfChapter = false) },
+                    )
+                } else {
                     PagedChapterSurface(
                         title = chapterTitle,
                         body = text,
                         settings = settings,
                         palette = palette,
+                        clockText = clockText,
                         chapterIndex = chapterIndex,
                         totalChapters = chapters.size,
                         initialCharPos = targetCharPos,
                         startAtLastPage = jumpToLastPage,
                         onToggleChrome = { showChrome = !showChrome },
+                        onBindVolumeKeys = { prev, next ->
+                            volumeTurnPrev = prev
+                            volumeTurnNext = next
+                        },
                         onPageChanged = { charOffset ->
                             targetCharPos = charOffset
                             jumpToLastPage = false
@@ -375,19 +493,6 @@ fun BookReaderScreen(
                             )
                         },
                         onPrevChapter = { goChapter(chapterIndex - 1, endOfChapter = true) },
-                        onNextChapter = { goChapter(chapterIndex + 1, endOfChapter = false) },
-                    )
-                } else {
-                    ScrollChapterSurface(
-                        title = chapterTitle,
-                        body = text,
-                        settings = settings,
-                        palette = palette,
-                        chapterIndex = chapterIndex,
-                        totalChapters = chapters.size,
-                        chapterProgressPct = chapterProgressPct,
-                        onToggleChrome = { showChrome = !showChrome },
-                        onPrevChapter = { goChapter(chapterIndex - 1, endOfChapter = false) },
                         onNextChapter = { goChapter(chapterIndex + 1, endOfChapter = false) },
                     )
                 }
@@ -468,9 +573,7 @@ fun BookReaderScreen(
                 palette = palette,
                 isDark = palette.isDark,
                 onShelf = onShelf,
-                onSelectChapter = { idx ->
-                    goChapter(idx, endOfChapter = false)
-                },
+                onSelectChapter = { idx -> goChapter(idx, endOfChapter = false) },
                 onOpenToc = {
                     showChrome = false
                     showToc = true
@@ -508,7 +611,6 @@ fun BookReaderScreen(
         }
     }
 
-    // TOC modal sheet
     if (showToc) {
         ReaderTocSheet(
             chapters = chapters,
@@ -521,16 +623,14 @@ fun BookReaderScreen(
         )
     }
 
-    // Typography & theme settings sheet
     if (showSettings) {
-        ReaderSettingsSheet(
+        BookReaderSettingsSheet(
             settings = settings,
             onUpdate = { transform -> bookManager.updateReaderSettings(transform) },
             onDismiss = { showSettings = false },
         )
     }
 
-    // Switch source modal sheet
     if (showSwitchSource) {
         BookSwitchSourceSheet(
             book = book,
@@ -567,11 +667,13 @@ private fun PagedChapterSurface(
     body: String,
     settings: ReaderSettings,
     palette: ReaderPalette,
+    clockText: String,
     chapterIndex: Int,
     totalChapters: Int,
     initialCharPos: Int,
     startAtLastPage: Boolean,
     onToggleChrome: () -> Unit,
+    onBindVolumeKeys: (prev: () -> Unit, next: () -> Unit) -> Unit,
     onPageChanged: (Int) -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
@@ -580,40 +682,70 @@ private fun PagedChapterSurface(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val bodyStyle = remember(settings.fontSizeSp, settings.lineHeightMultiplier, palette.text) {
+    val bodyStyle = remember(
+        settings.fontSizeSp,
+        settings.lineHeightMultiplier,
+        settings.letterSpacingEm,
+        settings.fontWeight,
+        settings.justifyText,
+        palette.text,
+    ) {
         TextStyle(
             fontSize = settings.fontSizeSp.sp,
             lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
+            letterSpacing = settings.letterSpacingEm.em,
+            fontWeight = settings.fontWeight.toComposeWeight(),
+            textAlign = if (settings.justifyText) TextAlign.Justify else TextAlign.Start,
             color = palette.text,
         )
     }
-    val titleStyle = remember(settings.fontSizeSp, palette.text) {
+    val titleStyle = remember(settings.fontSizeSp, settings.titleSizeOffsetSp, settings.titleCenter, palette.text) {
         TextStyle(
-            fontSize = (settings.fontSizeSp + 4f).sp,
-            lineHeight = ((settings.fontSizeSp + 4f) * 1.38f).sp,
+            fontSize = (settings.fontSizeSp + settings.titleSizeOffsetSp).sp,
+            lineHeight = ((settings.fontSizeSp + settings.titleSizeOffsetSp) * 1.38f).sp,
             fontWeight = FontWeight.SemiBold,
+            textAlign = if (settings.titleCenter) TextAlign.Center else TextAlign.Start,
             color = palette.text,
         )
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
+    val safeInsetsMod = if (settings.immersiveStatusBar) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars),
-    ) {
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    }
+
+    BoxWithConstraints(modifier = safeInsetsMod) {
         val hPad = settings.horizontalPaddingDp.dp
-        val topPad = 14.dp
-        val footerHeight = 32.dp
+        val topBarH = if (settings.showHeaderInfo) 26.dp else 0.dp
+        val footerH = if (settings.showFooterInfo) 28.dp else 0.dp
+        val topPad = settings.topPaddingDp.dp
+        val bottomPad = settings.bottomPaddingDp.dp
+
         val availWidthPx = with(density) { (maxWidth - hPad * 2).toPx().roundToInt().coerceAtLeast(100) }
-        val availHeightPx = with(density) { (maxHeight - topPad - footerHeight - 12.dp).toPx().roundToInt().coerceAtLeast(120) }
+        val availHeightPx = with(density) {
+            (maxHeight - topBarH - footerH - topPad - bottomPad).toPx().roundToInt().coerceAtLeast(120)
+        }
         val paraGapPx = with(density) { settings.paragraphSpacingDp.dp.toPx().roundToInt() }
 
-        val pages = remember(title, body, availWidthPx, availHeightPx, bodyStyle, titleStyle, paraGapPx) {
+        val pages = remember(
+            title,
+            body,
+            availWidthPx,
+            availHeightPx,
+            bodyStyle,
+            titleStyle,
+            paraGapPx,
+            settings.paragraphIndent,
+        ) {
             paginateChapter(
                 measurer = measurer,
                 title = title,
                 body = body,
+                indentSpaces = settings.paragraphIndent,
                 titleStyle = titleStyle,
                 bodyStyle = bodyStyle,
                 widthPx = availWidthPx,
@@ -628,11 +760,8 @@ private fun PagedChapterSurface(
         val totalPagerPages = pages.size + prevOffset + (if (hasNext) 1 else 0)
 
         val targetRealPage = remember(pages, initialCharPos, startAtLastPage) {
-            if (startAtLastPage) {
-                pages.lastIndex
-            } else {
-                pages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, pages.lastIndex)
-            }
+            if (startAtLastPage) pages.lastIndex
+            else pages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, pages.lastIndex)
         }
 
         val pagerState = rememberPagerState(
@@ -640,15 +769,39 @@ private fun PagedChapterSurface(
             pageCount = { totalPagerPages.coerceAtLeast(1) },
         )
 
-        // Sync pager when switching chapters or changing typography.
-        LaunchedEffect(title, pages.size, startAtLastPage) {
-            val dest = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
-            if (pagerState.currentPage != dest) {
-                pagerState.scrollToPage(dest)
+        fun turnPrev() {
+            val cur = pagerState.currentPage
+            if (cur > prevOffset) {
+                scope.launch {
+                    if (settings.pageAnim == PageAnimMode.None) pagerState.scrollToPage(cur - 1)
+                    else pagerState.animateScrollToPage(cur - 1)
+                }
+            } else {
+                onPrevChapter()
             }
         }
 
-        // Handle sentinel swipes across chapter boundaries and persist char offset on real pages.
+        fun turnNext() {
+            val cur = pagerState.currentPage
+            if (cur < prevOffset + pages.lastIndex) {
+                scope.launch {
+                    if (settings.pageAnim == PageAnimMode.None) pagerState.scrollToPage(cur + 1)
+                    else pagerState.animateScrollToPage(cur + 1)
+                }
+            } else {
+                onNextChapter()
+            }
+        }
+
+        LaunchedEffect(pagerState, pages.size, prevOffset, settings.pageAnim) {
+            onBindVolumeKeys(::turnPrev, ::turnNext)
+        }
+
+        LaunchedEffect(title, pages.size, startAtLastPage) {
+            val dest = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
+            if (pagerState.currentPage != dest) pagerState.scrollToPage(dest)
+        }
+
         LaunchedEffect(pagerState.settledPage, hasPrev, hasNext, pages.size) {
             val p = pagerState.settledPage
             when {
@@ -671,70 +824,118 @@ private fun PagedChapterSurface(
             state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(pagerState, pages.size, prevOffset, hasPrev, hasNext) {
+                .pointerInput(pagerState, pages.size, prevOffset, hasPrev, hasNext, settings.pageAnim) {
                     detectTapGestures { offset ->
                         val width = size.width.toFloat()
                         when {
-                            offset.x < width * 0.30f -> {
-                                val cur = pagerState.currentPage
-                                if (cur > prevOffset) {
-                                    scope.launch { pagerState.animateScrollToPage(cur - 1) }
-                                } else {
-                                    onPrevChapter()
-                                }
-                            }
-                            offset.x > width * 0.70f -> {
-                                val cur = pagerState.currentPage
-                                if (cur < prevOffset + pages.lastIndex) {
-                                    scope.launch { pagerState.animateScrollToPage(cur + 1) }
-                                } else {
-                                    onNextChapter()
-                                }
-                            }
+                            offset.x < width * 0.30f -> turnPrev()
+                            offset.x > width * 0.70f -> turnNext()
                             else -> onToggleChrome()
                         }
                     }
                 },
         ) { pageIdx ->
+            val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
+            // Apply Cover / Fade / Slide / None visual transforms cleanly per page.
+            val pageModifier = when (settings.pageAnim) {
+                PageAnimMode.Cover -> {
+                    val isUnder = pageOffset < 0f
+                    Modifier
+                        .fillMaxSize()
+                        .zIndex(if (isUnder) 0f else 1f)
+                        .graphicsLayer {
+                            if (isUnder) {
+                                // Incoming next page stays pinned underneath while the top page slides away.
+                                translationX = pageOffset * size.width
+                                alpha = (1f + pageOffset * 0.12f).coerceIn(0.85f, 1f)
+                            } else {
+                                shadowElevation = if (pageOffset > 0.005f) 18f else 0f
+                            }
+                        }
+                        .background(palette.background)
+                }
+                PageAnimMode.Fade -> {
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = pageOffset * size.width
+                            alpha = (1f - abs(pageOffset)).coerceIn(0f, 1f)
+                        }
+                        .background(palette.background)
+                }
+                else -> Modifier.fillMaxSize().background(palette.background)
+            }
+
             val isPrevSentinel = hasPrev && pageIdx == 0
             val isNextSentinel = hasNext && pageIdx == prevOffset + pages.size
-            if (isPrevSentinel || isNextSentinel) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = palette.muted)
-                }
-            } else {
-                val slice = pages[(pageIdx - prevOffset).coerceIn(0, pages.lastIndex)]
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = hPad, vertical = topPad),
-                ) {
-                    if (slice.showTitle) {
-                        Text(
-                            text = title,
-                            style = titleStyle,
-                            modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
-                        )
+            Box(pageModifier) {
+                if (isPrevSentinel || isNextSentinel) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = palette.muted)
                     }
-                    slice.paragraphs.forEachIndexed { idx, para ->
-                        if (idx > 0) Spacer(Modifier.height(settings.paragraphSpacingDp.dp))
-                        Text(text = para, style = bodyStyle)
+                } else {
+                    val slice = pages[(pageIdx - prevOffset).coerceIn(0, pages.lastIndex)]
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                start = hPad,
+                                end = hPad,
+                                top = topBarH + topPad,
+                                bottom = footerH + bottomPad,
+                            ),
+                    ) {
+                        if (slice.showTitle) {
+                            Text(
+                                text = title,
+                                style = titleStyle,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp, bottom = 18.dp),
+                            )
+                        }
+                        slice.paragraphs.forEachIndexed { idx, para ->
+                            if (idx > 0) Spacer(Modifier.height(settings.paragraphSpacingDp.dp))
+                            Text(text = para, style = bodyStyle, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
         }
 
-        // Minimal non-intrusive status footer
-        ReaderStatusFooter(
-            title = title,
-            rightLabel = "${stringResource(R.string.book_reader_page_indicator, currentRealIdx + 1, pages.size)} · ${"%.1f%%".format(overallPct)}",
-            color = palette.muted.copy(alpha = 0.78f),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(footerHeight)
-                .padding(horizontal = hPad),
-        )
+        // Optional minimal header bar (chapter title)
+        if (settings.showHeaderInfo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .height(topBarH)
+                    .padding(horizontal = hPad),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // Optional minimal footer bar (clock + page + overall %)
+        if (settings.showFooterInfo) {
+            ReaderStatusFooter(
+                leftLabel = clockText,
+                rightLabel = "${stringResource(R.string.book_reader_page_indicator, currentRealIdx + 1, pages.size)} · ${"%.1f%%".format(overallPct)}",
+                color = palette.muted.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(footerH)
+                    .padding(horizontal = hPad),
+            )
+        }
     }
 }
 
@@ -744,44 +945,76 @@ private fun ScrollChapterSurface(
     body: String,
     settings: ReaderSettings,
     palette: ReaderPalette,
+    clockText: String,
     chapterIndex: Int,
     totalChapters: Int,
     chapterProgressPct: Float,
     onToggleChrome: () -> Unit,
+    onBindVolumeKeys: (prev: () -> Unit, next: () -> Unit) -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
 ) {
-    val paragraphs = remember(body) {
-        body.split('\n').map { it.trimEnd() }.filter { it.isNotBlank() }
+    val paragraphs = remember(body, settings.paragraphIndent) {
+        formatParagraphs(body, settings.paragraphIndent)
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(chapterIndex, title) {
-        listState.scrollToItem(0)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(chapterIndex, title) { listState.scrollToItem(0) }
+
+    LaunchedEffect(listState) {
+        onBindVolumeKeys(
+            {
+                scope.launch {
+                    val prevIdx = (listState.firstVisibleItemIndex - 2).coerceAtLeast(0)
+                    listState.animateScrollToItem(prevIdx)
+                }
+            },
+            {
+                scope.launch {
+                    val nextIdx = (listState.firstVisibleItemIndex + 2).coerceAtMost(paragraphs.size)
+                    listState.animateScrollToItem(nextIdx)
+                }
+            },
+        )
     }
 
-    val bodyStyle = remember(settings.fontSizeSp, settings.lineHeightMultiplier, palette.text) {
+    val bodyStyle = remember(
+        settings.fontSizeSp,
+        settings.lineHeightMultiplier,
+        settings.letterSpacingEm,
+        settings.fontWeight,
+        settings.justifyText,
+        palette.text,
+    ) {
         TextStyle(
             fontSize = settings.fontSizeSp.sp,
             lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
+            letterSpacing = settings.letterSpacingEm.em,
+            fontWeight = settings.fontWeight.toComposeWeight(),
+            textAlign = if (settings.justifyText) TextAlign.Justify else TextAlign.Start,
             color = palette.text,
         )
     }
-    val titleStyle = remember(settings.fontSizeSp, palette.text) {
+    val titleStyle = remember(settings.fontSizeSp, settings.titleSizeOffsetSp, settings.titleCenter, palette.text) {
         TextStyle(
-            fontSize = (settings.fontSizeSp + 4f).sp,
-            lineHeight = ((settings.fontSizeSp + 4f) * 1.38f).sp,
+            fontSize = (settings.fontSizeSp + settings.titleSizeOffsetSp).sp,
+            lineHeight = ((settings.fontSizeSp + settings.titleSizeOffsetSp) * 1.38f).sp,
             fontWeight = FontWeight.SemiBold,
+            textAlign = if (settings.titleCenter) TextAlign.Center else TextAlign.Start,
             color = palette.text,
         )
     }
     val hPad = settings.horizontalPaddingDp.dp
-
-    Box(
-        modifier = Modifier
+    val safeMod = if (settings.immersiveStatusBar) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars),
-    ) {
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    }
+
+    Box(modifier = safeMod) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -790,8 +1023,8 @@ private fun ScrollChapterSurface(
             contentPadding = PaddingValues(
                 start = hPad,
                 end = hPad,
-                top = 20.dp,
-                bottom = 48.dp,
+                top = settings.topPaddingDp.dp + if (settings.showHeaderInfo) 26.dp else 0.dp,
+                bottom = settings.bottomPaddingDp.dp + if (settings.showFooterInfo) 36.dp else 16.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp),
         ) {
@@ -799,11 +1032,11 @@ private fun ScrollChapterSurface(
                 Text(
                     text = title,
                     style = titleStyle,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
             }
             items(paragraphs.size, key = { it }) { idx ->
-                Text(text = paragraphs[idx], style = bodyStyle)
+                Text(text = paragraphs[idx], style = bodyStyle, modifier = Modifier.fillMaxWidth())
             }
             item(key = "nav") {
                 Row(
@@ -830,23 +1063,45 @@ private fun ScrollChapterSurface(
             }
         }
 
-        ReaderStatusFooter(
-            title = title,
-            rightLabel = "%.1f%%".format(chapterProgressPct),
-            color = palette.muted.copy(alpha = 0.78f),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(32.dp)
-                .background(palette.background.copy(alpha = 0.92f))
-                .padding(horizontal = hPad),
-        )
+        if (settings.showHeaderInfo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .background(palette.background.copy(alpha = 0.92f))
+                    .padding(horizontal = hPad),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (settings.showFooterInfo) {
+            ReaderStatusFooter(
+                leftLabel = clockText,
+                rightLabel = "%.1f%%".format(chapterProgressPct),
+                color = palette.muted.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .background(palette.background.copy(alpha = 0.92f))
+                    .padding(horizontal = hPad),
+            )
+        }
     }
 }
 
 @Composable
 private fun ReaderStatusFooter(
-    title: String,
+    leftLabel: String,
     rightLabel: String,
     color: Color,
     modifier: Modifier = Modifier,
@@ -856,11 +1111,10 @@ private fun ReaderStatusFooter(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = title,
+            text = leftLabel,
             style = MaterialTheme.typography.labelSmall,
             color = color,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(12.dp))
@@ -1082,208 +1336,21 @@ private fun ReaderTocSheet(
     }
 }
 
-@Composable
-private fun ReaderSettingsSheet(
-    settings: ReaderSettings,
-    onUpdate: ((ReaderSettings) -> ReaderSettings) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    XmSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // Font size stepper
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.book_reader_font_size),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.width(68.dp),
-                )
-                FilledTonalButton(
-                    onClick = {
-                        onUpdate { it.copy(fontSizeSp = (it.fontSizeSp - 1f).coerceIn(14f, 30f)) }
-                    },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    Icon(XmIcons.Filled.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-                Text(
-                    text = settings.fontSizeSp.roundToInt().toString(),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                FilledTonalButton(
-                    onClick = {
-                        onUpdate { it.copy(fontSizeSp = (it.fontSizeSp + 1f).coerceIn(14f, 30f)) }
-                    },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    Icon(XmIcons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-            }
-
-            // Line spacing slider
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.book_reader_line_spacing),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.width(68.dp),
-                )
-                Slider(
-                    value = settings.lineHeightMultiplier,
-                    onValueChange = { v -> onUpdate { it.copy(lineHeightMultiplier = v) } },
-                    valueRange = 1.3f..2.2f,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Horizontal margin slider
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.book_reader_margin),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.width(68.dp),
-                )
-                Slider(
-                    value = settings.horizontalPaddingDp,
-                    onValueChange = { v -> onUpdate { it.copy(horizontalPaddingDp = v) } },
-                    valueRange = 12f..36f,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Reading mode segmented switch
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.book_reader_mode),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.width(68.dp),
-                )
-                SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                    val modes = ReadMode.entries
-                    modes.forEachIndexed { idx, mode ->
-                        SegmentedButton(
-                            selected = settings.readMode == mode,
-                            onClick = { onUpdate { it.copy(readMode = mode) } },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = modes.size),
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (mode == ReadMode.Paged) R.string.book_reader_mode_paged
-                                    else R.string.book_reader_mode_scroll,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Reading theme swatches
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                ReaderTheme.entries.forEach { theme ->
-                    val swatch = resolveReaderPalette(theme)
-                    val selected = settings.theme == theme
-                    val label = stringResource(
-                        when (theme) {
-                            ReaderTheme.System -> R.string.book_reader_theme_system
-                            ReaderTheme.Paper -> R.string.book_reader_theme_paper
-                            ReaderTheme.Warm -> R.string.book_reader_theme_warm
-                            ReaderTheme.Green -> R.string.book_reader_theme_green
-                            ReaderTheme.Dark -> R.string.book_reader_theme_dark
-                            ReaderTheme.Amoled -> R.string.book_reader_theme_amoled
-                        },
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onUpdate { it.copy(theme = theme) } }
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(swatch.background)
-                                .border(
-                                    BorderStroke(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outlineVariant,
-                                    ),
-                                    CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    XmIcons.Outlined.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = swatch.text,
-                                )
-                            }
-                        }
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            // Keep screen on
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.book_reader_keep_screen_on),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = settings.keepScreenOn,
-                    onCheckedChange = { enabled -> onUpdate { it.copy(keepScreenOn = enabled) } },
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-        }
-    }
+private fun formatParagraphs(body: String, indentSpaces: Int): List<String> {
+    val prefix = "\u3000".repeat(indentSpaces.coerceIn(0, 2))
+    return body.split('\n')
+        .map { it.trim { ch -> ch <= ' ' || ch == '\u3000' } }
+        .filter { it.isNotEmpty() }
+        .map { prefix + it }
 }
 
-/**
- * Splits a chapter into exact screen-fitted [ReaderPageSlice] pages using [TextMeasurer]
- * so lines never clip vertically and every page carries its exact character offset.
- */
+private fun currentClock(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
 private fun paginateChapter(
     measurer: TextMeasurer,
     title: String,
     body: String,
+    indentSpaces: Int,
     titleStyle: TextStyle,
     bodyStyle: TextStyle,
     widthPx: Int,
@@ -1291,13 +1358,13 @@ private fun paginateChapter(
     paragraphGapPx: Int,
 ): List<ReaderPageSlice> {
     val constraints = Constraints(maxWidth = widthPx)
-    val rawParagraphs = body.split('\n').map { it.trimEnd() }.filter { it.isNotBlank() }
+    val rawParagraphs = formatParagraphs(body, indentSpaces)
     if (rawParagraphs.isEmpty()) {
         return listOf(ReaderPageSlice(showTitle = true, paragraphs = emptyList(), startCharOffset = 0))
     }
 
     val titleHeight = measurer.measure(title, titleStyle, constraints = constraints).size.height +
-        (paragraphGapPx * 2) + 24
+        (paragraphGapPx * 2) + 22
 
     val pages = ArrayList<ReaderPageSlice>()
     var curParagraphs = ArrayList<String>()
@@ -1332,7 +1399,6 @@ private fun paginateChapter(
                 continue
             }
 
-            // Pack as many consecutive lines of this paragraph as fit on the current page.
             val startLine = lineIdx
             var blockHeight = gap
             while (lineIdx < lineCount) {

@@ -41,6 +41,7 @@ fun MeScreen(
     onDownloads: () -> Unit,
     onListen: () -> Unit,
     onMusic: () -> Unit,
+    onBook: () -> Unit = {},
     onBackup: () -> Unit,
     onAbout: () -> Unit,
 ) {
@@ -66,6 +67,7 @@ fun MeScreen(
                     onDownloads = onDownloads,
                     onListen = onListen,
                     onMusic = onMusic,
+                    onBook = onBook,
                     onAppearance = onAppearance,
                     onBackup = onBackup,
                     onAbout = onAbout,

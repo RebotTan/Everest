@@ -200,7 +200,7 @@ internal fun XmAppContent(
                 AppRoute.Search, is AppRoute.AllAlbums, is AppRoute.CategoryAlbums, is AppRoute.HotRanking,
                 is AppRoute.AlbumPage, is AppRoute.AnchorPage, AppRoute.Player, AppRoute.Plugins, is AppRoute.MusicDetail, is AppRoute.MusicLookup, AppRoute.MusicSearch,
                 AppRoute.Recent, is AppRoute.LibraryPage, is AppRoute.LocalSheet, AppRoute.LibrarySearch,
-                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.SpeechGlossaries, AppRoute.MusicSettings, AppRoute.About,
+                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.SpeechGlossaries, AppRoute.MusicSettings, AppRoute.BookSettings, AppRoute.About,
                 AppRoute.BookSources, AppRoute.BookSearch, is AppRoute.BookDetail, is AppRoute.BookReader,
                 is AppRoute.Licenses -> Unit
                 else -> accounts?.clearError()
@@ -403,6 +403,7 @@ internal fun XmAppContent(
                                     onAppearance = { navigator.push(AppRoute.Appearance) },
                                     onListenSettings = { navigator.push(AppRoute.ListenSettings) },
                                     onMusicSettings = { navigator.push(AppRoute.MusicSettings) },
+                                    onBookSettings = { navigator.push(AppRoute.BookSettings) },
                                     onBackup = { navigator.push(AppRoute.Backup) },
                                     onAbout = { navigator.push(AppRoute.About) },
                                     contentPreference = contentPreference, onContentPreference = onContentPreference,
@@ -615,6 +616,17 @@ internal fun XmAppContent(
                             }
                         }
                     }
+                    entry<AppRoute.BookSettings> {
+                        Surface(Modifier.fillMaxSize()) {
+                            if (bookManager != null) {
+                                BookSettingsPage(
+                                    bookManager = bookManager,
+                                    onOpenSources = { navigator.push(AppRoute.BookSources) },
+                                    onBack = { navigator.pop() },
+                                )
+                            }
+                        }
+                    }
                     entry<AppRoute.BookSearch> {
                         Surface(Modifier.fillMaxSize()) {
                             if (bookManager != null) {
@@ -760,6 +772,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
     musicBrowse: MusicBrowseViewModel? = null, onOpenSheet: (MusicSheet, Boolean) -> Unit = { _, _ -> }, onMusicSearch: () -> Unit = {},
     onDownloads: () -> Unit = {},
     onAppearance: () -> Unit = {}, onListenSettings: () -> Unit = {}, onMusicSettings: () -> Unit = {},
+    onBookSettings: () -> Unit = {},
     onBackup: () -> Unit = {},
     onAbout: () -> Unit = {},
     contentPreference: ContentPreference = ContentPreference.Listen, onContentPreference: (ContentPreference) -> Unit = {},
@@ -788,7 +801,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                 MeScreen(
                     accounts, onAccounts, onLogin, language = language,
                     onLanguage = { showLanguage = true }, onDownloads = onDownloads,
-                    onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings, onBackup = onBackup, onAbout = onAbout,
+                    onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings, onBook = onBookSettings, onBackup = onBackup, onAbout = onAbout,
                     preference = contentPreference, onPreference = onContentPreference,
                 )
                 if (showLanguage) LanguageDialog(language, { showLanguage = false; setAppLanguage(it) }, { showLanguage = false })
