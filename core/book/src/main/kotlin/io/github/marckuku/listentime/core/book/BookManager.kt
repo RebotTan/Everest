@@ -79,12 +79,23 @@ class BookManager(rootDir: File) {
     fun peekChapterContent(bookUrl: String, chapter: BookChapter): String? =
         chapterCache.peekMemory(bookUrl, chapter)
 
-    /** Reads TOC + current chapter from local disk cache into memory so opening a book renders on frame 0. */
+    /** Reads cached chapter text from memory or local disk without network I/O so cached chapters never show a spinner. */
+    fun readCachedChapterContent(bookUrl: String, chapter: BookChapter): String? =
+        chapterCache.read(bookUrl, chapter)
+
+    /** Reads TOC + current and adjacent cached chapters into memory so opening and turning chapters are instant. */
     fun warmCacheSync(book: Book, chapterIndex: Int = -1) {
         val chapters = shelfStore.readChapters(book.bookUrl)
         if (chapters.isEmpty()) return
         val idx = (if (chapterIndex >= 0) chapterIndex else book.durChapterIndex).coerceIn(0, chapters.lastIndex)
         chapterCache.read(book.bookUrl, chapters[idx])
+        // Also warm previous and next readable chapters from disk so cross-chapter turns animate with zero spinner.
+        var prev = idx - 1
+        while (prev >= 0 && chapters[prev].isVolume) prev--
+        if (prev >= 0) chapterCache.read(book.bookUrl, chapters[prev])
+        var next = idx + 1
+        while (next <= chapters.lastIndex && chapters[next].isVolume) next++
+        if (next <= chapters.lastIndex) chapterCache.read(book.bookUrl, chapters[next])
     }
 
     fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> =

@@ -76,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -224,6 +225,22 @@ private data class ReaderPageSlice(
     val startCharOffset: Int,
 )
 
+private data class LoadedChapter(
+    val index: Int,
+    val title: String,
+    val text: String,
+)
+
+private fun findReadableNeighbor(chapters: List<BookChapter>, fromIndex: Int, delta: Int): BookChapter? {
+    var cursor = fromIndex + delta
+    while (cursor in chapters.indices) {
+        val ch = chapters[cursor]
+        if (!ch.isVolume) return ch
+        cursor += delta
+    }
+    return null
+}
+
 /** Pre-measured text layout run positioned on a page so animation frames do zero TextMeasurer work. */
 private data class PositionedTextRun(
     val layout: TextLayoutResult,
@@ -277,11 +294,13 @@ fun BookReaderScreen(
     }
     var jumpToLastPage by remember { mutableStateOf(false) }
 
-    val initialText = remember(book.bookUrl) {
-        chapters.getOrNull(chapterIndex)?.let { bookManager.peekChapterContent(book.bookUrl, it) }
+    val initialLoaded = remember(book.bookUrl) {
+        val ch = chapters.getOrNull(chapterIndex)
+        val cached = ch?.let { bookManager.readCachedChapterContent(book.bookUrl, it) }
+        if (ch != null && cached != null) LoadedChapter(ch.index, ch.title, cached) else null
     }
-    var chapterText by remember(book.bookUrl) { mutableStateOf(initialText) }
-    var loading by remember(book.bookUrl) { mutableStateOf(initialText == null) }
+    var loadedChapter by remember(book.bookUrl) { mutableStateOf(initialLoaded) }
+    var loading by remember(book.bookUrl) { mutableStateOf(initialLoaded == null) }
     var chapterSwitching by remember(book.bookUrl) { mutableStateOf(false) }
     var loadError by remember(book.bookUrl) { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
@@ -407,9 +426,9 @@ fun BookReaderScreen(
         val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
         val force = reloadNonce > 0
         if (!force) {
-            val cached = bookManager.peekChapterContent(book.bookUrl, ch)
+            val cached = bookManager.readCachedChapterContent(book.bookUrl, ch)
             if (cached != null) {
-                chapterText = cached
+                loadedChapter = LoadedChapter(ch.index, ch.title, cached)
                 loading = false
                 chapterSwitching = false
                 loadError = false
@@ -431,7 +450,7 @@ fun BookReaderScreen(
         loadError = false
         val res = bookManager.loadChapterContent(book, ch, chapters, forceRefresh = force)
         res.onSuccess { text ->
-            chapterText = text
+            loadedChapter = LoadedChapter(ch.index, ch.title, text)
             loading = false
             chapterSwitching = false
             if (openSettled) {
@@ -444,10 +463,13 @@ fun BookReaderScreen(
                 )
             }
         }.onFailure {
-            chapterText = null
+            if (loadedChapter == null) {
+                loadError = true
+            } else {
+                scope.launch { snackbar?.showSnackbar(resources.getString(R.string.book_reader_load_failed)) }
+            }
             loading = false
             chapterSwitching = false
-            loadError = true
         }
     }
 
@@ -455,7 +477,7 @@ fun BookReaderScreen(
     LaunchedEffect(openSettled, book.bookUrl, chapters.size, chapterIndex) {
         if (!openSettled) return@LaunchedEffect
         val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
-        if (chapterText != null) {
+        if (loadedChapter != null) {
             bookManager.updateReadingProgress(
                 bookUrl = book.bookUrl,
                 chapterIndex = ch.index,
@@ -488,15 +510,24 @@ fun BookReaderScreen(
         while (resolved in chapters.indices && chapters[resolved].isVolume) {
             resolved += step
         }
-        if (resolved !in chapters.indices) return
+        if (resolved !in chapters.indices) {
+            scope.launch {
+                snackbar?.showSnackbar(
+                    resources.getString(if (step < 0) R.string.book_reader_first_chapter else R.string.book_reader_last_chapter),
+                )
+            }
+            return
+        }
         jumpToLastPage = endOfChapter
         targetCharPos = 0
         reloadNonce = 0
-        val cached = bookManager.peekChapterContent(book.bookUrl, chapters[resolved])
+        val targetCh = chapters[resolved]
+        val cached = bookManager.readCachedChapterContent(book.bookUrl, targetCh)
         if (cached != null) {
-            chapterText = cached
+            loadedChapter = LoadedChapter(resolved, targetCh.title, cached)
             loading = false
             chapterSwitching = false
+            loadError = false
         } else {
             chapterSwitching = true
         }
@@ -504,14 +535,28 @@ fun BookReaderScreen(
     }
 
     val currentChapter = chapters.getOrNull(chapterIndex)
-    val chapterTitle = currentChapter?.title ?: book.durChapterTitle ?: book.name
+    val chapterTitle = loadedChapter?.title ?: currentChapter?.title ?: book.durChapterTitle ?: book.name
     val chapterProgressPct = if (chapters.isEmpty()) 0f else ((chapterIndex + 1).toFloat() / chapters.size) * 100f
+
+    val displayed = loadedChapter
+    val prevNeighbor = remember(chapters, displayed?.index) {
+        displayed?.let { findReadableNeighbor(chapters, it.index, -1) }
+    }
+    val nextNeighbor = remember(chapters, displayed?.index) {
+        displayed?.let { findReadableNeighbor(chapters, it.index, 1) }
+    }
+    val prevNeighborText = remember(book.bookUrl, prevNeighbor?.index, prevNeighbor?.url, cacheVersion) {
+        prevNeighbor?.let { bookManager.readCachedChapterContent(book.bookUrl, it) }
+    }
+    val nextNeighborText = remember(book.bookUrl, nextNeighbor?.index, nextNeighbor?.url, cacheVersion) {
+        nextNeighbor?.let { bookManager.readCachedChapterContent(book.bookUrl, it) }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         ReaderPageBackground(palette = palette, modifier = Modifier.fillMaxSize())
 
         when {
-            loading && chapterText == null -> {
+            loading && displayed == null -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -536,7 +581,7 @@ fun BookReaderScreen(
                 }
             }
 
-            loadError && chapterText == null -> {
+            loadError && displayed == null -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -564,17 +609,16 @@ fun BookReaderScreen(
                 }
             }
 
-            chapterText != null -> {
-                val text = chapterText!!
+            displayed != null -> {
                 if (settings.pageAnim == PageAnimMode.Scroll) {
                     ScrollChapterSurface(
                         bookName = book.name,
-                        title = chapterTitle,
-                        body = text,
+                        title = displayed.title,
+                        body = displayed.text,
                         settings = settings,
                         palette = palette,
                         clockText = clockText,
-                        chapterIndex = chapterIndex,
+                        chapterIndex = displayed.index,
                         totalChapters = chapters.size,
                         chapterProgressPct = chapterProgressPct,
                         chromeVisible = showChrome,
@@ -584,18 +628,24 @@ fun BookReaderScreen(
                             volumeTurnPrev = prev
                             volumeTurnNext = next
                         },
-                        onPrevChapter = { goChapter(chapterIndex - 1, endOfChapter = false) },
-                        onNextChapter = { goChapter(chapterIndex + 1, endOfChapter = false) },
+                        onPrevChapter = { goChapter(displayed.index - 1, endOfChapter = false) },
+                        onNextChapter = { goChapter(displayed.index + 1, endOfChapter = false) },
                     )
                 } else {
                     PagedChapterSurface(
                         bookName = book.name,
-                        title = chapterTitle,
-                        body = text,
+                        title = displayed.title,
+                        body = displayed.text,
+                        prevChapterIndex = prevNeighbor?.index ?: -1,
+                        prevChapterTitle = prevNeighbor?.title,
+                        prevChapterBody = prevNeighborText,
+                        nextChapterIndex = nextNeighbor?.index ?: -1,
+                        nextChapterTitle = nextNeighbor?.title,
+                        nextChapterBody = nextNeighborText,
                         settings = settings,
                         palette = palette,
                         clockText = clockText,
-                        chapterIndex = chapterIndex,
+                        chapterIndex = displayed.index,
                         totalChapters = chapters.size,
                         initialCharPos = targetCharPos,
                         startAtLastPage = jumpToLastPage,
@@ -613,15 +663,15 @@ fun BookReaderScreen(
                             if (openSettled) {
                                 bookManager.updateReadingProgress(
                                     bookUrl = book.bookUrl,
-                                    chapterIndex = chapterIndex,
+                                    chapterIndex = displayed.index,
                                     chapterPos = charOffset,
-                                    chapterTitle = chapterTitle,
+                                    chapterTitle = displayed.title,
                                     totalChapters = chapters.size,
                                 )
                             }
                         },
-                        onPrevChapter = { goChapter(chapterIndex - 1, endOfChapter = true) },
-                        onNextChapter = { goChapter(chapterIndex + 1, endOfChapter = false) },
+                        onPrevChapter = { goChapter(prevNeighbor?.index ?: (displayed.index - 1), endOfChapter = true) },
+                        onNextChapter = { goChapter(nextNeighbor?.index ?: (displayed.index + 1), endOfChapter = false) },
                     )
                 }
             }
@@ -745,7 +795,7 @@ fun BookReaderScreen(
             )
         }
         // Subtle corner indicator when fetching an uncached chapter over the network.
-        if (chapterSwitching && chapterText != null) {
+        if (chapterSwitching && displayed != null) {
             Surface(
                 shape = CircleShape,
                 color = palette.chromeBackground.copy(alpha = 0.92f),
@@ -808,6 +858,7 @@ fun BookReaderScreen(
                     res.onSuccess { (newBook, newChapters) ->
                         book = newBook
                         chapters = newChapters
+                        loadedChapter = null
                         chapterIndex = newBook.durChapterIndex.coerceIn(0, (newChapters.size - 1).coerceAtLeast(0))
                         targetCharPos = 0
                         jumpToLastPage = false
@@ -857,6 +908,12 @@ private fun PagedChapterSurface(
     bookName: String,
     title: String,
     body: String,
+    prevChapterIndex: Int,
+    prevChapterTitle: String?,
+    prevChapterBody: String?,
+    nextChapterIndex: Int,
+    nextChapterTitle: String?,
+    nextChapterBody: String?,
     settings: ReaderSettings,
     palette: ReaderPalette,
     clockText: String,
@@ -965,24 +1022,92 @@ private fun PagedChapterSurface(
             )
         }
 
-        val hasPrev = chapterIndex > 0
-        val hasNext = totalChapters > 0 && chapterIndex < totalChapters - 1
+        val prevPages = remember(
+            prevChapterTitle,
+            prevChapterBody,
+            availWidthPx,
+            availHeightPx,
+            bodyLineStyle,
+            titleLineStyle,
+            targetLineStepPx,
+            targetTitleStepPx,
+            paraGapPx,
+            settings.paragraphIndent,
+            settings.justifyText,
+        ) {
+            if (prevChapterTitle != null && prevChapterBody != null) {
+                paginateChapter(
+                    measurer = measurer,
+                    title = prevChapterTitle,
+                    body = prevChapterBody,
+                    indentSpaces = settings.paragraphIndent,
+                    justify = settings.justifyText,
+                    titleStyle = titleLineStyle,
+                    bodyStyle = bodyLineStyle,
+                    titleLineStepPx = targetTitleStepPx,
+                    bodyLineStepPx = targetLineStepPx,
+                    widthPx = availWidthPx,
+                    heightPx = availHeightPx,
+                    paragraphGapPx = paraGapPx,
+                )
+            } else {
+                emptyList()
+            }
+        }
+        val nextPages = remember(
+            nextChapterTitle,
+            nextChapterBody,
+            availWidthPx,
+            availHeightPx,
+            bodyLineStyle,
+            titleLineStyle,
+            targetLineStepPx,
+            targetTitleStepPx,
+            paraGapPx,
+            settings.paragraphIndent,
+            settings.justifyText,
+        ) {
+            if (nextChapterTitle != null && nextChapterBody != null) {
+                paginateChapter(
+                    measurer = measurer,
+                    title = nextChapterTitle,
+                    body = nextChapterBody,
+                    indentSpaces = settings.paragraphIndent,
+                    justify = settings.justifyText,
+                    titleStyle = titleLineStyle,
+                    bodyStyle = bodyLineStyle,
+                    titleLineStepPx = targetTitleStepPx,
+                    bodyLineStepPx = targetLineStepPx,
+                    widthPx = availWidthPx,
+                    heightPx = availHeightPx,
+                    paragraphGapPx = paraGapPx,
+                )
+            } else {
+                emptyList()
+            }
+        }
+
+        val hasPrev = prevChapterIndex >= 0
+        val hasNext = nextChapterIndex >= 0
         val prevOffset = if (hasPrev) 1 else 0
         val totalPagerPages = pages.size + prevOffset + (if (hasNext) 1 else 0)
 
-        val targetRealPage = remember(pages, initialCharPos, startAtLastPage) {
+        val targetRealPage = remember(chapterIndex, pages, initialCharPos, startAtLastPage) {
             if (startAtLastPage) pages.lastIndex
             else pages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, pages.lastIndex)
         }
 
+        // Key PagerState on chapterIndex so crossing a chapter sentinel swaps directly onto frame 0 of the
+        // pixel-identical target page (first page of next chapter or last page of previous chapter) with zero flash.
+        key(chapterIndex) {
         val pagerState = rememberPagerState(
             initialPage = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0)),
             pageCount = { totalPagerPages.coerceAtLeast(1) },
         )
 
         // Track target page with a monotonic turnToken so rapid consecutive taps never deadlock turnAnimating,
-        // never snap backward, and never leave HorizontalPager frozen halfway when crossing a chapter boundary.
-        var targetPage by remember(chapterIndex, title, pages.size, prevOffset) { mutableIntStateOf(pagerState.currentPage) }
+        // never snap backward, and animate seamlessly across chapter boundaries.
+        var targetPage by remember(pages.size, prevOffset) { mutableIntStateOf(pagerState.currentPage) }
         var turnJob by remember { mutableStateOf<Job?>(null) }
         var turnToken by remember { mutableIntStateOf(0) }
         var turnAnimating by remember { mutableStateOf(false) }
@@ -991,14 +1116,12 @@ private fun PagedChapterSurface(
 
         LaunchedEffect(pagerState.isScrollInProgress, pagerState.settledPage) {
             if (!pagerState.isScrollInProgress && !turnAnimating) {
-                targetPage = pagerState.settledPage.coerceIn(prevOffset, prevOffset + pages.lastIndex)
+                targetPage = pagerState.settledPage.coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
             }
         }
 
         fun turnTo(next: Int) {
-            val minPage = prevOffset
-            val maxPage = prevOffset + pages.lastIndex
-            val clamped = next.coerceIn(minPage, maxPage)
+            val clamped = next.coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
             val myToken = ++turnToken
             targetPage = clamped
             turnJob?.cancel()
@@ -1024,46 +1147,28 @@ private fun PagedChapterSurface(
         }
 
         fun turnPrev() {
-            val minPage = prevOffset
-            val maxPage = prevOffset + pages.lastIndex
+            val minReal = prevOffset
+            val maxReal = prevOffset + pages.lastIndex
             val rawBase = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
-            val base = rawBase.coerceIn(minPage, maxPage)
-            if (base > minPage) {
-                turnTo(base - 1)
-            } else {
-                if (latestChapterLoading) return
-                val myToken = ++turnToken
-                turnJob?.cancel()
-                turnAnimating = false
-                targetPage = minPage
-                turnJob = scope.launch {
-                    if (pagerState.currentPage != minPage || abs(pagerState.currentPageOffsetFraction) > 0.001f) {
-                        pagerState.scrollToPage(minPage)
-                    }
-                    if (turnToken == myToken) onPrevChapter()
+            when {
+                rawBase > minReal -> turnTo(rawBase - 1)
+                hasPrev && rawBase > 0 -> {
+                    if (!latestChapterLoading) turnTo(0)
                 }
+                !hasPrev -> onPrevChapter()
             }
         }
 
         fun turnNext() {
-            val minPage = prevOffset
-            val maxPage = prevOffset + pages.lastIndex
+            val maxReal = prevOffset + pages.lastIndex
+            val nextSentinel = prevOffset + pages.size
             val rawBase = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
-            val base = rawBase.coerceIn(minPage, maxPage)
-            if (base < maxPage) {
-                turnTo(base + 1)
-            } else {
-                if (latestChapterLoading) return
-                val myToken = ++turnToken
-                turnJob?.cancel()
-                turnAnimating = false
-                targetPage = maxPage
-                turnJob = scope.launch {
-                    if (pagerState.currentPage != maxPage || abs(pagerState.currentPageOffsetFraction) > 0.001f) {
-                        pagerState.scrollToPage(maxPage)
-                    }
-                    if (turnToken == myToken) onNextChapter()
+            when {
+                rawBase < maxReal -> turnTo(rawBase + 1)
+                hasNext && rawBase < nextSentinel -> {
+                    if (!latestChapterLoading) turnTo(nextSentinel)
                 }
+                !hasNext -> onNextChapter()
             }
         }
 
@@ -1078,13 +1183,11 @@ private fun PagedChapterSurface(
             onBindVolumeKeys({ latestTurnPrev() }, { latestTurnNext() })
         }
 
-        LaunchedEffect(chapterIndex, title, pages.size) {
-            turnJob?.cancel()
-            turnToken++
-            turnAnimating = false
+        // Re-align page index only when typography/layout settings change pages.size within the same chapter.
+        LaunchedEffect(pages.size) {
             val dest = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
-            targetPage = dest
-            if (pagerState.currentPage != dest || abs(pagerState.currentPageOffsetFraction) > 0.001f) {
+            if (pagerState.currentPage != dest && !turnAnimating) {
+                targetPage = dest
                 pagerState.scrollToPage(dest)
             }
         }
@@ -1216,10 +1319,12 @@ private fun PagedChapterSurface(
                     }
                 },
         ) {
+            // Disable HorizontalPager touch-scroll while a tap-turn animation is in flight so ScrollableNode's
+            // awaitFirstDown(requireUnconsumed = false) can NEVER cancel animateScrollToPage on rapid taps.
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
-                userScrollEnabled = selection == null,
+                userScrollEnabled = selection == null && !turnAnimating,
                 modifier = Modifier.fillMaxSize(),
             ) { pageIdx ->
                 val isPrevSentinel = hasPrev && pageIdx == 0
@@ -1278,15 +1383,43 @@ private fun PagedChapterSurface(
                     // Full-bleed edge-to-edge paper/image background on every individual page (covers status & nav bars!)
                     ReaderPageBackground(palette = palette, modifier = Modifier.fillMaxSize())
 
-                    if (isPrevSentinel || isNextSentinel) {
+                    val renderSlice: ReaderPageSlice?
+                    val renderTitle: String
+                    val renderChapterIndex: Int
+                    val renderPageIdx: Int
+                    val renderPageCount: Int
+                    when {
+                        isPrevSentinel -> {
+                            renderSlice = prevPages.lastOrNull()
+                            renderTitle = prevChapterTitle.orEmpty()
+                            renderChapterIndex = prevChapterIndex
+                            renderPageIdx = (prevPages.size - 1).coerceAtLeast(0)
+                            renderPageCount = prevPages.size.coerceAtLeast(1)
+                        }
+                        isNextSentinel -> {
+                            renderSlice = nextPages.firstOrNull()
+                            renderTitle = nextChapterTitle.orEmpty()
+                            renderChapterIndex = nextChapterIndex
+                            renderPageIdx = 0
+                            renderPageCount = nextPages.size.coerceAtLeast(1)
+                        }
+                        else -> {
+                            renderSlice = pages[realIdx]
+                            renderTitle = title
+                            renderChapterIndex = chapterIndex
+                            renderPageIdx = realIdx
+                            renderPageCount = pages.size
+                        }
+                    }
+
+                    if (renderSlice == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = palette.muted)
                         }
                     } else {
-                        val slice = pages[realIdx]
                         // Pre-measure every line/glyph run once per page so page-turn frames do zero TextMeasurer work.
                         val pageRuns = remember(
-                            slice,
+                            renderSlice,
                             titleLineStyle,
                             bodyLineStyle,
                             settings.titleCenter,
@@ -1295,7 +1428,7 @@ private fun PagedChapterSurface(
                             availWidthPx,
                         ) {
                             buildPageTextRuns(
-                                slice = slice,
+                                slice = renderSlice,
                                 measurer = measurer,
                                 titleStyle = titleLineStyle,
                                 bodyStyle = bodyLineStyle,
@@ -1322,7 +1455,7 @@ private fun PagedChapterSurface(
                                 contentAlignment = Alignment.CenterStart,
                             ) {
                                 Text(
-                                    text = title,
+                                    text = renderTitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = palette.muted.copy(alpha = 0.72f),
                                     maxLines = 1,
@@ -1331,10 +1464,10 @@ private fun PagedChapterSurface(
                             }
                         }
                         if (settings.showFooterInfo) {
-                            val pagePct = formatReadingProgress(chapterIndex, realIdx, pages.size, totalChapters)
+                            val pagePct = formatReadingProgress(renderChapterIndex, renderPageIdx, renderPageCount, totalChapters)
                             ReaderStatusFooter(
                                 leftLabel = clockText,
-                                rightLabel = "${stringResource(R.string.book_reader_page_indicator, realIdx + 1, pages.size)} · $pagePct",
+                                rightLabel = "${stringResource(R.string.book_reader_page_indicator, renderPageIdx + 1, renderPageCount)} · $pagePct",
                                 color = palette.muted.copy(alpha = 0.72f),
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -1401,6 +1534,7 @@ private fun PagedChapterSurface(
                     },
                 )
             }
+        }
         }
     }
 }
