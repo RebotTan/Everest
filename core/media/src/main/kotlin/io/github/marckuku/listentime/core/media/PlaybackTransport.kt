@@ -84,7 +84,7 @@ internal class PrefetchTransport(
 @UnstableApi
 internal fun prefetchTransport(context: Context, cache: EpisodeMediaCache): PrefetchTransport {
     val (factory, client) = audioDataSource(connectTimeoutSec = 8L, readTimeoutSec = 10L)
-    return PrefetchTransport(cacheSourceFactory(context, factory, cache), client)
+    return PrefetchTransport(cacheSourceFactory(context, factory, cache, enableLiveTap = false), client)
 }
 
 /**
@@ -114,7 +114,9 @@ internal class TransitionWakeLock(context: Context) {
     }
 }
 
-private const val EpisodeCacheFragmentBytes = 256L * 1024L
+// Media3's recommended 2 MB fragment keeps disk cache fragmentation-free while EpisodeLiveWriteTap exposes
+// newly buffered bytes to ASR in real time before a fragment commits.
+private const val EpisodeCacheFragmentBytes = 2L * 1024L * 1024L
 
 /**
  * What episodes are read through: the disk first, then the network, with what is read written back. Without a cache it
@@ -125,22 +127,29 @@ internal fun cacheSourceFactory(
     context: Context,
     dataSource: OkHttpDataSource.Factory,
     cache: EpisodeMediaCache,
-): CacheDataSource.Factory = CacheDataSource.Factory()
-    .setCache(cache.cache)
-    .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context, dataSource))
-    .setCacheWriteDataSinkFactory(
-        CacheDataSink.Factory()
-            .setCache(cache.cache)
-            .setFragmentSize(EpisodeCacheFragmentBytes),
-    )
-    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    enableLiveTap: Boolean = false,
+): CacheDataSource.Factory {
+    val baseSink = CacheDataSink.Factory()
+        .setCache(cache.cache)
+        .setFragmentSize(EpisodeCacheFragmentBytes)
+    val writeSink = if (enableLiveTap) {
+        cache.liveTap.wrapSinkFactory(baseSink, EpisodeCacheFragmentBytes)
+    } else {
+        baseSink
+    }
+    return CacheDataSource.Factory()
+        .setCache(cache.cache)
+        .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context, dataSource))
+        .setCacheWriteDataSinkFactory(writeSink)
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+}
 
 @UnstableApi
 private fun mediaSources(
     context: Context,
     dataSource: OkHttpDataSource.Factory,
     cache: EpisodeMediaCache?,
-): DataSource.Factory = cache?.let { cacheSourceFactory(context, dataSource, it) }
+): DataSource.Factory = cache?.let { cacheSourceFactory(context, dataSource, it, enableLiveTap = true) }
     ?: DefaultDataSource.Factory(context, dataSource)
 
 /** Spoken audio: another app's short sound pauses the story instead of talking over it. */
