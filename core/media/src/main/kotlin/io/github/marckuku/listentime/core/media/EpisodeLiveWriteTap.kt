@@ -61,6 +61,17 @@ internal class EpisodeLiveWriteTap(private val directory: File) {
     fun hasBytes(cacheKey: String): Boolean =
         segments.any { it.cacheKey == cacheKey && it.writtenBytes > 0L }
 
+    /** Appends `[startPos, endPos)` byte intervals currently held in live mirror segments for [cacheKey]. */
+    fun collectCoveredByteRanges(cacheKey: String, out: MutableList<Pair<Long, Long>>) {
+        for (segment in segments) {
+            if (segment.cacheKey != cacheKey) continue
+            val written = segment.writtenBytes
+            if (written > 0L) {
+                out += segment.startPos to (segment.startPos + written)
+            }
+        }
+    }
+
     fun read(cacheKey: String, pos: Long, dest: ByteArray, offset: Int, maxLen: Int): Int {
         if (pos < 0L || maxLen <= 0) return -1
         for (segment in segments) {

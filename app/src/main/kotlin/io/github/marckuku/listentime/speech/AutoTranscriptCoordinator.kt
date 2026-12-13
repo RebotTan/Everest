@@ -281,6 +281,9 @@ class AutoTranscriptCoordinator(
                     anchorPositionMs = anchorPositionMs,
                     followBuffer = followBuffer,
                     playbackPositionProvider = { playback.state.value.positionMs },
+                    isByteRangeCached = { startPos, endPos ->
+                        episodeCache.isByteRangeCached(audio.cacheKey, startPos, endPos)
+                    },
                     manual = manual,
                     resetExisting = resetExisting,
                 ) { shouldAbort, onWaitingChanged ->

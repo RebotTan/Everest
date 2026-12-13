@@ -66,6 +66,31 @@ class EpisodeMediaCache(context: Context) {
         cache.getCachedSpans(cacheKey).isNotEmpty() || liveTap.hasBytes(cacheKey)
 
     /**
+     * Non-blocking check for whether every byte in `[startPos, endPos)` is already readable locally from committed
+     * [SimpleCache] spans and/or the active [liveTap] mirror (zero network traffic, zero waiting).
+     */
+    fun isByteRangeCached(cacheKey: String, startPos: Long, endPos: Long): Boolean {
+        if (startPos < 0L || endPos <= startPos) return startPos >= 0L
+        val intervals = ArrayList<Pair<Long, Long>>()
+        runCatching { cache.getCachedSpans(cacheKey) }.getOrNull()?.forEach { span ->
+            if (span.isCached && span.file != null && span.length > 0L) {
+                intervals += span.position to (span.position + span.length)
+            }
+        }
+        liveTap.collectCoveredByteRanges(cacheKey, intervals)
+        if (intervals.isEmpty()) return false
+        intervals.sortBy { it.first }
+        var coveredUntil = startPos
+        for ((segStart, segEnd) in intervals) {
+            if (segEnd <= coveredUntil) continue
+            if (segStart > coveredUntil) return false
+            coveredUntil = maxOf(coveredUntil, segEnd)
+            if (coveredUntil >= endPos) return true
+        }
+        return coveredUntil >= endPos
+    }
+
+    /**
      * Opens a strictly local [MediaDataSource] backed only by this disk cache and the active player's in-flight write
      * mirror (zero upstream network requests and zero lock contention with ExoPlayer's writer).
      *

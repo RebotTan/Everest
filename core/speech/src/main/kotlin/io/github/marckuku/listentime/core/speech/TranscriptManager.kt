@@ -144,6 +144,7 @@ class TranscriptManager(
         anchorPositionMs: Long,
         followBuffer: Boolean,
         playbackPositionProvider: () -> Long,
+        isByteRangeCached: (startPos: Long, endPos: Long) -> Boolean = { _, _ -> false },
         manual: Boolean = true,
         resetExisting: Boolean = false,
         sourceFactory: (shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
@@ -156,7 +157,7 @@ class TranscriptManager(
             playbackPositionProvider = playbackPositionProvider,
             manual = manual,
             resetExisting = resetExisting,
-        ) { AudioPcmDecoder.Input.DataSource(sourceFactory) }
+        ) { AudioPcmDecoder.Input.DataSource(isByteRangeCached, sourceFactory) }
     }
 
     fun reportAudioUnavailable(trackId: String) {

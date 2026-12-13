@@ -11,7 +11,6 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
-import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -122,10 +121,12 @@ internal class SherpaTranscriber {
         while (true) {
             coroutineContext.ensureActive()
             val livePos = playbackPositionProvider().coerceAtLeast(0L)
-            // Only snap back to 0 s when playback just started near the beginning; when resuming, skipping an intro,
-            // or seeking into the middle of an episode, never step backwards into bytes ExoPlayer never fetched.
-            val desiredStart = if (livePos <= FollowStartSnapMs) 0L else livePos
-            val startMs = TimeRanges.nextUncoveredStart(mergedRanges, desiredStart)
+            val startMs = TimeRanges.nextUncoveredStart(mergedRanges, livePos)
+            val minStartMs = if (startMs > livePos) {
+                startMs
+            } else {
+                mergedRanges.lastOrNull { it.endMs <= startMs }?.endMs ?: 0L
+            }
 
             if (knownDurationMs > 0L && TimeRanges.isFullyCovered(mergedRanges, knownDurationMs)) {
                 return@withLock TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = true)
@@ -141,16 +142,23 @@ internal class SherpaTranscriber {
 
             val nextCoveredStart = mergedRanges.firstOrNull { it.startMs > startMs }?.startMs
             val passCues = mutableListOf<TranscriptCue>()
-            val passFrontierMs = AtomicLong(startMs)
+            val passStartMs = AtomicLong(startMs)
+            val passDecodedMs = AtomicLong(startMs)
+            val passEmittedMs = AtomicLong(startMs)
             val currentlyWaiting = AtomicBoolean(false)
 
+            // Only abort a waiting pass when playback has genuinely moved outside BOTH already-merged ranges and the
+            // current pass's decoded coverage — never when ASR simply ran ahead of playback into the buffer.
             val shouldAbortForSeek = {
                 if (!currentlyWaiting.get()) {
                     false
                 } else {
                     val nowPos = playbackPositionProvider().coerceAtLeast(0L)
-                    val jumpedFar = abs(nowPos - passFrontierMs.get()) > SeekJumpThresholdMs
-                    jumpedFar && !TimeRanges.contains(mergedRanges, nowPos)
+                    val pStart = passStartMs.get()
+                    val pDecoded = passDecodedMs.get()
+                    val insideCurrentPass = nowPos in (pStart - SeekCoverSlackMs)..(pDecoded + SeekCoverSlackMs)
+                    val insideMerged = TimeRanges.contains(mergedRanges, nowPos)
+                    !insideCurrentPass && !insideMerged
                 }
             }
 
@@ -161,21 +169,29 @@ internal class SherpaTranscriber {
                 voiceTracker = voiceTracker,
                 input = input,
                 startMs = startMs,
+                minStartMs = minStartMs,
                 endMs = nextCoveredStart,
                 hotwordsProvider = ::currentHotwords,
                 shouldAbort = shouldAbortForSeek,
+                onEffectiveStart = { effectiveStart ->
+                    passStartMs.set(effectiveStart)
+                    passDecodedMs.set(effectiveStart)
+                    passEmittedMs.set(effectiveStart)
+                },
                 onWaitingChanged = { waiting ->
                     currentlyWaiting.set(waiting)
                     if (waiting) {
-                        val frontier = maxOf(passFrontierMs.get(), startMs)
-                        val passRange = TimeRange(startMs, frontier)
-                        val tempRanges = if (passRange.endMs > passRange.startMs) {
+                        val pStart = passStartMs.get()
+                        val emittedEnd = passEmittedMs.get()
+                        val passRange = TimeRange(pStart, emittedEnd)
+                        val hasEmitted = passCues.isNotEmpty() && emittedEnd > pStart
+                        val tempRanges = if (hasEmitted) {
                             TimeRanges.merge(mergedRanges + passRange)
                         } else {
                             mergedRanges
                         }
-                        val tempCues = if (passCues.isNotEmpty() && passRange.endMs > passRange.startMs) {
-                            TimeRanges.mergeCues(mergedCues, passCues, passRange)
+                        val tempCues = if (hasEmitted) {
+                            TimeRanges.mergeCues(mergedCues, passCues.toList(), passRange)
                         } else {
                             mergedCues
                         }
@@ -183,7 +199,7 @@ internal class SherpaTranscriber {
                     }
                 },
                 onDecodedPts = { ptsMs ->
-                    passFrontierMs.accumulateAndGet(ptsMs, ::maxOf)
+                    passDecodedMs.accumulateAndGet(ptsMs, ::maxOf)
                 },
                 onCue = { cue, clusterId, narratorChanged ->
                     if (clusterId != null) cueClusters[cue.startMs] = clusterId
@@ -194,10 +210,20 @@ internal class SherpaTranscriber {
                         passCues.clear()
                         passCues.addAll(relabeledPass)
                     }
-                    val frontier = passFrontierMs.accumulateAndGet(cue.endMs, ::maxOf)
-                    val passRange = TimeRange(startMs, frontier)
-                    val liveRanges = TimeRanges.merge(mergedRanges + passRange)
-                    val liveCues = TimeRanges.mergeCues(mergedCues, passCues, passRange)
+                    val pStart = passStartMs.get()
+                    val emittedEnd = passEmittedMs.accumulateAndGet(cue.endMs, ::maxOf)
+                    passDecodedMs.accumulateAndGet(emittedEnd, ::maxOf)
+                    val passRange = TimeRange(pStart, emittedEnd)
+                    val liveRanges = if (emittedEnd > pStart) {
+                        TimeRanges.merge(mergedRanges + passRange)
+                    } else {
+                        mergedRanges
+                    }
+                    val liveCues = if (emittedEnd > pStart) {
+                        TimeRanges.mergeCues(mergedCues, passCues.toList(), passRange)
+                    } else {
+                        mergedCues
+                    }
                     onProgress(
                         TranscriptionProgress(
                             cues = liveCues,
@@ -211,15 +237,16 @@ internal class SherpaTranscriber {
             )
 
             if (outcome.durationMs > 0L) knownDurationMs = outcome.durationMs
+            val pStart = passStartMs.get()
             val reachedEndMs = when {
                 !outcome.aborted && nextCoveredStart != null -> nextCoveredStart
                 !outcome.aborted && knownDurationMs > 0L -> maxOf(outcome.lastDecodedMs, knownDurationMs)
-                else -> maxOf(outcome.lastDecodedMs, passFrontierMs.get())
+                else -> maxOf(outcome.lastDecodedMs, passEmittedMs.get())
             }
-            if (reachedEndMs > startMs) {
-                val range = TimeRange(startMs, reachedEndMs)
+            if (reachedEndMs > pStart) {
+                val range = TimeRange(pStart, reachedEndMs)
                 mergedRanges = TimeRanges.merge(mergedRanges + range)
-                mergedCues = TimeRanges.mergeCues(mergedCues, passCues, range)
+                mergedCues = TimeRanges.mergeCues(mergedCues, passCues.toList(), range)
                 onProgress(
                     TranscriptionProgress(
                         cues = mergedCues,
@@ -276,7 +303,7 @@ internal class SherpaTranscriber {
 
         suspend fun decodeWindow(startMs: Long, endMs: Long?) {
             val passCues = mutableListOf<TranscriptCue>()
-            var passMaxMs = startMs
+            var passEmittedEnd = startMs
             val outcome = runPass(
                 recognizer = engine.recognizer,
                 vad = engine.vad,
@@ -284,11 +311,13 @@ internal class SherpaTranscriber {
                 voiceTracker = voiceTracker,
                 input = input,
                 startMs = startMs,
+                minStartMs = startMs,
                 endMs = endMs,
                 hotwordsProvider = hotwordsProvider,
                 shouldAbort = { false },
+                onEffectiveStart = {},
                 onWaitingChanged = {},
-                onDecodedPts = { ptsMs -> if (ptsMs > passMaxMs) passMaxMs = ptsMs },
+                onDecodedPts = {},
                 onCue = { cue, clusterId, narratorChanged ->
                     if (clusterId != null) cueClusters[cue.startMs] = clusterId
                     passCues += cue
@@ -298,10 +327,10 @@ internal class SherpaTranscriber {
                         passCues.clear()
                         passCues.addAll(relabeledPass)
                     }
-                    if (cue.endMs > passMaxMs) passMaxMs = cue.endMs
-                    val passRange = TimeRange(startMs, passMaxMs)
+                    if (cue.endMs > passEmittedEnd) passEmittedEnd = cue.endMs
+                    val passRange = TimeRange(startMs, passEmittedEnd)
                     val liveRanges = TimeRanges.merge(mergedRanges + passRange)
-                    val liveCues = TimeRanges.mergeCues(mergedCues, passCues, passRange)
+                    val liveCues = TimeRanges.mergeCues(mergedCues, passCues.toList(), passRange)
                     onProgress(
                         TranscriptionProgress(
                             cues = liveCues,
@@ -314,11 +343,11 @@ internal class SherpaTranscriber {
                 },
             )
             if (outcome.durationMs > 0L) knownDurationMs = outcome.durationMs
-            val effectiveEnd = endMs ?: if (knownDurationMs > 0L) maxOf(outcome.lastDecodedMs, knownDurationMs) else maxOf(outcome.lastDecodedMs, passMaxMs)
+            val effectiveEnd = endMs ?: if (knownDurationMs > 0L) maxOf(outcome.lastDecodedMs, knownDurationMs) else maxOf(outcome.lastDecodedMs, passEmittedEnd)
             if (effectiveEnd > startMs) {
                 val range = TimeRange(startMs, effectiveEnd)
                 mergedRanges = TimeRanges.merge(mergedRanges + range)
-                mergedCues = TimeRanges.mergeCues(mergedCues, passCues, range)
+                mergedCues = TimeRanges.mergeCues(mergedCues, passCues.toList(), range)
                 onProgress(
                     TranscriptionProgress(
                         cues = mergedCues,
@@ -464,14 +493,17 @@ internal class SherpaTranscriber {
         voiceTracker: AlbumVoiceTracker?,
         input: AudioPcmDecoder.Input,
         startMs: Long,
+        minStartMs: Long,
         endMs: Long?,
         hotwordsProvider: () -> String,
         shouldAbort: () -> Boolean,
+        onEffectiveStart: (Long) -> Unit,
         onWaitingChanged: (Boolean) -> Unit,
         onDecodedPts: (Long) -> Unit,
         onCue: suspend (cue: TranscriptCue, clusterId: Int?, narratorChanged: Boolean) -> Unit,
     ): AudioPcmDecoder.DecodeOutcome {
         vad.reset()
+        var effectiveStartMs = startMs
         var passAnchorPtsMs = -1L
         val pending = FloatArray(VadWindowSize)
         var pendingLen = 0
@@ -483,7 +515,7 @@ internal class SherpaTranscriber {
                 vad.pop()
                 val samples = segment.samples
                 if (samples.size < MinSpeechSamples) continue
-                val baseMs = if (passAnchorPtsMs >= 0L) passAnchorPtsMs else startMs
+                val baseMs = if (passAnchorPtsMs >= 0L) passAnchorPtsMs else effectiveStartMs
                 val segmentStartMs = baseMs + (segment.start * 1000L) / AudioPcmDecoder.TargetSampleRate
                 val turns = if (diarizer != null && voiceTracker != null) {
                     diarizer.splitBySpeakerTurns(samples)
@@ -532,8 +564,13 @@ internal class SherpaTranscriber {
         val outcome = AudioPcmDecoder.decodeRange(
             input = input,
             startMs = startMs,
+            minStartMs = minStartMs,
             endMs = endMs,
             shouldAbort = shouldAbort,
+            onEffectiveStart = { resolved ->
+                effectiveStartMs = resolved
+                onEffectiveStart(resolved)
+            },
             onWaitingChanged = onWaitingChanged,
         ) { chunk, chunkPtsMs ->
             if (passAnchorPtsMs < 0L) passAnchorPtsMs = chunkPtsMs
@@ -576,8 +613,7 @@ internal class SherpaTranscriber {
     companion object {
         private const val VadWindowSize = 512
         private const val AnchorLeadMs = 15_000L
-        private const val FollowStartSnapMs = 3_000L
-        private const val SeekJumpThresholdMs = 20_000L
+        private const val SeekCoverSlackMs = 5_000L
         private const val EndToleranceMs = 2_500L
         private const val IdlePollMs = 500L
         private const val MinSpeechSamples = AudioPcmDecoder.TargetSampleRate / 5

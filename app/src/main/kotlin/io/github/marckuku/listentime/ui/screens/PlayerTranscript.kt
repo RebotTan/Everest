@@ -377,38 +377,17 @@ private fun GeneratedTranscriptContent(
                 }
             }
         }
-        is EpisodeTranscriptionState.Running -> {
-            val correctedCues = remember(state.cues, glossaryEntries) {
-                GlossaryCorrector.applyToCues(state.cues, glossaryEntries)
+        is EpisodeTranscriptionState.Running, is EpisodeTranscriptionState.Ready -> {
+            val isRunning = state is EpisodeTranscriptionState.Running
+            val waitingForAudio = (state as? EpisodeTranscriptionState.Running)?.waitingForAudio == true
+            val rawCues = when (state) {
+                is EpisodeTranscriptionState.Running -> state.cues
+                is EpisodeTranscriptionState.Ready -> state.transcript.cues
             }
-            Column(Modifier.fillMaxSize()) {
-                TranscriptStatusStrip(
-                    running = true,
-                    waitingForAudio = state.waitingForAudio,
-                    onCancel = onCancel,
-                )
-                if (state.cues.isEmpty()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                } else {
-                    SyncedCueList(
-                        trackId = trackId,
-                        cues = correctedCues,
-                        positionMs = positionMs,
-                        speakerSeparation = speakerSeparation,
-                        onSeek = onSeek,
-                        onLongPressCue = onLongPressCue,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
-                }
+            val correctedCues = remember(rawCues, glossaryEntries) {
+                GlossaryCorrector.applyToCues(rawCues, glossaryEntries)
             }
-        }
-        is EpisodeTranscriptionState.Ready -> {
-            val correctedCues = remember(state.transcript.cues, glossaryEntries) {
-                GlossaryCorrector.applyToCues(state.transcript.cues, glossaryEntries)
-            }
-            if (correctedCues.isEmpty()) {
+            if (!isRunning && correctedCues.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -425,21 +404,29 @@ private fun GeneratedTranscriptContent(
                     }
                 }
             } else {
+                // Keep Running and Ready in the exact same composition slot so LazyListState and scroll position are
+                // preserved across recognition completion and resume transitions.
                 Column(Modifier.fillMaxSize()) {
                     TranscriptStatusStrip(
-                        running = false,
-                        waitingForAudio = false,
+                        running = isRunning,
+                        waitingForAudio = waitingForAudio,
                         onCancel = onCancel,
                     )
-                    SyncedCueList(
-                        trackId = trackId,
-                        cues = correctedCues,
-                        positionMs = positionMs,
-                        speakerSeparation = speakerSeparation,
-                        onSeek = onSeek,
-                        onLongPressCue = onLongPressCue,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+                    if (correctedCues.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    } else {
+                        SyncedCueList(
+                            trackId = trackId,
+                            cues = correctedCues,
+                            positionMs = positionMs,
+                            speakerSeparation = speakerSeparation,
+                            onSeek = onSeek,
+                            onLongPressCue = onLongPressCue,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }

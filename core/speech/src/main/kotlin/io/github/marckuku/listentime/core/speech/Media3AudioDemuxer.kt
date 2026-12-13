@@ -126,6 +126,43 @@ internal class Media3AudioDemuxer private constructor(
         return true
     }
 
+    /**
+     * Picks the earliest start timestamp in `[minAllowedStartMs, desiredStartMs]` whose byte range up to
+     * [desiredStartMs] is already completely cached locally, so normal start-from-0 playback never drops the opening
+     * seconds even if ASR begins a few seconds later, while mid-episode resumes/seeks never step into uncached holes.
+     */
+    fun resolveCachedStartMs(
+        desiredStartMs: Long,
+        minAllowedStartMs: Long,
+        isByteRangeCached: (startPos: Long, endPos: Long) -> Boolean,
+    ): Long {
+        val clampedDesired = desiredStartMs.coerceAtLeast(0L)
+        val floorMs = minAllowedStartMs.coerceIn(0L, clampedDesired)
+        if (clampedDesired <= floorMs) return clampedDesired
+        val map = seekMap ?: return clampedDesired
+        if (!map.isSeekable) return clampedDesired
+
+        val targetByte = map.getSeekPoints(clampedDesired * 1000L).first.position
+        val candidates = ArrayList<Long>(5)
+        if (clampedDesired <= FullHeadSnapWindowMs && floorMs == 0L) {
+            candidates += 0L
+        }
+        for (lead in CachedBacktrackLeadsMs) {
+            val cand = (clampedDesired - lead).coerceAtLeast(floorMs)
+            if (cand < clampedDesired && cand !in candidates) {
+                candidates += cand
+            }
+        }
+        candidates.sort()
+        for (cand in candidates) {
+            val candByte = map.getSeekPoints(cand * 1000L).first.position
+            if (candByte >= targetByte || isByteRangeCached(candByte, targetByte)) {
+                return cand
+            }
+        }
+        return clampedDesired
+    }
+
     /** Seeks using the exact same [SeekMap.getSeekPoints] first point ExoPlayer uses. */
     fun seekToMs(positionMs: Long) {
         if (positionMs <= 0L) return
@@ -314,6 +351,8 @@ internal class Media3AudioDemuxer private constructor(
         private const val InitialSampleCapacity = 16 * 1024
         private const val ReadScratchSize = 8 * 1024
         private const val MaxPrepareIterations = 4096
+        private const val FullHeadSnapWindowMs = 15_000L
+        private val CachedBacktrackLeadsMs = longArrayOf(10_000L, 5_000L, 2_000L)
 
         fun open(
             source: MediaDataSource,
