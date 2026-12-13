@@ -33,6 +33,8 @@ class EpisodeMediaCache(context: Context) {
         SimpleCache(File(this.context.cacheDir, "episode-media"), evictor, StandaloneDatabaseProvider(this.context))
     }
 
+    internal val liveTap: EpisodeLiveWriteTap by lazy { EpisodeLiveWriteTap(this.context) }
+
     /** How large the cache may grow, in bytes. */
     val limit: Long get() = evictor.limit
 
@@ -59,15 +61,16 @@ class EpisodeMediaCache(context: Context) {
         return cache.isCached(cacheKey, 0L, length)
     }
 
-    /** True when at least one span of [cacheKey] is currently on disk in the local cache. */
-    fun hasCachedData(cacheKey: String): Boolean = cache.getCachedSpans(cacheKey).isNotEmpty()
+    /** True when at least one committed or in-flight cached span of [cacheKey] is currently on disk. */
+    fun hasCachedData(cacheKey: String): Boolean =
+        cache.getCachedSpans(cacheKey).isNotEmpty() || liveTap.hasBytes(cacheKey)
 
     /**
-     * Opens a strictly local [MediaDataSource] backed only by committed disk spans in this cache (zero upstream network
-     * requests and zero lock contention with ExoPlayer's writer).
+     * Opens a strictly local [MediaDataSource] backed only by this disk cache and the active player's in-flight write
+     * mirror (zero upstream network requests and zero lock contention with ExoPlayer's writer).
      *
      * When [followBuffer] is true and the reader reaches an uncached frontier, it waits quietly with 0% CPU until
-     * playback commits more spans (via [Cache.Listener]), [shouldAbort] becomes true (e.g. seek-jump or cancellation),
+     * playback writes more bytes or commits spans, [shouldAbort] becomes true (e.g. seek-jump or cancellation),
      * or [MediaDataSource.close] is called.
      */
     fun openCacheOnlyDataSource(
@@ -75,10 +78,11 @@ class EpisodeMediaCache(context: Context) {
         followBuffer: Boolean,
         shouldAbort: () -> Boolean = { false },
         onWaitingChanged: (Boolean) -> Unit = {},
-    ): MediaDataSource = CacheOnlyMediaDataSource(cache, cacheKey, followBuffer, shouldAbort, onWaitingChanged)
+    ): MediaDataSource = CacheOnlyMediaDataSource(cache, liveTap, cacheKey, followBuffer, shouldAbort, onWaitingChanged)
 
     private class CacheOnlyMediaDataSource(
         private val cache: SimpleCache,
+        private val liveTap: EpisodeLiveWriteTap,
         private val cacheKey: String,
         private val followBuffer: Boolean,
         private val shouldAbort: () -> Boolean,
@@ -101,14 +105,17 @@ class EpisodeMediaCache(context: Context) {
         private var closed = false
         private val waiting = AtomicBoolean(false)
         private val listenerRemoved = AtomicBoolean(false)
+        private var liveListenerToken: Any? = null
+
+        private fun signalNewData() {
+            signalLock.withLock {
+                spanVersion++
+                spanAvailable.signalAll()
+            }
+        }
 
         private val spanListener = object : Cache.Listener {
-            override fun onSpanAdded(cache: Cache, span: CacheSpan) {
-                signalLock.withLock {
-                    spanVersion++
-                    spanAvailable.signalAll()
-                }
-            }
+            override fun onSpanAdded(cache: Cache, span: CacheSpan) = signalNewData()
 
             override fun onSpanRemoved(cache: Cache, span: CacheSpan) = Unit
 
@@ -118,6 +125,7 @@ class EpisodeMediaCache(context: Context) {
         init {
             if (followBuffer) {
                 runCatching { cache.addListener(cacheKey, spanListener) }
+                liveListenerToken = liveTap.addListener(cacheKey, ::signalNewData)
             }
         }
 
@@ -130,8 +138,8 @@ class EpisodeMediaCache(context: Context) {
                     setWaiting(false)
                     return metaLen
                 }
-                // If spans already exist without a Content-Length header, allow MediaExtractor to stream unknown-length audio.
-                if (hasAnyCommittedSpan()) {
+                // If spans or live mirror bytes already exist without a Content-Length header, allow streaming parse.
+                if (hasAnyCommittedSpan() || liveTap.hasBytes(cacheKey)) {
                     setWaiting(false)
                     return -1L
                 }
@@ -180,6 +188,15 @@ class EpisodeMediaCache(context: Context) {
                     continue
                 }
 
+                val maxLiveRead = if (curTotal > 0L) minOf(size.toLong(), curTotal - pos).toInt() else size
+                if (maxLiveRead > 0) {
+                    val liveRead = liveTap.read(cacheKey, pos, buffer, offset, maxLiveRead)
+                    if (liveRead > 0) {
+                        setWaiting(false)
+                        return liveRead
+                    }
+                }
+
                 if (!followBuffer) {
                     closeCurrentFile()
                     return -1
@@ -203,6 +220,8 @@ class EpisodeMediaCache(context: Context) {
             setWaiting(false)
             closeCurrentFile()
             if (followBuffer && listenerRemoved.compareAndSet(false, true)) {
+                liveListenerToken?.let(liveTap::removeListener)
+                liveListenerToken = null
                 runCatching { cache.removeListener(cacheKey, spanListener) }
             }
         }
