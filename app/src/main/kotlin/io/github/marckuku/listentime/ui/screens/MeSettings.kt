@@ -132,7 +132,13 @@ private fun PreferenceChoice(preference: ContentPreference, onSelect: (ContentPr
         Row(horizontalArrangement = Arrangement.spacedBy(PreferenceCellGap)) {
             cells.forEach { option ->
                 val selected = option == preference
-                val label = stringResource(if (option == ContentPreference.Listen) R.string.tab_discover else R.string.tab_music)
+                val label = stringResource(
+                    when (option) {
+                        ContentPreference.Listen -> R.string.tab_discover
+                        ContentPreference.Music -> R.string.tab_music
+                        ContentPreference.Book -> R.string.tab_book
+                    },
+                )
                 val tint by animateColorAsState(
                     if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     motion.fastEffectsSpec(), label = "preferenceIcon",
@@ -145,7 +151,11 @@ private fun PreferenceChoice(preference: ContentPreference, onSelect: (ContentPr
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        if (option == ContentPreference.Listen) XmIcons.Outlined.Headphones else XmIcons.Filled.MusicNote,
+                        when (option) {
+                            ContentPreference.Listen -> XmIcons.Outlined.Headphones
+                            ContentPreference.Music -> XmIcons.Filled.MusicNote
+                            ContentPreference.Book -> XmIcons.Outlined.MenuBook
+                        },
                         contentDescription = label, tint = tint,
                     )
                 }

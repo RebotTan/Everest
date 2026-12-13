@@ -99,6 +99,8 @@ class XmApplication : Application(), PlaybackOwner {
     val transcript by lazy { XmlyTranscript(http) }
     /** On-device speech-to-text transcripts, offline recognition pack and per-album glossaries. */
     val speech by lazy { TranscriptManager(this, processScope) }
+    /** Legado-compatible book sources, bookshelf, chapter cache and reader preferences. */
+    val books by lazy { io.github.marckuku.listentime.core.book.BookManager(filesDir) }
     /** Automatically transcribes the active audiobook episode in the foreground when no official manuscript exists. */
     val autoTranscript by lazy {
         io.github.marckuku.listentime.speech.AutoTranscriptCoordinator(

@@ -6,11 +6,11 @@ This application is licensed under the GNU Affero General Public License,
 version 3 or later (SPDX: AGPL-3.0-or-later). See LICENSE. There is no
 warranty.
 
-It is an independent reimplementation of two free software projects. Their
+It is an independent reimplementation of three free software projects. Their
 behaviour is ported rule for rule from their sources; their authors' work is
 what makes this application possible. It is not affiliated with, endorsed by
-or supported by either project, and it is not related to Ximalaya in any way
-beyond speaking their client protocol.
+or supported by any of those projects, and it is not related to Ximalaya in any
+way beyond speaking their client protocol.
 
 XMPlus 1.2.6
     A third-party client for Ximalaya, written in Flutter.
@@ -61,6 +61,22 @@ MusicFree 0.6.2
     core/plugin/src/main/assets/musicfree/packages.js:
         axios, big-integer, buffer, cheerio, compare-versions, crypto-js,
         dayjs, he, qs, webdav, whatwg-url-without-unicode
+
+Legado / Legado with MD3
+    An open-source book-source reader for Android.
+    https://github.com/gedoor/legado
+    https://github.com/HapeLee/legado-with-MD3
+    Licensed under GPL-3.0; combined here under AGPL-3.0-or-later.
+
+    Ported from modules/rhino/ and app/src/main/java/io/legado/app/:
+        modules/rhino/: Rhino script engine wrapper, RhinoClassShutter
+            allowlist and coroutine cancellation
+        model/analyzeRule/ and model/webBook/: Legado v3 BookSource rule
+            parsing (Jsoup CSS, JSONPath, XPath, Regex and embedded JS),
+            URL templates, pagination and JS extension helpers
+
+    No book source, subscription link or book-source site is included with
+    this application.
 
 Source comments mark ported code with:
     Ported rule for rule from the reference implementation; see NOTICE.

@@ -37,6 +37,9 @@ import io.github.marckuku.listentime.browse.RankingsViewModel
 import io.github.marckuku.listentime.browse.RouteStores
 import io.github.marckuku.listentime.browse.SearchViewModel
 import io.github.marckuku.listentime.core.account.AccountsState
+import io.github.marckuku.listentime.core.book.BookManager
+import io.github.marckuku.listentime.core.book.model.Book
+import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackController
@@ -146,6 +149,7 @@ fun XmApp() {
             MusicPlayerDeps(application.music, application.musicLyrics, application.musicCatalog, application.musicLibrary)
         },
         arbiter = remember(application) { application.arbiter },
+        bookManager = application.books,
         updates = application.updates,
         contentPreference = preference,
         onContentPreference = application.contentPreference::set,
@@ -185,6 +189,7 @@ internal fun XmAppContent(
     contentPreference: ContentPreference = ContentPreference.Listen,
     onContentPreference: (ContentPreference) -> Unit = {},
     arbiter: PlaybackArbiter? = null,
+    bookManager: BookManager? = null,
 ) {
     val stack = rememberNavBackStack(AppRoute.Home)
     val navigator = remember(stack, accounts) {
@@ -196,6 +201,7 @@ internal fun XmAppContent(
                 is AppRoute.AlbumPage, is AppRoute.AnchorPage, AppRoute.Player, AppRoute.Plugins, is AppRoute.MusicDetail, is AppRoute.MusicLookup, AppRoute.MusicSearch,
                 AppRoute.Recent, is AppRoute.LibraryPage, is AppRoute.LocalSheet, AppRoute.LibrarySearch,
                 AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.SpeechGlossaries, AppRoute.MusicSettings, AppRoute.About,
+                AppRoute.BookSources, AppRoute.BookSearch, is AppRoute.BookDetail, is AppRoute.BookReader,
                 is AppRoute.Licenses -> Unit
                 else -> accounts?.clearError()
             }
@@ -204,7 +210,9 @@ internal fun XmAppContent(
     // Keep the underlying page and mini player in place while the player slides over them.
     val pages = stack.filterNot { it == AppRoute.Player }
     val isHome = pages.lastOrNull() == AppRoute.Home
+    val isBookReader = pages.lastOrNull() is AppRoute.BookReader
     val isPlayer = stack.lastOrNull() == AppRoute.Player
+    val bookOriginsCache = remember { HashMap<String, List<SearchBook>>() }
     val stateHolder = rememberSaveableStateHolder()
     val security = rememberSensitiveWindow()
     val suite = rememberNavigationSuiteScaffoldState()
@@ -332,6 +340,13 @@ internal fun XmAppContent(
         if (stack.lastOrNull() !is AppRoute.ImportLogin) accounts?.beginImport()
         navigator.push(AppRoute.ImportLogin(identity))
     }
+    fun openBookDetail(book: Book, origins: List<SearchBook> = emptyList()) {
+        if (origins.isNotEmpty()) bookOriginsCache[book.bookUrl] = origins
+        navigator.push(AppRoute.BookDetail(encodeBookRoute(book)))
+    }
+    fun openBookReader(book: Book, chapterIndex: Int = -1) {
+        navigator.push(AppRoute.BookReader(encodeBookRoute(book), chapterIndex))
+    }
 
     val colors = ShortNavigationBarItemDefaults.colors(
         selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -390,7 +405,12 @@ internal fun XmAppContent(
                                     onMusicSettings = { navigator.push(AppRoute.MusicSettings) },
                                     onBackup = { navigator.push(AppRoute.Backup) },
                                     onAbout = { navigator.push(AppRoute.About) },
-                                    contentPreference = contentPreference, onContentPreference = onContentPreference)
+                                    contentPreference = contentPreference, onContentPreference = onContentPreference,
+                                    bookManager = bookManager,
+                                    onBookSources = { navigator.push(AppRoute.BookSources) },
+                                    onBookSearch = { navigator.push(AppRoute.BookSearch) },
+                                    onOpenBookDetail = { b -> openBookDetail(b) },
+                                    onOpenBookReader = { b -> openBookReader(b) })
                             }
                         }
                     }
@@ -588,6 +608,51 @@ internal fun XmAppContent(
                                 avatars = accounts?.avatars.orEmpty())
                         }
                     }
+                    entry<AppRoute.BookSources> {
+                        Surface(Modifier.fillMaxSize()) {
+                            if (bookManager != null) {
+                                BookSourcesScreen(bookManager) { navigator.pop() }
+                            }
+                        }
+                    }
+                    entry<AppRoute.BookSearch> {
+                        Surface(Modifier.fillMaxSize()) {
+                            if (bookManager != null) {
+                                BookSearchScreen(
+                                    bookManager = bookManager,
+                                    onBack = { navigator.pop() },
+                                    onOpenBook = ::openBookDetail,
+                                )
+                            }
+                        }
+                    }
+                    entry<AppRoute.BookDetail> { route ->
+                        Surface(Modifier.fillMaxSize()) {
+                            val book = remember(route.bookJson) { decodeBookRoute(route.bookJson) }
+                            if (bookManager != null && book != null) {
+                                BookDetailScreen(
+                                    initialBook = book,
+                                    bookManager = bookManager,
+                                    initialOrigins = bookOriginsCache[book.bookUrl].orEmpty(),
+                                    onBack = { navigator.pop() },
+                                    onRead = ::openBookReader,
+                                )
+                            }
+                        }
+                    }
+                    entry<AppRoute.BookReader> { route ->
+                        Surface(Modifier.fillMaxSize()) {
+                            val book = remember(route.bookJson) { decodeBookRoute(route.bookJson) }
+                            if (bookManager != null && book != null) {
+                                BookReaderScreen(
+                                    initialBook = book,
+                                    startChapterIndex = route.chapterIndex,
+                                    bookManager = bookManager,
+                                    onBack = { navigator.pop() },
+                                )
+                            }
+                        }
+                    }
                     entry<AppRoute.PhoneLogin> {
                         SensitiveEntry(security) {
                             Surface(Modifier.fillMaxSize()) {
@@ -618,7 +683,9 @@ internal fun XmAppContent(
             var miniQueue by androidx.compose.runtime.saveable.rememberSaveable {
                 androidx.compose.runtime.mutableStateOf<ContentKind?>(null)
             }
-            MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.kind })
+            if (!isBookReader) {
+                MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.kind })
+            }
             if (importing && musicPlayer != null) {
                 ImportSheetSheet(
                     plugins = installedPlugins, library = musicPlayer.library,
@@ -696,13 +763,23 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
     onBackup: () -> Unit = {},
     onAbout: () -> Unit = {},
     contentPreference: ContentPreference = ContentPreference.Listen, onContentPreference: (ContentPreference) -> Unit = {},
-    libraryTab: (@Composable () -> Unit)? = null) {
+    libraryTab: (@Composable () -> Unit)? = null,
+    bookManager: BookManager? = null,
+    onBookSources: () -> Unit = {},
+    onBookSearch: () -> Unit = {},
+    onOpenBookDetail: (Book) -> Unit = {},
+    onOpenBookReader: (Book) -> Unit = {}) {
     val installed = plugins?.plugins?.collectAsStateWithLifecycle()?.value
     holder.SaveableStateProvider(destination.name) {
         when (destination) {
             Destination.Discover -> if (discover != null && categories != null && rankings != null) DiscoverScreen(discover, categories, rankings, hotWords, links) else EmptyTab(destination.label, destination.icon)
             Destination.Music -> MusicScreen(if (plugins == null) emptyList() else installed, onPlugins,
                 source = plugins?.source?.collectAsStateWithLifecycle()?.value, onSource = { plugins?.selectSource(it) }, browse = musicBrowse, onOpenSheet = onOpenSheet, onSearch = onMusicSearch)
+            Destination.Book -> if (bookManager != null) {
+                BookShelfScreen(bookManager, onBookSources, onBookSearch, onOpenBookDetail, onOpenBookReader)
+            } else {
+                EmptyTab(destination.label, destination.icon)
+            }
             Destination.Library -> if (library != null && libraryTab != null) libraryTab() else EmptyTab(destination.label, destination.icon)
             Destination.Me -> {
                 val configuration = LocalConfiguration.current

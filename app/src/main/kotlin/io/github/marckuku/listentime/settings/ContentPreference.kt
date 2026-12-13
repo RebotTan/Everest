@@ -5,8 +5,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Which of the two kinds of content the app puts first. */
-enum class ContentPreference { Listen, Music }
+/** Which of the content kinds the app puts first. */
+enum class ContentPreference { Listen, Music, Book }
 
 /**
  * Whether 听书 or 音乐 comes first: the leftmost tab, the tab the app lands on, and the order of the two cards on 听过.

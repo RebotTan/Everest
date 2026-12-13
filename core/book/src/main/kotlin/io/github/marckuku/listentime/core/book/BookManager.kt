@@ -1,0 +1,392 @@
+package io.github.marckuku.listentime.core.book
+
+import io.github.marckuku.listentime.core.book.engine.BookHttpClient
+import io.github.marckuku.listentime.core.book.engine.BookNetworkUtils
+import io.github.marckuku.listentime.core.book.engine.DEFAULT_BOOK_USER_AGENT
+import io.github.marckuku.listentime.core.book.engine.SourceJsScopeCache
+import io.github.marckuku.listentime.core.book.engine.WebBook
+import io.github.marckuku.listentime.core.book.model.AggregatedSearchBook
+import io.github.marckuku.listentime.core.book.model.Book
+import io.github.marckuku.listentime.core.book.model.BookChapter
+import io.github.marckuku.listentime.core.book.model.BookSource
+import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
+import io.github.marckuku.listentime.core.book.model.ReaderSettings
+import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.book.model.normalizeBookKey
+import io.github.marckuku.listentime.core.book.store.BookSearchHistoryStore
+import io.github.marckuku.listentime.core.book.store.BookSourceStore
+import io.github.marckuku.listentime.core.book.store.BookshelfStore
+import io.github.marckuku.listentime.core.book.store.ChapterCache
+import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Request
+import java.io.File
+
+data class SearchProgress(
+    val results: List<AggregatedSearchBook>,
+    val completedSources: Int,
+    val totalSources: Int,
+    val done: Boolean,
+)
+
+data class SourceTestResult(
+    val ok: Boolean,
+    val hitCount: Int = 0,
+    val sampleTitle: String? = null,
+    val error: String? = null,
+)
+
+/**
+ * High-level coordinator for book sources, bookshelf, search, chapter loading and source switching.
+ */
+class BookManager(rootDir: File) {
+    private val bookDir = File(rootDir, "books").apply { mkdirs() }
+    val sourceStore = BookSourceStore(bookDir)
+    val shelfStore = BookshelfStore(bookDir)
+    val chapterCache = ChapterCache(bookDir)
+    val readerSettingsStore = ReaderSettingsStore(bookDir)
+    val searchHistoryStore = BookSearchHistoryStore(bookDir)
+
+    val sources: StateFlow<List<BookSource>> = sourceStore.sources
+    val shelf: StateFlow<List<Book>> = shelfStore.books
+    val readerSettings: StateFlow<ReaderSettings> = readerSettingsStore.settings
+    val searchHistory: StateFlow<List<String>> = searchHistoryStore.history
+
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun importSourcesFromText(rawJson: String): BookSourceImportResult {
+        val result = sourceStore.importJson(rawJson)
+        return result
+    }
+
+    suspend fun importSourcesFromUrl(url: String): Result<BookSourceImportResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = url.trim()
+            require(BookNetworkUtils.isAbsUrl(trimmed)) { "Invalid URL" }
+            val req = Request.Builder()
+                .url(trimmed)
+                .header("User-Agent", DEFAULT_BOOK_USER_AGENT)
+                .get()
+                .build()
+            val body = BookHttpClient.defaultClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                BookNetworkUtils.decodeResponse(resp, "UTF-8")
+            }
+            sourceStore.importJson(body)
+        }
+    }
+
+    fun removeSource(sourceUrl: String) {
+        SourceJsScopeCache.clear(sourceUrl)
+        sourceStore.remove(sourceUrl)
+    }
+
+    fun setSourceEnabled(sourceUrl: String, enabled: Boolean) {
+        sourceStore.setEnabled(sourceUrl, enabled)
+    }
+
+    suspend fun testSource(source: BookSource, keyword: String? = null): SourceTestResult = withContext(Dispatchers.IO) {
+        val query = keyword?.takeIf { it.isNotBlank() }
+            ?: source.ruleSearch?.checkKeyWord?.takeIf { it.isNotBlank() }
+            ?: "我的" // ui-text: data
+        try {
+            val hits = withTimeoutOrNull(15_000L) {
+                WebBook.searchBook(source, query, page = 1)
+            } ?: return@withContext SourceTestResult(ok = false, error = "timeout")
+            if (hits.isEmpty()) {
+                SourceTestResult(ok = false, hitCount = 0)
+            } else {
+                SourceTestResult(ok = true, hitCount = hits.size, sampleTitle = hits.first().name)
+            }
+        } catch (e: Exception) {
+            SourceTestResult(ok = false, error = e.message)
+        }
+    }
+
+    /**
+     * Concurrently searches enabled text sources and streams progressively aggregated results.
+     */
+    fun searchBooks(keyword: String): Flow<SearchProgress> = channelFlow {
+        val trimmed = keyword.trim()
+        val enabled = sourceStore.enabledTextSources()
+        if (trimmed.isEmpty() || enabled.isEmpty()) {
+            send(SearchProgress(emptyList(), 0, enabled.size, done = true))
+            return@channelFlow
+        }
+        searchHistoryStore.record(trimmed)
+        send(SearchProgress(emptyList(), 0, enabled.size, done = false))
+
+        val semaphore = Semaphore(MAX_SEARCH_CONCURRENCY)
+        val mutex = Mutex()
+        val grouped = LinkedHashMap<String, MutableList<SearchBook>>()
+        var completed = 0
+
+        coroutineScope {
+            enabled.map { src ->
+                async(Dispatchers.IO) {
+                    val items = semaphore.withPermit {
+                        runCatching {
+                            withTimeoutOrNull(12_000L) {
+                                WebBook.searchBook(src, trimmed, page = 1)
+                            }.orEmpty()
+                        }.getOrDefault(emptyList())
+                    }
+                    val snapshot = mutex.withLock {
+                        completed++
+                        for (item in items) {
+                            val key = normalizeBookKey(item.name, item.author)
+                            val bucket = grouped.getOrPut(key) { ArrayList() }
+                            if (bucket.none { it.origin == item.origin && it.bookUrl == item.bookUrl }) {
+                                bucket.add(item)
+                            }
+                        }
+                        val sorted = grouped.values
+                            .map { list -> AggregatedSearchBook(primary = list.first(), origins = list.toList()) }
+                            .sortedWith(
+                                compareByDescending<AggregatedSearchBook> { relevanceScore(it.name, it.author, trimmed) }
+                                    .thenByDescending { it.origins.size },
+                            )
+                        SearchProgress(sorted, completed, enabled.size, done = completed >= enabled.size)
+                    }
+                    send(snapshot)
+                }
+            }.awaitAll()
+        }
+    }
+
+    suspend fun loadBookInfo(book: Book): Result<Book> = withContext(Dispatchers.IO) {
+        val source = sourceStore.get(book.origin)
+            ?: return@withContext Result.failure(IllegalStateException("Book source not found"))
+        runCatching {
+            val updated = WebBook.getBookInfo(source, book)
+            if (shelfStore.isOnShelf(updated.bookUrl)) {
+                shelfStore.save(updated)
+            }
+            updated
+        }
+    }
+
+    suspend fun loadChapters(book: Book, forceRefresh: Boolean = false): Result<List<BookChapter>> =
+        withContext(Dispatchers.IO) {
+            if (!forceRefresh) {
+                val cached = shelfStore.readChapters(book.bookUrl)
+                if (cached.isNotEmpty()) return@withContext Result.success(cached)
+            }
+            val source = sourceStore.get(book.origin)
+                ?: return@withContext Result.failure(IllegalStateException("Book source not found"))
+            runCatching {
+                var target = book
+                if (target.tocUrl.isBlank() && source.ruleBookInfo?.tocUrl?.isNotBlank() == true) {
+                    target = WebBook.getBookInfo(source, target)
+                }
+                val chapters = WebBook.getChapterList(source, target)
+                if (chapters.isNotEmpty()) {
+                    shelfStore.writeChapters(book.bookUrl, chapters)
+                    if (shelfStore.isOnShelf(book.bookUrl)) {
+                        shelfStore.save(
+                            target.copy(
+                                totalChapterNum = chapters.size,
+                                latestChapterTitle = chapters.lastOrNull()?.title ?: target.latestChapterTitle,
+                            ),
+                        )
+                    }
+                }
+                chapters
+            }
+        }
+
+    suspend fun loadChapterContent(
+        book: Book,
+        chapter: BookChapter,
+        chapters: List<BookChapter>,
+        forceRefresh: Boolean = false,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (!forceRefresh) {
+            chapterCache.read(book.bookUrl, chapter)?.let { cached ->
+                prefetchAhead(book, chapter.index, chapters)
+                return@withContext Result.success(cached)
+            }
+        }
+        val source = sourceStore.get(book.origin)
+            ?: return@withContext Result.failure(IllegalStateException("Book source not found"))
+        val nextUrl = chapters.getOrNull(chapter.index + 1)?.url
+        runCatching {
+            val content = WebBook.getChapterContent(source, book, chapter, nextUrl)
+            if (content.isNotBlank()) {
+                chapterCache.write(book.bookUrl, chapter, content)
+            }
+            prefetchAhead(book, chapter.index, chapters)
+            content
+        }
+    }
+
+    private fun prefetchAhead(book: Book, currentIndex: Int, chapters: List<BookChapter>) {
+        val source = sourceStore.get(book.origin) ?: return
+        val targets = (1..PREFETCH_CHAPTERS).mapNotNull { offset ->
+            chapters.getOrNull(currentIndex + offset)?.takeIf { !it.isVolume && !chapterCache.has(book.bookUrl, it) }
+        }
+        if (targets.isEmpty()) return
+        prefetchScope.launch {
+            for (ch in targets) {
+                val nextUrl = chapters.getOrNull(ch.index + 1)?.url
+                runCatching {
+                    val text = WebBook.getChapterContent(source, book, ch, nextUrl)
+                    if (text.isNotBlank()) chapterCache.write(book.bookUrl, ch, text)
+                }
+            }
+        }
+    }
+
+    /**
+     * Searches other enabled text sources for matching books to enable one-tap source switching.
+     */
+    fun findSwitchSources(book: Book): Flow<List<SearchBook>> = channelFlow {
+        val enabled = sourceStore.enabledTextSources()
+        val targetKey = normalizeBookKey(book.name, book.author)
+        val targetNameKey = normalizeBookKey(book.name, "")
+        val semaphore = Semaphore(MAX_SEARCH_CONCURRENCY)
+        val mutex = Mutex()
+        val found = ArrayList<SearchBook>()
+
+        coroutineScope {
+            enabled.map { src ->
+                async(Dispatchers.IO) {
+                    val items = semaphore.withPermit {
+                        runCatching {
+                            withTimeoutOrNull(10_000L) {
+                                WebBook.searchBook(src, book.name, page = 1)
+                            }.orEmpty()
+                        }.getOrDefault(emptyList())
+                    }
+                    val match = items.firstOrNull { normalizeBookKey(it.name, it.author) == targetKey }
+                        ?: items.firstOrNull { normalizeBookKey(it.name, "") == targetNameKey }
+                    if (match != null) {
+                        val snapshot = mutex.withLock {
+                            if (found.none { it.origin == match.origin && it.bookUrl == match.bookUrl }) {
+                                found.add(match)
+                            }
+                            found.toList()
+                        }
+                        send(snapshot)
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    /**
+     * Switches [currentBook] to [target] source and maps the reader to the best matching chapter.
+     */
+    suspend fun switchSource(
+        currentBook: Book,
+        target: SearchBook,
+        currentChapterTitle: String?,
+    ): Result<Pair<Book, List<BookChapter>>> = withContext(Dispatchers.IO) {
+        val targetSource = sourceStore.get(target.origin)
+            ?: return@withContext Result.failure(IllegalStateException("Target book source not found"))
+        runCatching {
+            val baseBook = target.toBook().copy(
+                addedAt = currentBook.addedAt,
+                durChapterTime = System.currentTimeMillis(),
+                durChapterPos = 0,
+            )
+            val detailed = runCatching { WebBook.getBookInfo(targetSource, baseBook) }.getOrDefault(baseBook)
+            val chapters = WebBook.getChapterList(targetSource, detailed)
+            val matchedIndex = matchChapterIndex(chapters, currentChapterTitle, currentBook.durChapterIndex)
+            val finalBook = detailed.copy(
+                totalChapterNum = chapters.size,
+                durChapterIndex = matchedIndex,
+                durChapterPos = 0,
+                durChapterTitle = chapters.getOrNull(matchedIndex)?.title,
+                latestChapterTitle = chapters.lastOrNull()?.title ?: detailed.latestChapterTitle,
+            )
+            if (shelfStore.isOnShelf(currentBook.bookUrl)) {
+                chapterCache.clearBook(currentBook.bookUrl)
+                shelfStore.replace(currentBook.bookUrl, finalBook)
+            }
+            if (chapters.isNotEmpty()) {
+                shelfStore.writeChapters(finalBook.bookUrl, chapters)
+            }
+            finalBook to chapters
+        }
+    }
+
+    fun addToShelf(book: Book) {
+        shelfStore.save(book.copy(addedAt = System.currentTimeMillis()))
+    }
+
+    fun removeFromShelf(bookUrl: String) {
+        shelfStore.remove(bookUrl)
+        chapterCache.clearBook(bookUrl)
+    }
+
+    fun updateReadingProgress(
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterPos: Int,
+        chapterTitle: String?,
+        totalChapters: Int,
+    ) {
+        shelfStore.updateProgress(bookUrl, chapterIndex, chapterPos, chapterTitle, totalChapters)
+    }
+
+    fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings) {
+        readerSettingsStore.update(transform)
+    }
+
+    private fun matchChapterIndex(
+        chapters: List<BookChapter>,
+        currentTitle: String?,
+        fallbackIndex: Int,
+    ): Int {
+        if (chapters.isEmpty()) return 0
+        val cleanTarget = normalizeChapterTitle(currentTitle)
+        if (cleanTarget.isNotEmpty()) {
+            val exact = chapters.indexOfFirst { normalizeChapterTitle(it.title) == cleanTarget }
+            if (exact >= 0) return exact
+            val partial = chapters.indexOfFirst {
+                val c = normalizeChapterTitle(it.title)
+                c.contains(cleanTarget) || cleanTarget.contains(c)
+            }
+            if (partial >= 0) return partial
+        }
+        return fallbackIndex.coerceIn(0, chapters.lastIndex)
+    }
+
+    private fun normalizeChapterTitle(title: String?): String =
+        title.orEmpty().trim().lowercase().replace(Regex("[\\s\\p{Punct}：:，,。.！？!?（）()【】]"), "")
+
+    private fun relevanceScore(name: String, author: String, query: String): Int {
+        val n = name.lowercase()
+        val a = author.lowercase()
+        val q = query.lowercase()
+        return when {
+            n == q -> 100
+            n.startsWith(q) -> 80
+            n.contains(q) -> 60
+            a == q -> 50
+            a.contains(q) -> 40
+            else -> 10
+        }
+    }
+
+    private companion object {
+        const val MAX_SEARCH_CONCURRENCY = 6
+        const val PREFETCH_CHAPTERS = 2
+    }
+}

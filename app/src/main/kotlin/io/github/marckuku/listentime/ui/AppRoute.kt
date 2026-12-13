@@ -53,6 +53,10 @@ internal sealed interface AppRoute : NavKey {
     @Serializable data class Licenses(val license: String? = null) : AppRoute
     @Serializable data object Accounts : AppRoute
     @Serializable data object Plugins : AppRoute
+    @Serializable data object BookSources : AppRoute
+    @Serializable data object BookSearch : AppRoute
+    @Serializable data class BookDetail(val bookJson: String) : AppRoute
+    @Serializable data class BookReader(val bookJson: String, val chapterIndex: Int = -1) : AppRoute
     @Serializable data object PhoneLogin : AppRoute
     @Serializable data class ImportLogin(val recoveryIdentity: String? = null) : AppRoute
 }
