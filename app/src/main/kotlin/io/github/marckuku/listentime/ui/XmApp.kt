@@ -221,9 +221,25 @@ internal fun XmAppContent(
     var finishBookOpen by remember { mutableStateOf(false) }
     LaunchedEffect(finishBookOpen) {
         if (finishBookOpen) {
+            // Wait two frames so NavDisplay commits the instant (EnterTransition.None) switch before removing overlay.
+            withFrameNanos {}
             withFrameNanos {}
             bookTransition = null
             finishBookOpen = false
+        }
+    }
+    // Pre-warm chapter list & current chapter during the 460ms 3D cover-open so text is ready immediately.
+    LaunchedEffect(bookTransition) {
+        val tr = bookTransition
+        if (tr != null && tr.opening && bookManager != null) {
+            runCatching {
+                val chapters = bookManager.loadChapters(tr.book).getOrDefault(emptyList())
+                if (chapters.isNotEmpty()) {
+                    val idx = (if (tr.chapterIndex >= 0) tr.chapterIndex else tr.book.durChapterIndex)
+                        .coerceIn(0, chapters.lastIndex)
+                    bookManager.loadChapterContent(tr.book, chapters[idx], chapters)
+                }
+            }
         }
     }
     val readerSettingsState = bookManager?.readerSettings?.collectAsStateWithLifecycle()
@@ -416,29 +432,38 @@ internal fun XmAppContent(
             Box(Modifier.weight(1f)) {
             NavDisplay(
                 backStack = pages,
-                onBack = { if (!isPlayer) navigator.pop() },
+                onBack = {
+                    if (!isPlayer) {
+                        val readerRoute = pages.lastOrNull() as? AppRoute.BookReader
+                        val readerBook = readerRoute?.let { decodeBookRoute(it.bookJson) }
+                        if (readerBook != null) closeBookReader(readerBook) else navigator.pop()
+                    }
+                },
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), routeDecorator),
                 transitionSpec = {
-                    if (targetState.key is AppRoute.BookReader) {
-                        if (bookTransition != null) EnterTransition.None togetherWith ExitTransition.None
-                        else bookOpenTransform(effects)
+                    if (bookTransition != null || finishBookOpen) {
+                        EnterTransition.None togetherWith ExitTransition.None
                     } else {
                         openTransform(direction, spatial, effects)
                     }
                 },
                 // Back, by gesture from either edge or by button, is the opening slide in reverse (see BackMotion.kt).
                 popTransitionSpec = {
-                    if (initialState.key is AppRoute.BookReader) {
-                        if (bookTransition != null) EnterTransition.None togetherWith ExitTransition.None
-                        else bookCloseTransform(effects)
+                    if (bookTransition != null || finishBookOpen) {
+                        EnterTransition.None togetherWith ExitTransition.None
                     } else {
                         backTransform(direction, spatial, effects)
                     }
                 },
                 predictivePopTransitionSpec = {
-                    if (initialState.key is AppRoute.BookReader) bookCloseTransform(effects)
-                    else backTransform(direction, spatial, effects)
+                    if (bookTransition != null || finishBookOpen) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else if (isBookReader) {
+                        bookCloseTransform(effects)
+                    } else {
+                        backTransform(direction, spatial, effects)
+                    }
                 },
                 entryProvider = entryProvider {
                     entry<AppRoute.Home> {

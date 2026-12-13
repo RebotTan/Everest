@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -396,7 +397,7 @@ internal fun BookOpenOverlay(
             return@LaunchedEffect
         }
         val target = if (transition.opening) 1f else 0f
-        val duration = if (transition.opening) 340 else 300
+        val duration = if (transition.opening) 460 else 420
         progress.animateTo(
             targetValue = target,
             animationSpec = tween(durationMillis = duration, easing = FastOutSlowInEasing),
@@ -404,7 +405,11 @@ internal fun BookOpenOverlay(
         onFinished()
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {},
+    ) {
         val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val fullH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val anchor = coverRegistry[transition.book.bookUrl] ?: transition.fallbackRect
@@ -424,7 +429,7 @@ internal fun BookOpenOverlay(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.28f * p)),
+                .background(Color.Black.copy(alpha = 0.30f * p)),
         )
 
         // Inner reader page expanding cleanly to full screen (exact paper color / background image).
@@ -432,25 +437,25 @@ internal fun BookOpenOverlay(
             modifier = Modifier
                 .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
                 .size(widthDp, heightDp)
-                .shadow(elevation = (10f * (1f - p * 0.6f)).dp, shape = shape)
+                .shadow(elevation = (12f * (1f - p * 0.65f)).dp, shape = shape)
                 .clip(shape),
         ) {
             ReaderPageBackground(palette = palette, modifier = Modifier.fillMaxSize())
-            // Spine crease shadow on the inner page that fades out as the cover swings open.
+            // Spine crease shadow on the inner page that lifts smoothly as the cover swings open.
             Box(
                 Modifier
                     .fillMaxHeight()
-                    .width(24.dp)
+                    .width(28.dp)
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.24f * (1f - p)), Color.Transparent),
+                            colors = listOf(Color.Black.copy(alpha = 0.26f * (1f - p)), Color.Transparent),
                         ),
                     ),
             )
         }
 
-        // 3D hardcover front cover hinged on the left spine edge, swinging open / shut.
-        val coverAlpha = (1f - ((p - 0.52f) / 0.36f)).coerceIn(0f, 1f)
+        // 3D hardcover front cover hinged on the left spine edge, swinging open on entry and shut on exit.
+        val coverAlpha = (1f - ((p - 0.68f) / 0.26f)).coerceIn(0f, 1f)
         if (coverAlpha > 0.01f) {
             Box(
                 modifier = Modifier
@@ -458,7 +463,7 @@ internal fun BookOpenOverlay(
                     .size(widthDp, heightDp)
                     .graphicsLayer {
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                        rotationY = -108f * p
+                        rotationY = -98f * p
                         cameraDistance = 16f * density.density
                         alpha = coverAlpha
                     },

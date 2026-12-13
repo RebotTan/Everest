@@ -863,7 +863,8 @@
     <string name="book_settings_cache_cleared">Chapter cache cleared</string>
     <string name="book_settings_reset_reader">Reset typography</string>
     <string name="book_reader_tab_style">Style</string>
-    <string name="book_reader_tab_typography">Layout</string>
+    <string name="book_reader_tab_typography">Text</string>
+    <string name="book_reader_tab_layout">Layout</string>
     <string name="book_reader_tab_margins">More</string>
     <string name="book_reader_brightness">Brightness</string>
     <string name="book_reader_brightness_auto">System</string>

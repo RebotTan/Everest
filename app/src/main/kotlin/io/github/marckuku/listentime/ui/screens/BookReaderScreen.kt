@@ -852,54 +852,69 @@ private fun PagedChapterSurface(
             pageCount = { totalPagerPages.coerceAtLeast(1) },
         )
 
-        // Track target page independently of settledPage so rapid consecutive taps advance page-by-page smoothly
-        // without waiting for the previous page animation to finish or getting swallowed by HorizontalPager.
+        // Track target page independently of settledPage so rapid consecutive taps finish the in-flight page
+        // cleanly and immediately glide into the next single page without HorizontalPager snapping backward.
         var targetPage by remember(title, pages.size, prevOffset) { mutableIntStateOf(pagerState.currentPage) }
         var turnJob by remember { mutableStateOf<Job?>(null) }
+        var turnAnimating by remember { mutableStateOf(false) }
 
         LaunchedEffect(pagerState.isScrollInProgress, pagerState.settledPage) {
-            if (!pagerState.isScrollInProgress) {
+            if (!pagerState.isScrollInProgress && !turnAnimating) {
                 targetPage = pagerState.settledPage
             }
         }
 
-        fun turnTo(next: Int) {
+        fun turnTo(prevBase: Int, next: Int) {
             val clamped = next.coerceIn(prevOffset, prevOffset + pages.lastIndex)
+            val wasAnimating = turnJob?.isActive == true || turnAnimating
             targetPage = clamped
             turnJob?.cancel()
+            turnAnimating = true
             turnJob = scope.launch {
-                if (settings.pageAnim == PageAnimMode.None) {
-                    pagerState.scrollToPage(clamped)
-                } else {
-                    pagerState.animateScrollToPage(
-                        page = clamped,
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                    )
+                try {
+                    if (settings.pageAnim == PageAnimMode.None) {
+                        pagerState.scrollToPage(clamped)
+                    } else {
+                        if (wasAnimating) {
+                            pagerState.scrollToPage(prevBase.coerceIn(prevOffset, prevOffset + pages.lastIndex))
+                        }
+                        pagerState.animateScrollToPage(
+                            page = clamped,
+                            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                        )
+                    }
+                } finally {
+                    if (targetPage == clamped) {
+                        turnAnimating = false
+                    }
                 }
             }
         }
 
         fun turnPrev() {
-            val base = if (turnJob?.isActive == true) targetPage else pagerState.currentPage
+            val base = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
             if (base > prevOffset) {
-                turnTo(base - 1)
+                turnTo(base, base - 1)
             } else {
                 turnJob?.cancel()
+                turnAnimating = false
                 onPrevChapter()
             }
         }
 
         fun turnNext() {
-            val base = if (turnJob?.isActive == true) targetPage else pagerState.currentPage
+            val base = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
             if (base < prevOffset + pages.lastIndex) {
-                turnTo(base + 1)
+                turnTo(base, base + 1)
             } else {
                 turnJob?.cancel()
+                turnAnimating = false
                 onNextChapter()
             }
         }
 
         val latestChromeVisible by rememberUpdatedState(chromeVisible)
+        val latestTurnAnimating by rememberUpdatedState(turnAnimating)
         val latestTurnPrev by rememberUpdatedState(::turnPrev)
         val latestTurnNext by rememberUpdatedState(::turnNext)
         val latestToggleChrome by rememberUpdatedState(onToggleChrome)
@@ -978,11 +993,17 @@ private fun PagedChapterSurface(
                         val downId = down.id
                         val downPos = down.position
                         val downTime = System.currentTimeMillis()
+                        // If a tap-turn animation is currently mid-flight, consume the pointer in Initial pass so
+                        // HorizontalPager's internal scrollable cannot intercept it and snap backward on pointer up.
+                        val interceptedMidTurn = latestTurnAnimating
+                        if (interceptedMidTurn) {
+                            down.consume()
+                        }
                         var isTap = true
                         var triggeredLongPress = false
                         val longPressJob = scope.launch {
                             delay(380L)
-                            if (isTap && !latestChromeVisible) {
+                            if (isTap && !latestChromeVisible && !interceptedMidTurn) {
                                 val boxes = latestCharBoxes
                                 val hit = findNearestCharIndex(boxes, downPos, longPressMaxDistPx)
                                 if (hit >= 0) {
@@ -1001,6 +1022,9 @@ private fun PagedChapterSurface(
                                     longPressJob.cancel()
                                 }
                                 val change = ev.changes.firstOrNull { it.id == downId } ?: break
+                                if (interceptedMidTurn) {
+                                    change.consume()
+                                }
                                 if ((change.position - downPos).getDistance() > slop) {
                                     isTap = false
                                     longPressJob.cancel()

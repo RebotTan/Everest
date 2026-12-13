@@ -4,6 +4,7 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +43,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
@@ -57,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -147,6 +151,7 @@ internal fun BookReaderSettingsSheet(
     val tabLabels = listOf(
         R.string.book_reader_tab_style,
         R.string.book_reader_tab_typography,
+        R.string.book_reader_tab_layout,
         R.string.book_reader_tab_margins,
     )
 
@@ -157,49 +162,69 @@ internal fun BookReaderSettingsSheet(
                 .padding(bottom = 16.dp),
         ) {
             PrimaryTabRow(selectedTabIndex = selectedTab, containerColor = Color.Transparent, divider = {}) {
-                tabLabels.forEachIndexed { idx, labelRes ->
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text(stringResource(labelRes)) },
-                    )
+                CompositionLocalProvider(LocalRippleConfiguration provides null) {
+                    tabLabels.forEachIndexed { idx, labelRes ->
+                        Tab(
+                            selected = selectedTab == idx,
+                            onClick = { selectedTab = idx },
+                            text = { Text(stringResource(labelRes), maxLines = 1) },
+                        )
+                    }
                 }
             }
             val tabScroll = tabLabels.map { rememberScrollState() }
-            Column(
+            val activeScroll = tabScroll[selectedTab]
+            val panelBg = MaterialTheme.colorScheme.surfaceContainerLow
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(360.dp)
-                    .verticalScroll(tabScroll[selectedTab])
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()),
             ) {
-                when (selectedTab) {
-                    0 -> ReaderStyleTab(
-                        settings = settings,
-                        onUpdate = onUpdate,
-                        onEditPreset = { preset ->
-                            creatingNewPreset = false
-                            editingPreset = preset
-                        },
-                        onCreatePreset = {
-                            val active = settings.activePreset()
-                            creatingNewPreset = true
-                            editingPreset = ReaderThemePreset(
-                                id = "custom_${System.currentTimeMillis()}",
-                                name = "",
-                                textColor = active?.textColor ?: 0xFF2B2620L,
-                                bgColor = active?.bgColor ?: 0xFFF8F4ECL,
-                                bgImagePath = active?.bgImagePath,
-                                bgDimAlpha = active?.bgDimAlpha ?: 0.14f,
-                                isDark = active?.isDark ?: false,
-                                builtIn = false,
-                            )
-                        },
-                        onManagePresets = { managingPresets = true },
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(activeScroll)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (selectedTab) {
+                        0 -> ReaderStyleTab(
+                            settings = settings,
+                            onUpdate = onUpdate,
+                            onEditPreset = { preset ->
+                                creatingNewPreset = false
+                                editingPreset = preset
+                            },
+                            onCreatePreset = {
+                                val active = settings.activePreset()
+                                creatingNewPreset = true
+                                editingPreset = ReaderThemePreset(
+                                    id = "custom_${System.currentTimeMillis()}",
+                                    name = "",
+                                    textColor = active?.textColor ?: 0xFF2B2620L,
+                                    bgColor = active?.bgColor ?: 0xFFF8F4ECL,
+                                    bgImagePath = active?.bgImagePath,
+                                    bgDimAlpha = active?.bgDimAlpha ?: 0.14f,
+                                    isDark = active?.isDark ?: false,
+                                    builtIn = false,
+                                )
+                            },
+                            onManagePresets = { managingPresets = true },
+                        )
+                        1 -> ReaderTypographyTab(settings, onUpdate)
+                        2 -> ReaderLayoutTab(settings, onUpdate)
+                        else -> ReaderMoreTab(settings, onUpdate)
+                    }
+                }
+                if (activeScroll.canScrollForward) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, panelBg))),
                     )
-                    1 -> ReaderTypographyTab(settings, onUpdate)
-                    else -> ReaderMarginsAndMoreTab(settings, onUpdate)
                 }
             }
         }
@@ -595,10 +620,19 @@ private fun ReaderTypographyTab(
             onChange = { v -> onUpdate { it.copy(letterSpacingEm = (v * 100f).roundToInt() / 100f) } },
         )
     }
+}
 
+@Composable
+private fun ReaderLayoutTab(
+    settings: ReaderSettings,
+    onUpdate: ((ReaderSettings) -> ReaderSettings) -> Unit,
+) {
     SheetSectionCard {
-        Text(stringResource(R.string.book_reader_indent), style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(vertical = 8.dp))
+        Text(
+            stringResource(R.string.book_reader_indent),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
         val labels = listOf(R.string.book_reader_indent_none, R.string.book_reader_indent_one, R.string.book_reader_indent_two)
         ReaderChoices(
             options = labels.indices.toList(),
@@ -606,7 +640,7 @@ private fun ReaderTypographyTab(
             label = { stringResource(labels[it]) },
             onSelect = { indent -> onUpdate { it.copy(paragraphIndent = indent) } },
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         ReaderSwitchRow(
             label = stringResource(R.string.book_reader_justify),
             checked = settings.justifyText,
@@ -618,13 +652,7 @@ private fun ReaderTypographyTab(
             onCheckedChange = { checked -> onUpdate { it.copy(titleCenter = checked) } },
         )
     }
-}
 
-@Composable
-private fun ReaderMarginsAndMoreTab(
-    settings: ReaderSettings,
-    onUpdate: ((ReaderSettings) -> ReaderSettings) -> Unit,
-) {
     SheetSectionCard {
         ReaderSliderRow(
             label = stringResource(R.string.book_reader_margin_horizontal),
@@ -648,7 +676,13 @@ private fun ReaderMarginsAndMoreTab(
             onChange = { v -> onUpdate { it.copy(bottomPaddingDp = v.roundToInt().toFloat()) } },
         )
     }
+}
 
+@Composable
+private fun ReaderMoreTab(
+    settings: ReaderSettings,
+    onUpdate: ((ReaderSettings) -> ReaderSettings) -> Unit,
+) {
     SheetSectionCard {
         ReaderSwitchRow(
             label = stringResource(R.string.book_settings_volume_turn),
