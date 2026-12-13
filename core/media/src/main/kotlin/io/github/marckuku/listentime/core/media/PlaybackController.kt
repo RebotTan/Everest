@@ -76,10 +76,12 @@ class PlaybackController(
         var observation: PlaybackProgress? = null
         /** Set once audible playback has actually run on this source (survives cloud-restore observation resets). */
         var everPlayed = false
+        // A skipped outro finishes the episode while ExoPlayer is still READY at the skip point.
+        var finished = false
         var guardingEnd = false
         var checkpoint: PlaybackProgress? = null
         var checkpointAt = SystemClock.elapsedRealtime()
-        /** Set once the listener chose to hear the outro by seeking into it, or once the outro ended the episode. */
+        /** Set when the listener chose to hear the outro by seeking into it. */
         var skipOff = false
         /**
          * Where the listener chose to start (a retry, a resume after the service restarted, a bookmark), until they seek.
@@ -137,13 +139,14 @@ class PlaybackController(
     private var clock: Job? = null
     private var sampling: Job? = null
     private var opened: OpenSource? = null
-    // An ended item left on ExoPlayer until the next authorized item can replace it.
+    // A paused item left on ExoPlayer until the next authorized item can replace it.
     private var retainedMediaId: String? = null
     private var cloudRestore: Job? = null
+    private var startupWatch: Job? = null
     private var cloudIntent = 0L
     /** Overlaps ExoPlayer's asynchronous lock release and acquisition on either side of a transition. */
     private var transitionWakeLock: TransitionWakeLock? = null
-    /** True from the instant STATE_ENDED fires until auto-advance hands off to open() or stops at album end. */
+    /** True from episode completion until auto-advance hands off to open() or stops at album end. */
     private var autoAdvancing = false
     private var restoreProgressOnRetry = false
 
@@ -163,6 +166,7 @@ class PlaybackController(
             if (reason != Player.DISCONTINUITY_REASON_SEEK) return
             // Seeks from system controls can arrive here without going through seekTo().
             cancelCloudRestore()
+            if (!autoAdvancing) source.finished = false
             if (source.observation == null) source.startPositionMs = newPosition.positionMs
         }
 
@@ -178,7 +182,7 @@ class PlaybackController(
                     }
                 }
                 // Already on the application looper. Revoke admission before another event can finish this item.
-                admitted && player.playbackState == Player.STATE_ENDED -> finishEpisode()
+                admitted && player.playbackState == Player.STATE_ENDED -> finishEpisode("player")
                 admitted && player.playbackState == Player.STATE_READY -> {
                     val becameReady = events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
                     opened?.let { guardEpisodeEnd(player, it, becameReady) }
@@ -213,11 +217,13 @@ class PlaybackController(
                     if (admitted && player.isPlaying) opened?.let { source ->
                         observeProgress(player, source)
                         checkpointProgress(source)
-                        // Read ahead first: the outro skip jumps to the last frame, and the episode is over in the
-                        // same tick. Reading it from the position the listener reached is the last chance to start.
+                        val end = source.endAt(player.duration, player.currentPosition)
+                        if (end != null) {
+                            finishEpisode(end)
+                            return@let
+                        }
                         guardEpisodeEnd(player, source)
                         prefetchNext(player, source)
-                        skipOutro(player, source)
                         if (cloudRestore == null && player.playbackState == Player.STATE_READY) {
                             val selection = mutableState.value.selection
                             val position = source.observation?.positionMs
@@ -239,7 +245,9 @@ class PlaybackController(
     internal fun detach(player: ExoPlayer) {
         if (engine.value !== player) return
         queueCoordinator.cancelWork()
-        val position = if (isCurrent(player)) player.currentPosition.coerceAtLeast(0) else mutableState.value.positionMs
+        val position = if (isCurrent(player) && opened?.finished != true) {
+            player.currentPosition.coerceAtLeast(0)
+        } else mutableState.value.positionMs
         val request = supersede()
         player.removeListener(listener)
         engine.value = null
@@ -540,6 +548,7 @@ class PlaybackController(
             currentCoroutineContext().ensureActive()
             val target = restart ?: if (current.phase == PlaybackPhase.Ended) 0L else null
             if (target != null) {
+                source.finished = false
                 val begin = if (target == 0L) introStart(0L, current.durationMs) else target
                 source.observation = null
                 source.everPlayed = false
@@ -564,7 +573,8 @@ class PlaybackController(
         if (current.selection == null || (!current.wantsToPlay && !admitted)) return
         val request = supersede()
         if (retainedMediaId != null) clearSource()
-        mutableState.value = mutableState.value.copy(phase = PlaybackPhase.Paused, wantsToPlay = false)
+        val phase = if (opened?.finished == true) PlaybackPhase.Ended else PlaybackPhase.Paused
+        mutableState.value = mutableState.value.copy(phase = phase, wantsToPlay = false)
         completeCommand(request) { settleCurrent() }
     }
 
@@ -738,16 +748,18 @@ class PlaybackController(
         if (nearEnd) transitionWakeLock?.acquire() else transitionWakeLock?.release()
     }
 
-    /** Reaching the outro ends the episode the way its last frame would. */
-    private fun skipOutro(player: ExoPlayer, source: OpenSource) {
+    /**
+     * The clock only calls this for active playback. Like XMPlus, finish at the actual duration or
+     * the configured outro without seeking there: a seek could stall on an uncached final range.
+     */
+    private fun OpenSource.endAt(durationMs: Long, positionMs: Long): String? {
+        if (!everPlayed || durationMs <= 0) return null
+        if (positionMs >= durationMs) return "duration"
         val skip = mutableSkip.value
-        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
-        if (source.skipOff || skip.outroSeconds == 0 || cloudRestore != null || !skipApplies(duration, skip)) return
-        val outroStart = duration - skip.outroSeconds * 1_000L
-        if (source.chosenStartMs?.let { it >= outroStart } == true || player.currentPosition < outroStart) return
-        source.skipOff = true
-        if (!sleepController.atEpisodeEnd) transitionWakeLock?.acquire()
-        player.seekTo(duration)
+        if (skipOff || cloudRestore != null || skip.outroSeconds == 0 || !skipApplies(durationMs, skip)) return null
+        val outroStart = durationMs - skip.outroSeconds * 1_000L
+        if (chosenStartMs?.let { it >= outroStart } == true) return null
+        return if (positionMs >= outroStart) "outro" else null
     }
 
     /** Sets the intro and outro of an album. For the loaded album a listener still inside a new intro moves past it. */
@@ -861,7 +873,10 @@ class PlaybackController(
         stopMusic()
         // Resolving can span multiple 25 s API attempts plus the final quota check.
         transitionWakeLock?.acquire(OpenWakeTimeoutMs)
-        val handoff = autoAdvancing && engine.value?.let { isCurrent(it) && it.playbackState == Player.STATE_ENDED } == true
+        val handoff = autoAdvancing && opened?.finished == true && engine.value?.let(::isCurrent) == true
+        val replacingBuffer = refreshing != null && refreshing === opened &&
+            engine.value?.let { isCurrent(it) && it.playbackState == Player.STATE_BUFFERING } == true
+        if (replacingBuffer) mutableState.value = mutableState.value.copy(phase = PlaybackPhase.Preparing)
         val request = supersede()
         // What was read ahead was read for another album: left alone it would keep arriving for nothing.
         prefetcher.dropIfDifferentAlbum(selection.album.id)
@@ -873,7 +888,7 @@ class PlaybackController(
             mutableVolume.value = it.volume
         }
         restoreProgressOnRetry = position == null
-        if (handoff) {
+        if (handoff || replacingBuffer) {
             // stop() abandons audio focus and clearMediaItems() removes the session timeline.
             // Ignore the old item's callbacks while resolving, but keep its place until setMediaItem.
             retainedMediaId = opened?.mediaId
@@ -984,8 +999,36 @@ class PlaybackController(
                 "open ready track=${selection.track.id} mode=$resolveMode metered=${resolved.requiresListeningTime} " +
                     "lock=${lockWaitMs}ms settle=${settleMs}ms resolve=${resolveMs}ms meter=${meterMs}ms",
             )
+            if (handoff && resolved === ahead && request == revision) {
+                watchPrefetchedStart(player, source, selection)
+            }
             if (position == null && credentials != null && cloudIntent == restoreIntent) {
                 restoreCloudProgress(player, source, credentials, selection.album.id, local)
+            }
+        }
+    }
+
+    // A prefetch can succeed long before its URL is needed. If the network then changes,
+    // ExoPlayer may spend multiple read timeouts retrying the stale URL without a player error.
+    // Only a prefetched handoff gets this watch. Its replacement always resolves from scratch.
+    private fun watchPrefetchedStart(player: ExoPlayer, source: OpenSource, selection: PlaybackSelection) {
+        startupWatch = scope.launch {
+            var buffered = player.bufferedPosition
+            var lastProgress = SystemClock.elapsedRealtime()
+            while (true) {
+                delay(1_000)
+                if (!admitted || opened !== source || !isCurrent(player) || source.everPlayed ||
+                    !player.playWhenReady || player.playerError != null || player.playbackState != Player.STATE_BUFFERING
+                ) return@launch
+                val now = SystemClock.elapsedRealtime()
+                if (player.bufferedPosition != buffered || player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                    buffered = player.bufferedPosition
+                    lastProgress = now
+                } else if (now - lastProgress >= PrefetchStallMs) {
+                    Log.w(Tag, "prefetched audio stalled track=${selection.track.id}, resolving again")
+                    open(selection, player.currentPosition.coerceAtLeast(0), refreshing = source)
+                    return@launch
+                }
             }
         }
     }
@@ -1077,6 +1120,8 @@ class PlaybackController(
         revision++
         autoAdvancing = advancing
         command?.cancel()
+        startupWatch?.cancel()
+        startupWatch = null
         // What was read ahead is kept: the next episode is opened right after this, and it is the reason for reading it.
         prefetcher.resetTrigger()
         mute()
@@ -1231,15 +1276,20 @@ class PlaybackController(
         }
     }
 
-    private fun finishEpisode() {
+    private fun finishEpisode(reason: String) {
+        val source = opened ?: return
+        if (!admitted || source.finished) return
         val advanceIntent = queueCoordinator.currentIntent
         // Restoring a position at the exact end can report ENDED before any audio plays.
-        val played = opened?.let { it.everPlayed || it.observation != null } == true
+        val played = source.everPlayed || source.observation != null
         val sleepAtEnd = played && sleepController.consumeEpisodeEnd()
         val shouldAdvance = played && !sleepAtEnd
-        if (played) opened?.let(::recordFinished)
+        if (played) {
+            source.finished = true
+            recordFinished(source)
+        }
         if (shouldAdvance) transitionWakeLock?.acquire(OpenWakeTimeoutMs) else transitionWakeLock?.release()
-        Log.i(Tag, "episode ended track=${opened?.authorization?.track?.id} played=$played sleep=$sleepAtEnd")
+        Log.i(Tag, "episode ended track=${source.authorization.track.id} reason=$reason played=$played sleep=$sleepAtEnd")
         val request = supersede(advancing = shouldAdvance)
         val current = mutableState.value
         mutableState.value = current.copy(
@@ -1287,12 +1337,14 @@ class PlaybackController(
         if (current.phase == PlaybackPhase.Preparing || current.phase == PlaybackPhase.Failed) return
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 } ?: current.durationMs
         val phase = when {
-            player.playbackState == Player.STATE_ENDED -> PlaybackPhase.Ended
+            opened?.finished == true || player.playbackState == Player.STATE_ENDED -> PlaybackPhase.Ended
             player.isPlaying -> PlaybackPhase.Playing
             player.playWhenReady && player.playbackState == Player.STATE_BUFFERING -> PlaybackPhase.Buffering
             else -> PlaybackPhase.Paused
         }
-        val position = player.currentPosition.coerceAtLeast(0).let { if (duration > 0) it.coerceAtMost(duration) else it }
+        val position = if (opened?.finished == true) duration else {
+            player.currentPosition.coerceAtLeast(0).let { if (duration > 0) it.coerceAtMost(duration) else it }
+        }
         mutableState.value = current.copy(
             phase = phase, wantsToPlay = admitted && player.playWhenReady && phase != PlaybackPhase.Ended, positionMs = position,
             durationMs = duration, canSeek = duration > 0 && player.isCurrentMediaItemSeekable,
@@ -1343,6 +1395,7 @@ class PlaybackController(
     private companion object {
         const val Tag = "PlaybackController"
         const val MaxAuthorizationRefreshes = 3
+        const val PrefetchStallMs = 25_000L
         const val OpenWakeTimeoutMs = 90_000L
         const val EndGuardMs = 2_000L
         const val ProgressIntervalMs = 5_000L
