@@ -46,12 +46,16 @@ internal data class TranscriptionResult(
 internal class SherpaTranscriber {
     private val engineLock = Mutex()
     private var loadedPaths: SpeechModelPaths? = null
+    private var loadedSpeakerPaths: SpeakerModelPaths? = null
     private var recognizer: OfflineRecognizer? = null
     private var vad: Vad? = null
+    private var diarizer: SpeakerDiarizer? = null
     private var hotwordsFormatter: HotwordsFormatter? = null
 
     suspend fun transcribe(
         paths: SpeechModelPaths,
+        speakerPaths: SpeakerModelPaths? = null,
+        voiceTracker: AlbumVoiceTracker? = null,
         input: AudioPcmDecoder.Input,
         anchorPositionMs: Long,
         existingCues: List<TranscriptCue>,
@@ -62,10 +66,28 @@ internal class SherpaTranscriber {
         glossaryProvider: () -> List<GlossaryEntry>,
         onProgress: suspend (TranscriptionProgress) -> Unit,
     ): TranscriptionResult = engineLock.withLock {
-        val engine = ensureLoaded(paths)
+        val engine = ensureLoaded(paths, speakerPaths)
+        val activeDiarizer = if (voiceTracker != null) engine.diarizer else null
+        val cueClusters = HashMap<Long, Int>()
         var mergedCues = existingCues.sortedBy { it.startMs }
         var mergedRanges = TimeRanges.merge(existingRanges)
         var knownDurationMs = existingDurationMs
+
+        fun relabelList(list: List<TranscriptCue>): List<TranscriptCue> {
+            if (voiceTracker == null || cueClusters.isEmpty()) return list
+            var changed = false
+            val updated = list.map { cue ->
+                val clusterId = cueClusters[cue.startMs] ?: return@map cue
+                val (speakerId, tone) = voiceTracker.roleForCluster(clusterId)
+                if (cue.speakerId == speakerId && cue.voiceTone == tone) {
+                    cue
+                } else {
+                    changed = true
+                    cue.copy(speakerId = speakerId, voiceTone = tone)
+                }
+            }
+            return if (changed) updated else list
+        }
 
         // Cache the formatted hotwords string per glossary snapshot so live edits apply on the next segment.
         var lastEntries: List<GlossaryEntry>? = null
@@ -82,6 +104,10 @@ internal class SherpaTranscriber {
         if (!followBuffer) {
             return@withLock runOfflineFull(
                 engine = engine,
+                diarizer = activeDiarizer,
+                voiceTracker = voiceTracker,
+                cueClusters = cueClusters,
+                relabelList = ::relabelList,
                 input = input,
                 anchorPositionMs = anchorPositionMs,
                 initialCues = mergedCues,
@@ -129,6 +155,8 @@ internal class SherpaTranscriber {
             val outcome = runPass(
                 recognizer = engine.recognizer,
                 vad = engine.vad,
+                diarizer = activeDiarizer,
+                voiceTracker = voiceTracker,
                 input = input,
                 startMs = startMs,
                 endMs = nextCoveredStart,
@@ -155,8 +183,15 @@ internal class SherpaTranscriber {
                 onDecodedPts = { ptsMs ->
                     passFrontierMs.accumulateAndGet(ptsMs, ::maxOf)
                 },
-                onCue = { cue ->
+                onCue = { cue, clusterId, narratorChanged ->
+                    if (clusterId != null) cueClusters[cue.startMs] = clusterId
                     passCues += cue
+                    if (narratorChanged) {
+                        mergedCues = relabelList(mergedCues)
+                        val relabeledPass = relabelList(passCues)
+                        passCues.clear()
+                        passCues.addAll(relabeledPass)
+                    }
                     val frontier = passFrontierMs.accumulateAndGet(cue.endMs, ::maxOf)
                     val passRange = TimeRange(startMs, frontier)
                     val liveRanges = TimeRanges.merge(mergedRanges + passRange)
@@ -218,6 +253,10 @@ internal class SherpaTranscriber {
 
     private suspend fun runOfflineFull(
         engine: LoadedEngine,
+        diarizer: SpeakerDiarizer?,
+        voiceTracker: AlbumVoiceTracker?,
+        cueClusters: MutableMap<Long, Int>,
+        relabelList: (List<TranscriptCue>) -> List<TranscriptCue>,
         input: AudioPcmDecoder.Input,
         anchorPositionMs: Long,
         initialCues: List<TranscriptCue>,
@@ -239,6 +278,8 @@ internal class SherpaTranscriber {
             val outcome = runPass(
                 recognizer = engine.recognizer,
                 vad = engine.vad,
+                diarizer = diarizer,
+                voiceTracker = voiceTracker,
                 input = input,
                 startMs = startMs,
                 endMs = endMs,
@@ -246,8 +287,15 @@ internal class SherpaTranscriber {
                 shouldAbort = { false },
                 onWaitingChanged = {},
                 onDecodedPts = { ptsMs -> if (ptsMs > passMaxMs) passMaxMs = ptsMs },
-                onCue = { cue ->
+                onCue = { cue, clusterId, narratorChanged ->
+                    if (clusterId != null) cueClusters[cue.startMs] = clusterId
                     passCues += cue
+                    if (narratorChanged) {
+                        mergedCues = relabelList(mergedCues)
+                        val relabeledPass = relabelList(passCues)
+                        passCues.clear()
+                        passCues.addAll(relabeledPass)
+                    }
                     if (cue.endMs > passMaxMs) passMaxMs = cue.endMs
                     val passRange = TimeRange(startMs, passMaxMs)
                     val liveRanges = TimeRanges.merge(mergedRanges + passRange)
@@ -305,24 +353,30 @@ internal class SherpaTranscriber {
         releaseInternal()
     }
 
+    suspend fun releaseSpeaker() = engineLock.withLock {
+        releaseDiarizerInternal()
+    }
+
     private data class LoadedEngine(
         val recognizer: OfflineRecognizer,
         val vad: Vad,
         val hotwords: HotwordsFormatter,
+        val diarizer: SpeakerDiarizer?,
     )
 
-    private fun ensureLoaded(paths: SpeechModelPaths): LoadedEngine {
+    private fun ensureLoaded(paths: SpeechModelPaths, speakerPaths: SpeakerModelPaths?): LoadedEngine {
+        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         val existingRec = recognizer
         val existingVad = vad
         val existingHotwords = hotwordsFormatter
         if (existingRec != null && existingVad != null && existingHotwords != null && loadedPaths == paths) {
-            return LoadedEngine(existingRec, existingVad, existingHotwords)
+            val activeDiarizer = ensureDiarizerLoaded(speakerPaths, threads)
+            return LoadedEngine(existingRec, existingVad, existingHotwords, activeDiarizer)
         }
         releaseInternal()
         if (!paths.encoder.isFile || !paths.decoder.isFile || !paths.joiner.isFile || !paths.tokens.isFile || !paths.sileroVad.isFile) {
             throw IOException("Speech model files missing")
         }
-        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         val recConfig = OfflineRecognizerConfig(
             modelConfig = OfflineModelConfig(
                 transducer = OfflineTransducerModelConfig(
@@ -366,10 +420,33 @@ internal class SherpaTranscriber {
         vad = createdVad
         hotwordsFormatter = createdHotwords
         loadedPaths = paths
-        return LoadedEngine(createdRec, createdVad, createdHotwords)
+        val activeDiarizer = ensureDiarizerLoaded(speakerPaths, threads)
+        return LoadedEngine(createdRec, createdVad, createdHotwords, activeDiarizer)
+    }
+
+    private fun ensureDiarizerLoaded(speakerPaths: SpeakerModelPaths?, threads: Int): SpeakerDiarizer? {
+        if (speakerPaths == null) {
+            releaseDiarizerInternal()
+            return null
+        }
+        val existing = diarizer
+        if (existing != null && loadedSpeakerPaths == speakerPaths) return existing
+        releaseDiarizerInternal()
+        // Never fail speech transcription if the optional speaker pack fails to load.
+        val created = runCatching { SpeakerDiarizer.load(speakerPaths, threads.coerceAtMost(2)) }.getOrNull()
+        diarizer = created
+        loadedSpeakerPaths = if (created != null) speakerPaths else null
+        return created
+    }
+
+    private fun releaseDiarizerInternal() {
+        runCatching { diarizer?.release() }
+        diarizer = null
+        loadedSpeakerPaths = null
     }
 
     private fun releaseInternal() {
+        releaseDiarizerInternal()
         runCatching { vad?.release() }
         runCatching { recognizer?.release() }
         vad = null
@@ -381,6 +458,8 @@ internal class SherpaTranscriber {
     private suspend fun runPass(
         recognizer: OfflineRecognizer,
         vad: Vad,
+        diarizer: SpeakerDiarizer?,
+        voiceTracker: AlbumVoiceTracker?,
         input: AudioPcmDecoder.Input,
         startMs: Long,
         endMs: Long?,
@@ -388,7 +467,7 @@ internal class SherpaTranscriber {
         shouldAbort: () -> Boolean,
         onWaitingChanged: (Boolean) -> Unit,
         onDecodedPts: (Long) -> Unit,
-        onCue: suspend (TranscriptCue) -> Unit,
+        onCue: suspend (cue: TranscriptCue, clusterId: Int?, narratorChanged: Boolean) -> Unit,
     ): AudioPcmDecoder.DecodeOutcome {
         vad.reset()
         var passAnchorPtsMs = -1L
@@ -403,12 +482,47 @@ internal class SherpaTranscriber {
                 val samples = segment.samples
                 if (samples.size < MinSpeechSamples) continue
                 val baseMs = if (passAnchorPtsMs >= 0L) passAnchorPtsMs else startMs
-                val cueStartMs = baseMs + (segment.start * 1000L) / AudioPcmDecoder.TargetSampleRate
-                val cueDurationMs = (samples.size.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
-                val cueEndMs = cueStartMs + cueDurationMs
-                val text = decodeSegment(recognizer, samples, hotwordsProvider())
-                if (text.isNotEmpty()) {
-                    onCue(TranscriptCue(cueStartMs, cueEndMs, text))
+                val segmentStartMs = baseMs + (segment.start * 1000L) / AudioPcmDecoder.TargetSampleRate
+                val turns = if (diarizer != null && voiceTracker != null) {
+                    diarizer.splitBySpeakerTurns(samples)
+                } else {
+                    listOf(AudioTurn(0, samples.size))
+                }
+                for (turn in turns) {
+                    coroutineContext.ensureActive()
+                    if (turn.sampleCount < MinSpeechSamples) continue
+                    val turnSamples = if (turn.startSample == 0 && turn.endSample == samples.size) {
+                        samples
+                    } else {
+                        samples.copyOfRange(turn.startSample, turn.endSample)
+                    }
+                    val cueStartMs = segmentStartMs + (turn.startSample.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
+                    val cueDurationMs = (turnSamples.size.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
+                    val cueEndMs = cueStartMs + cueDurationMs
+                    val text = decodeSegment(recognizer, turnSamples, hotwordsProvider())
+                    if (text.isEmpty()) continue
+                    if (diarizer != null && voiceTracker != null) {
+                        val embedding = diarizer.extractEmbedding(turnSamples)
+                        val pitchHz = if (embedding != null && cueDurationMs >= AlbumVoiceTracker.MinClassifyDurationMs) {
+                            PitchEstimator.estimateMedianHz(turnSamples)
+                        } else {
+                            null
+                        }
+                        val assignment = voiceTracker.assign(embedding, cueDurationMs, pitchHz)
+                        onCue(
+                            TranscriptCue(
+                                startMs = cueStartMs,
+                                endMs = cueEndMs,
+                                text = text,
+                                speakerId = assignment.speakerId,
+                                voiceTone = assignment.voiceTone,
+                            ),
+                            assignment.clusterId,
+                            assignment.narratorChanged,
+                        )
+                    } else {
+                        onCue(TranscriptCue(cueStartMs, cueEndMs, text), null, false)
+                    }
                 }
             }
         }

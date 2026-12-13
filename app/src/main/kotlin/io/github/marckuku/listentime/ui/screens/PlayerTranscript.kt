@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -43,7 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -64,6 +68,7 @@ import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.TranscriptCue
 import io.github.marckuku.listentime.core.speech.TranscriptError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
+import io.github.marckuku.listentime.core.speech.VoiceTone
 import io.github.marckuku.listentime.ui.components.InlineError
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -124,6 +129,7 @@ internal fun TranscriptPanel(
     val allStates = speech?.states?.collectAsStateWithLifecycle()?.value.orEmpty()
     val episodeSpeech = allStates[trackId] ?: EpisodeTranscriptionState.Idle
     val modelState = speech?.models?.state?.collectAsStateWithLifecycle()?.value ?: ModelDownloadState.NotInstalled
+    val speakerSeparation = speech?.speakerSeparation?.collectAsStateWithLifecycle()?.value ?: false
     val allGlossaries = speech?.glossaries?.glossaries?.collectAsStateWithLifecycle()?.value.orEmpty()
     val glossaryEntries = allGlossaries[albumId]?.entries.orEmpty()
 
@@ -185,6 +191,7 @@ internal fun TranscriptPanel(
                     state = episodeSpeech,
                     modelState = modelState,
                     pendingAutoStart = pendingAutoStart,
+                    speakerSeparation = speakerSeparation,
                     glossaryEntries = glossaryEntries,
                     positionMs = positionMs,
                     onStart = ::triggerTranscribe,
@@ -265,6 +272,7 @@ private fun GeneratedTranscriptContent(
     state: EpisodeTranscriptionState,
     modelState: ModelDownloadState,
     pendingAutoStart: Boolean,
+    speakerSeparation: Boolean,
     glossaryEntries: List<GlossaryEntry>,
     positionMs: Long,
     onStart: () -> Unit,
@@ -388,6 +396,7 @@ private fun GeneratedTranscriptContent(
                         trackId = trackId,
                         cues = correctedCues,
                         positionMs = positionMs,
+                        speakerSeparation = speakerSeparation,
                         onSeek = onSeek,
                         onLongPressCue = onLongPressCue,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -426,6 +435,7 @@ private fun GeneratedTranscriptContent(
                         trackId = trackId,
                         cues = correctedCues,
                         positionMs = positionMs,
+                        speakerSeparation = speakerSeparation,
                         onSeek = onSeek,
                         onLongPressCue = onLongPressCue,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -487,6 +497,7 @@ private fun SyncedCueList(
     trackId: String,
     cues: List<TranscriptCue>,
     positionMs: Long,
+    speakerSeparation: Boolean,
     onSeek: (Long) -> Unit,
     onLongPressCue: (TranscriptCue) -> Unit,
     modifier: Modifier = Modifier,
@@ -578,17 +589,39 @@ private fun SyncedCueList(
         }
     }
 
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val neutralVoiceColor = MaterialTheme.colorScheme.outline
+
     LazyColumn(
         state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(start = PlayerPagePadding, end = PlayerPagePadding, top = 6.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(keyedCues, key = { it.key }) { item ->
+        itemsIndexed(keyedCues, key = { _, item -> item.key }) { index, item ->
+            val cue = item.cue
             val isActive = item.key == activeKey
+            val isDialogue = speakerSeparation && cue.speakerId > 0 && cue.voiceTone != VoiceTone.Narrator
+            val prevCue = if (index > 0) keyedCues[index - 1].cue else null
+            val prevIsDialogue = prevCue != null && speakerSeparation && prevCue.speakerId > 0 && prevCue.voiceTone != VoiceTone.Narrator
+            val speakerTurnChanged = prevCue != null && (
+                prevIsDialogue != isDialogue ||
+                    (isDialogue && prevCue.speakerId != cue.speakerId)
+                )
+            val barColor = if (isDialogue) {
+                voiceBarColor(
+                    tone = cue.voiceTone,
+                    speakerId = cue.speakerId,
+                    isDark = isDarkSurface,
+                    neutralFallback = neutralVoiceColor,
+                ).copy(alpha = if (isActive) 0.95f else 0.58f)
+            } else {
+                Color.Transparent
+            }
+
             // Keep identical font weight between active and inactive lines so text wrapping never shifts height.
             Text(
-                text = item.cue.text,
+                text = cue.text,
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
                 color = if (isActive) {
                     MaterialTheme.colorScheme.primary
@@ -597,6 +630,27 @@ private fun SyncedCueList(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(top = if (speakerTurnChanged) 6.dp else 0.dp)
+                    .then(
+                        if (isDialogue) {
+                            Modifier
+                                .padding(start = 12.dp)
+                                .drawBehind {
+                                    val strokePx = 2.5.dp.toPx()
+                                    val insetY = 6.dp.toPx().coerceAtMost(size.height * 0.25f)
+                                    val x = -6.dp.toPx()
+                                    drawLine(
+                                        color = barColor,
+                                        start = Offset(x, insetY),
+                                        end = Offset(x, size.height - insetY),
+                                        strokeWidth = strokePx,
+                                        cap = StrokeCap.Round,
+                                    )
+                                }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .clip(MaterialTheme.shapes.medium)
                     .background(
                         if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -604,18 +658,38 @@ private fun SyncedCueList(
                     )
                     .combinedClickable(
                         onClick = {
-                            optimisticSeekMs = item.cue.startMs
+                            optimisticSeekMs = cue.startMs
                             manualBrowseUntilMs = SystemClock.elapsedRealtime() + UserScrollPauseMs
-                            onSeek(item.cue.startMs)
+                            onSeek(cue.startMs)
                         },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongPressCue(item.cue)
+                            onLongPressCue(cue)
                         },
                     )
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
+    }
+}
+
+private val MaleLightPalette = listOf(Color(0xFF2B6FA3), Color(0xFF1E7E78), Color(0xFF505DB0))
+private val MaleDarkPalette = listOf(Color(0xFF78B7E6), Color(0xFF6CC8C0), Color(0xFF9BA9EE))
+private val FemaleLightPalette = listOf(Color(0xFFB84B6E), Color(0xFFB86B35), Color(0xFF8756A8))
+private val FemaleDarkPalette = listOf(Color(0xFFE89AB0), Color(0xFFE8A87C), Color(0xFFC89EE0))
+
+private fun voiceBarColor(
+    tone: VoiceTone,
+    speakerId: Int,
+    isDark: Boolean,
+    neutralFallback: Color,
+): Color {
+    val slot = ((speakerId - 1).coerceAtLeast(0)) % 3
+    return when (tone) {
+        VoiceTone.Male -> (if (isDark) MaleDarkPalette else MaleLightPalette)[slot]
+        VoiceTone.Female -> (if (isDark) FemaleDarkPalette else FemaleLightPalette)[slot]
+        VoiceTone.Neutral -> neutralFallback
+        VoiceTone.Narrator -> Color.Transparent
     }
 }
 

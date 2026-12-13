@@ -84,6 +84,11 @@ internal fun SpeechSettingsSection(
                 trailing = { Switch(checked = autoTranscribe, onCheckedChange = null) },
             )
             SettingsDivider()
+            SpeakerSeparationRow(
+                speech = speech,
+                showPackRowWhenIdle = true,
+            )
+            SettingsDivider()
             SpeechPackStatusRow(
                 modelState = modelState,
                 packSizeLabel = Formatter.formatShortFileSize(context, speech.models.packSizeBytes),

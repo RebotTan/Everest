@@ -720,6 +720,12 @@
     <string name="settings_speech_section">Speech to text</string>
     <string name="settings_speech_auto_transcribe">Auto-transcribe when missing</string>
     <string name="settings_speech_auto_transcribe_hint">Runs in the foreground while listening once the speech pack is downloaded</string>
+    <string name="settings_speech_speaker_separation">Separate speakers</string>
+    <string name="settings_speech_speaker_separation_hint">Distinguishes dialogue from narration in multi-cast books</string>
+    <string name="settings_speech_speaker_pack">Offline voice pack</string>
+    <string name="transcript_speaker_need_model_title">Download voice pack</string>
+    <string name="transcript_speaker_need_model_body">Enabling this for the first time downloads an offline voice pack (%1$s) to distinguish narration and character dialogue.</string>
+    <string name="transcript_speaker_downloading">Downloading voice pack… %1$s / %2$s</string>
     <string name="settings_speech_pack">Offline speech pack</string>
     <string name="settings_speech_pack_not_installed">Not downloaded (%1$s)</string>
     <string name="settings_speech_pack_ready">Downloaded · %1$s</string>
