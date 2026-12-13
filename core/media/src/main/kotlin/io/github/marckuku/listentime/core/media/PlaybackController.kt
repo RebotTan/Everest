@@ -10,7 +10,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.marckuku.listentime.core.account.AccountRepository
@@ -35,7 +34,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -81,6 +79,8 @@ class PlaybackController(
         var startPositionMs: Long,
     ) {
         var observation: PlaybackProgress? = null
+        /** Set once audible playback has actually run on this source (survives cloud-restore observation resets). */
+        var everPlayed = false
         var checkpoint: PlaybackProgress? = null
         var checkpointAt = SystemClock.elapsedRealtime()
         /** Set once the listener chose to hear the outro by seeking into it, or once the outro ended the episode. */
@@ -159,8 +159,10 @@ class PlaybackController(
      * reading: the cache holds one writer per episode, and playback takes that place the moment it opens it.
      */
     private var prefetchWriter: CacheWriter? = null
-    /** Writes the next episode into the cache; set by [attach] from the player's own data source. */
-    private var cacheWriter: CacheDataSource.Factory? = null
+    /** Dedicated cache writer for prefetching the next episode; set by [attach]. */
+    private var prefetchTransport: PrefetchTransport? = null
+    /** Short-lived wake lock holding the CPU awake across the STATE_ENDED -> next episode prepare() transition. */
+    private var transitionWakeLock: TransitionWakeLock? = null
     /** The revision the next episode was already cached for; the episode after it is not asked again. */
     private var prefetchedFor = -1L
     private var restoreProgressOnRetry = false
@@ -208,9 +210,14 @@ class PlaybackController(
      * [cacheWriter] writes the beginning of an episode into the disk cache ahead of play, built from the player's own
      * data source so the same redirects and headers apply. Null keeps only what playing itself caches.
      */
-    internal fun attach(player: ExoPlayer, cacheWriter: CacheDataSource.Factory? = null) {
+    internal fun attach(
+        player: ExoPlayer,
+        prefetchTransport: PrefetchTransport? = null,
+        transitionWakeLock: TransitionWakeLock? = null,
+    ) {
         check(engine.value == null)
-        this.cacheWriter = cacheWriter
+        this.prefetchTransport = prefetchTransport
+        this.transitionWakeLock = transitionWakeLock
         player.addListener(listener)
         engine.value = player
         clock = scope.launch {
@@ -253,6 +260,9 @@ class PlaybackController(
         pendingAccount = opened?.authorization?.accountIdentity ?: pendingAccount
         opened = null
         dropPrefetch()
+        transitionWakeLock?.release()
+        transitionWakeLock = null
+        prefetchTransport = null
         prefetchedFor = -1L
         clock?.cancel()
         val current = mutableState.value
@@ -362,10 +372,18 @@ class PlaybackController(
 
     fun nextEpisode() = moveEpisode(forward = true)
 
-    private fun moveEpisode(forward: Boolean) {
-        if (accountChanges > 0 || queueWork != null) return
-        val snapshot = albumQueue ?: return
-        val current = mutableState.value.selection?.track ?: return
+    private fun moveEpisode(forward: Boolean, fromAutoAdvance: Boolean = false) {
+        if (accountChanges > 0) {
+            if (fromAutoAdvance) transitionWakeLock?.release()
+            return
+        }
+        val snapshot = albumQueue
+        val current = mutableState.value.selection?.track
+        if (snapshot == null || current == null) {
+            if (fromAutoAdvance) transitionWakeLock?.release()
+            return
+        }
+        if (queueWork != null && !fromAutoAdvance) return
         cancelCloudRestore()
         snapshot.neighbor(current.id, forward)?.let { next ->
             cancelQueueWork()
@@ -377,7 +395,7 @@ class PlaybackController(
             applyQueueChoice(QueueChoice(snapshot, current, positionMs = 0))
             return
         }
-        readQueue { credentials ->
+        readQueue(failPlayerOnError = fromAutoAdvance) { credentials ->
             var window = snapshot.recheckEdge(forward)
             if (forward && window.refreshTailFirst) {
                 val tail = window.lastPage
@@ -438,7 +456,10 @@ class PlaybackController(
         return QueueChoice(queue, queue.items.first { it.id == trackId }, keepLoaded = keepLoaded, positionMs = positionMs)
     }
 
-    private fun readQueue(read: suspend (Credentials?) -> QueueChoice) {
+    private fun readQueue(
+        failPlayerOnError: Boolean = false,
+        read: suspend (Credentials?) -> QueueChoice,
+    ) {
         cancelQueueWork()
         val intent = queueIntent
         mutableQueue.value = mutableQueue.value.copy(isLoading = true)
@@ -458,7 +479,20 @@ class PlaybackController(
             } catch (failure: Exception) {
                 if (intent == queueIntent) {
                     queueWork = null
-                    mutableQueue.value = mutableQueue.value.copy(isLoading = false, errorCode = errorCode(failure))
+                    val code = errorCode(failure)
+                    mutableQueue.value = mutableQueue.value.copy(isLoading = false, errorCode = code)
+                    if (failPlayerOnError) {
+                        transitionWakeLock?.release()
+                        val current = mutableState.value
+                        if (current.selection != null && current.phase == PlaybackPhase.Ended) {
+                            mutableState.value = current.copy(
+                                phase = PlaybackPhase.Failed,
+                                wantsToPlay = false,
+                                canSeek = false,
+                                errorCode = code,
+                            )
+                        }
+                    }
                 }
             } finally {
                 if (intent == queueIntent && queueWork != null) {
@@ -500,7 +534,10 @@ class PlaybackController(
             reachedEnd = !choice.queue.hasLaterPage,
             hasEarlier = choice.queue.hasEarlierPage,
         )
-        if (target == null) return
+        if (target == null) {
+            transitionWakeLock?.release()
+            return
+        }
         val album = choice.queue.detail.album
         val loaded = mutableState.value.selection?.takeIf { it.track.id == target.id && it.album.id == album.id }
         if (choice.keepLoaded && loaded != null) {
@@ -665,6 +702,7 @@ class PlaybackController(
             if (target != null) {
                 val begin = if (target == 0L) introStart(0L, current.durationMs) else target
                 source.observation = null
+                source.everPlayed = false
                 source.startPositionMs = begin
                 source.skipOff = false
                 source.chosenStartMs = target.takeIf { it != 0L }
@@ -680,6 +718,7 @@ class PlaybackController(
 
     fun pause() {
         cancelQueueWork()
+        transitionWakeLock?.release()
         val current = mutableState.value
         if (current.selection == null || (!current.wantsToPlay && !admitted)) return
         val request = supersede()
@@ -705,7 +744,10 @@ class PlaybackController(
             // Only a seek into the outro keeps it. Anywhere earlier, the outro still ends the episode.
             opened?.let { source ->
                 source.chosenStartMs = null
-                source.skipOff = target >= current.durationMs - mutableSkip.value.outroSeconds * 1_000L
+                val skip = mutableSkip.value
+                source.skipOff = skip.outroSeconds > 0 &&
+                    skipApplies(current.durationMs, skip) &&
+                    target >= current.durationMs - skip.outroSeconds * 1_000L
             }
             engine.value?.seekTo(target)
         }
@@ -832,7 +874,13 @@ class PlaybackController(
         if (mutableSleep.value.atEpisodeEnd) return
         val albumId = mutableState.value.selection?.album?.id ?: return
         val current = source.authorization.track
-        val next = albumQueue?.neighbor(current.id, forward = true) ?: return
+        val queue = albumQueue ?: return
+        val next = queue.neighbor(current.id, forward = true)
+        if (next == null) {
+            // Silently page ahead before reaching the end of a 200-episode window so the next tick can prefetch it.
+            if (queue.hasLaterPage) loadMoreQueue(forward = true)
+            return
+        }
         // A finished download plays from its own file; there is nothing to read ahead for.
         if (downloads.completedFile(next.id) != null) return
         // Marked only now, so an episode with nothing to read ahead of it tries again on the next tick.
@@ -876,6 +924,7 @@ class PlaybackController(
     private fun dropPrefetch() {
         prefetch?.link?.cancel()
         prefetchWriter?.cancel()
+        prefetchTransport?.cancelInFlight()
         prefetchCache?.cancel()
         prefetch = null
         prefetchCache = null
@@ -904,11 +953,15 @@ class PlaybackController(
                 null
             }
         }
-        // Playing writes this episode itself from now on, and the cache holds one writer per episode: the read-ahead is
-        // told to stop and waited for, or opening it would stall until the whole download ends. What it already wrote
-        // stays, and playing reads it from there.
+        // Playing writes this episode itself from now on, and the cache holds one writer per episode: abort the
+        // read-ahead socket immediately and wait briefly for it to exit so a flaky network never stalls switching.
         prefetchWriter?.cancel()
-        withContext(NonCancellable) { prefetchCache?.cancelAndJoin() }
+        prefetchTransport?.cancelInFlight()
+        val cacheJob = prefetchCache
+        cacheJob?.cancel()
+        if (cacheJob != null) {
+            withTimeoutOrNull(PrefetchCancelTimeoutMs) { cacheJob.join() }
+        }
         prefetchCache = null
         prefetchWriter = null
         // A link past its time, or one read for another account, is not trusted: playing asks again.
@@ -923,7 +976,7 @@ class PlaybackController(
      * One at a time: an episode opened while another is still arriving must not have two writers on the same span.
      */
     private suspend fun writeHeadToCache(key: String, url: String) = cacheWrite.withLock {
-        val factory = cacheWriter ?: return@withLock
+        val factory = prefetchTransport?.cacheFactory ?: return@withLock
         val cache = factory.cache ?: return@withLock
         // Already there in full, or already beginning: fetching it again would only read the same bytes a second time.
         if (cache.isCached(key, 0, C.LENGTH_UNSET.toLong())) return@withLock
@@ -1030,6 +1083,7 @@ class PlaybackController(
     fun stop() {
         clearQueue()
         cancelSleepTimer()
+        transitionWakeLock?.release()
         val request = supersede()
         clearSource()
         mutableState.value = PlaybackState()
@@ -1045,6 +1099,7 @@ class PlaybackController(
                 clearQueue()
                 forgetSession()
                 cancelSleepTimer()
+                transitionWakeLock?.release()
                 supersede()
                 clearSource()
                 mutableState.value = PlaybackState()
@@ -1161,6 +1216,7 @@ class PlaybackController(
             admitted = true
             player.prepare()
             player.play()
+            transitionWakeLock?.release()
             recordPlaying(player)
             publishPlayer(player)
             if (position == null && credentials != null && cloudIntent == restoreIntent) {
@@ -1327,7 +1383,13 @@ class PlaybackController(
         ledger.recordPlaybackState(playing, player.playbackState == Player.STATE_BUFFERING)
         if (wasPlaying && !playing) sample()
         opened?.let { source ->
-            if (playing) source.refreshes = 0
+            if (playing) {
+                source.refreshes = 0
+                val duration = player.duration
+                if (duration <= 0 || maxOf(player.currentPosition.coerceAtLeast(0), source.startPositionMs) < duration) {
+                    source.everPlayed = true
+                }
+            }
             // Opening or seeking a source that never played must not overwrite a saved position.
             if (playing || (source.observation != null && (wasPlaying || positionChanged || player.playbackState == Player.STATE_ENDED))) {
                 observeProgress(player, source)
@@ -1394,11 +1456,12 @@ class PlaybackController(
     private fun finishEpisode() {
         val advanceIntent = queueIntent
         // Restoring a position at the exact end can report ENDED before any audio plays.
-        val played = opened?.observation != null
+        val played = opened?.let { it.everPlayed || it.observation != null } == true
         val sleepAtEnd = played && mutableSleep.value.atEpisodeEnd
         if (sleepAtEnd) cancelSleepTimer()
-        val shouldAdvance = played && queueWork == null && !sleepAtEnd
+        val shouldAdvance = played && !sleepAtEnd
         if (played) opened?.let(::recordFinished)
+        if (shouldAdvance) transitionWakeLock?.acquire()
         val request = supersede()
         val current = mutableState.value
         mutableState.value = current.copy(
@@ -1407,7 +1470,11 @@ class PlaybackController(
         completeCommand(request) {
             settleCurrent(keepUnsettled = true)
             if (shouldAdvance) scope.launch(Dispatchers.Main) {
-                if (revision == request && queueIntent == advanceIntent) moveEpisode(forward = true)
+                if (revision == request && queueIntent == advanceIntent) {
+                    moveEpisode(forward = true, fromAutoAdvance = true)
+                } else {
+                    transitionWakeLock?.release()
+                }
             }
         }
     }
@@ -1463,6 +1530,7 @@ class PlaybackController(
     }
 
     private suspend fun fail(request: Long, failure: Exception) {
+        transitionWakeLock?.release()
         mute()
         clearSource()
         val current = mutableState.value
@@ -1500,10 +1568,13 @@ class PlaybackController(
         const val PrefetchTtlMs = 30 * 60_000L
 
         /**
-         * How much of the next episode is fetched ahead. Enough to start playing at once — the player buffers seconds,
-         * not minutes — while the rest arrives during play. About three minutes at 128 kbps.
+         * How much of the next episode is fetched ahead: two 256 KB cache fragments (30–60 s of speech audio), enough
+         * for instant chapter switching and immediate on-device transcription without stalling cancellation.
          */
-        const val PrefetchHeadBytes = 3L * 1024 * 1024
+        const val PrefetchHeadBytes = 512L * 1024L
+
+        /** Upper bound for waiting on a cancelled prefetch writer before opening the next episode. */
+        const val PrefetchCancelTimeoutMs = 1_500L
 
         val AccountSettlementErrors = setOf("login_required", "login_expired", "insufficient_quota")
     }

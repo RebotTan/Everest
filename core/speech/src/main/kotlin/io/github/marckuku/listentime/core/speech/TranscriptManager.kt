@@ -61,6 +61,7 @@ class TranscriptManager(
     private var activeTrack: String? = null
     private var activeAlbumId: String? = null
     private var activeIsManual: Boolean = false
+    private var activeFollowBuffer: Boolean = false
     private var activeVoiceTracker: AlbumVoiceTracker? = null
     private var activeLatestCues: List<TranscriptCue> = emptyList()
     private var activeLatestRanges: List<TimeRange> = emptyList()
@@ -173,6 +174,18 @@ class TranscriptManager(
         }
     }
 
+    /**
+     * Saves and stops any buffer-following transcription whose episode is no longer the one being played,
+     * so an old online episode never lingers waiting for audio or blocks automatic transcription of the next chapter.
+     */
+    fun releaseStaleFollowStream(currentTrackId: String?) {
+        synchronized(lock) {
+            val running = activeTrack ?: return
+            if (!activeFollowBuffer || running == currentTrackId) return
+            cancelLocked(suppressForUser = false)
+        }
+    }
+
     fun cancel(trackId: String? = null, byUser: Boolean = true) {
         synchronized(lock) {
             if (trackId != null && activeTrack != trackId) return
@@ -227,6 +240,7 @@ class TranscriptManager(
         activeTrack = null
         activeAlbumId = null
         activeIsManual = false
+        activeFollowBuffer = false
         activeVoiceTracker = null
         activeLatestCues = emptyList()
         activeLatestRanges = emptyList()
@@ -277,8 +291,9 @@ class TranscriptManager(
             } else {
                 if (trackId in suppressedAutoTracks || trackId in failedAutoTracks) return
                 if (activeTrack == trackId) return
-                // Never interrupt a user-initiated manual transcription with an automatic one.
-                if (activeTrack != null && activeIsManual) return
+                // Never interrupt a user-initiated offline full transcription with an automatic one,
+                // but allow yielding a stale buffer-following stream belonging to a previous episode.
+                if (activeTrack != null && activeIsManual && !(activeFollowBuffer && activeTrack != trackId)) return
             }
             idleReleaseJob?.cancel()
             idleReleaseJob = null
@@ -297,6 +312,7 @@ class TranscriptManager(
             activeTrack = trackId
             activeAlbumId = albumId
             activeIsManual = manual
+            activeFollowBuffer = followBuffer
             activeVoiceTracker = voiceTracker
             activeLatestCues = seedCues
             activeLatestRanges = seedRanges
@@ -385,6 +401,7 @@ class TranscriptManager(
                             activeTrack = null
                             activeAlbumId = null
                             activeIsManual = false
+                            activeFollowBuffer = false
                             activeVoiceTracker = null
                             activeLatestCues = emptyList()
                             activeLatestRanges = emptyList()
