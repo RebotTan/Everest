@@ -444,8 +444,8 @@ private fun GeneratedTranscriptContent(
                         waitingForAudio = waitingForAudio,
                         onCancel = onCancel,
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = PlayerPagePadding, vertical = 4.dp),
+                            .align(Alignment.BottomCenter)
+                            .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
                     )
                 }
             }
@@ -618,7 +618,7 @@ private fun SyncedCueList(
             state = listState,
             modifier = Modifier.fillMaxSize().transcriptFade(),
             contentPadding = PaddingValues(
-                top = maxHeight * 0.14f,
+                top = maxHeight * TranscriptFadeEdge,
                 bottom = maxHeight * 0.45f,
             ),
             verticalArrangement = Arrangement.spacedBy(4.dp),
