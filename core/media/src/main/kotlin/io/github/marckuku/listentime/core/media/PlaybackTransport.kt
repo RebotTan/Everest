@@ -65,6 +65,8 @@ internal fun audioDataSource(): OkHttpDataSource.Factory {
         .setDefaultRequestProperties(mapOf("Accept" to "audio/*, application/octet-stream"))
 }
 
+private const val EpisodeCacheFragmentBytes = 256L * 1024L
+
 /**
  * What episodes are read through: the disk first, then the network, with what is read written back. Without a cache it
  * is the network alone. Exposed so a prefetched episode is written with the same redirects and headers as a played one.
@@ -77,7 +79,11 @@ internal fun cacheSourceFactory(
 ): CacheDataSource.Factory = CacheDataSource.Factory()
     .setCache(cache.cache)
     .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context, dataSource))
-    .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(cache.cache))
+    .setCacheWriteDataSinkFactory(
+        CacheDataSink.Factory()
+            .setCache(cache.cache)
+            .setFragmentSize(EpisodeCacheFragmentBytes),
+    )
     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
 @UnstableApi

@@ -9,7 +9,9 @@ import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -57,18 +59,32 @@ internal object AudioPcmDecoder {
         var durationMs = 0L
         var lastDecodedMs = startMs
         val currentCtx = coroutineContext
+        val abortLatched = AtomicBoolean(false)
+        val combinedAbort = {
+            if (abortLatched.get()) {
+                true
+            } else if (!currentCtx.isActive || shouldAbort()) {
+                abortLatched.set(true)
+                true
+            } else {
+                false
+            }
+        }
         try {
             when (input) {
                 is Input.LocalFile -> extractor.setDataSource(input.file.absolutePath)
                 is Input.DataSource -> {
-                    val combinedAbort = { !currentCtx.isActive || shouldAbort() }
                     val created = input.sourceFactory(combinedAbort, onWaitingChanged)
                     customSource = created
                     cancelHandle = currentCtx[Job]?.invokeOnCompletion {
+                        abortLatched.set(true)
                         runCatching { created.close() }
                     }
                     extractor.setDataSource(created)
                 }
+            }
+            if (combinedAbort()) {
+                return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
             }
             val trackIndex = findAudioTrack(extractor)
             if (trackIndex < 0) throw IOException("No audio track found")
@@ -101,7 +117,7 @@ internal object AudioPcmDecoder {
 
             while (!outputDone) {
                 coroutineContext.ensureActive()
-                if (shouldAbort()) {
+                if (combinedAbort()) {
                     return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
                 }
 
@@ -118,7 +134,7 @@ internal object AudioPcmDecoder {
                         } else {
                             -1
                         }
-                        if (shouldAbort()) {
+                        if (combinedAbort()) {
                             return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
                         }
                         if (sampleSize < 0) {
@@ -196,11 +212,16 @@ internal object AudioPcmDecoder {
                     }
                 }
             }
+            if (combinedAbort()) {
+                return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
+            }
             return DecodeOutcome(durationMs, lastDecodedMs, aborted = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: InterruptedIOException) {
             return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
-        } catch (error: IOException) {
-            if (!currentCtx.isActive || shouldAbort()) {
+        } catch (error: Throwable) {
+            if (combinedAbort()) {
                 return DecodeOutcome(durationMs, lastDecodedMs, aborted = true)
             }
             throw error

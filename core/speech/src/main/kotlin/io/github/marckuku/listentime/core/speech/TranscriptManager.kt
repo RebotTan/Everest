@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class TranscriptError {
@@ -351,6 +352,8 @@ class TranscriptManager(
                         glossaryProvider = { glossaries.entriesFor(albumId) },
                         onProgress = { progress -> recordProgress(progress) },
                     )
+                    val stillActive = coroutineContext.isActive && synchronized(lock) { activeTrack == trackId }
+                    if (!stillActive) return@launch
                     if (voiceTracker != null) voiceProfiles.save(voiceTracker.snapshot())
                     val finished = GeneratedTranscript(
                         trackId = trackId,
@@ -366,9 +369,13 @@ class TranscriptManager(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: IOException) {
+                    val stillActive = coroutineContext.isActive && synchronized(lock) { activeTrack == trackId }
+                    if (!stillActive) return@launch
                     if (!manual) synchronized(lock) { failedAutoTracks += trackId }
                     setState(trackId, EpisodeTranscriptionState.Failed(TranscriptError.DecodeFailed))
                 } catch (_: Throwable) {
+                    val stillActive = coroutineContext.isActive && synchronized(lock) { activeTrack == trackId }
+                    if (!stillActive) return@launch
                     if (!manual) synchronized(lock) { failedAutoTracks += trackId }
                     setState(trackId, EpisodeTranscriptionState.Failed(TranscriptError.RecognitionFailed))
                 } finally {
