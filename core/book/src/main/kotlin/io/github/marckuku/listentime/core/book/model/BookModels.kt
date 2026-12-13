@@ -447,6 +447,7 @@ data class ReaderSettings(
     val immersiveStatusBar: Boolean = false,
     val showHeaderInfo: Boolean = true,
     val showFooterInfo: Boolean = true,
+    val prefetchChapterCount: Int = 3,
 ) {
     fun resolvedPresets(): List<ReaderThemePreset> =
         themePresets.ifEmpty { DefaultReaderPresets.builtIn() }

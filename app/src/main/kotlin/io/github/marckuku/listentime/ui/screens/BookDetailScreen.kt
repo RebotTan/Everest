@@ -94,6 +94,7 @@ fun BookDetailScreen(
     onRead: (Book, Int) -> Unit,
 ) {
     val shelfBooks by bookManager.shelf.collectAsStateWithLifecycle()
+    val cacheVersion by bookManager.chapterCacheVersion.collectAsStateWithLifecycle()
     var book by remember(initialBook.bookUrl) {
         mutableStateOf(bookManager.shelfStore.find(initialBook.bookUrl) ?: initialBook)
     }
@@ -144,6 +145,9 @@ fun BookDetailScreen(
     val shownChapters = remember(chapters, reversed) {
         if (reversed) chapters.asReversed() else chapters
     }
+    val cachedIndices = remember(displayBook.bookUrl, chapters, cacheVersion) {
+        bookManager.cachedChapterIndices(displayBook.bookUrl, chapters)
+    }
 
     DetailPage(
         onBack = onBack,
@@ -193,6 +197,7 @@ fun BookDetailScreen(
                     book = displayBook,
                     chapters = shownChapters,
                     totalCount = chapters.size,
+                    cachedIndices = cachedIndices,
                     loading = loadingChapters,
                     error = loadError,
                     reversed = reversed,
@@ -464,6 +469,7 @@ private fun BookTocPage(
     book: Book,
     chapters: List<BookChapter>,
     totalCount: Int,
+    cachedIndices: Set<Int>,
     loading: Boolean,
     error: Boolean,
     reversed: Boolean,
@@ -495,7 +501,11 @@ private fun BookTocPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.book_detail_toc_title, totalCount),
+                text = if (cachedIndices.isNotEmpty()) {
+                    stringResource(R.string.book_toc_summary_cached, totalCount, cachedIndices.size)
+                } else {
+                    stringResource(R.string.book_detail_toc_title, totalCount)
+                },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -546,7 +556,11 @@ private fun BookTocPage(
                     else -> {
                         items(chapters, key = { "${it.index}:${it.url}" }) { chapter ->
                             val isCurrent = chapter.index == book.durChapterIndex && hasProgress
-                            ChapterRow(chapter, current = isCurrent) { onSelectChapter(chapter) }
+                            ChapterRow(
+                                chapter = chapter,
+                                current = isCurrent,
+                                cached = chapter.index in cachedIndices,
+                            ) { onSelectChapter(chapter) }
                         }
                     }
                 }

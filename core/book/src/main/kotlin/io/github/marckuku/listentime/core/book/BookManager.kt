@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 data class SearchProgress(
     val results: List<AggregatedSearchBook>,
@@ -66,8 +67,32 @@ class BookManager(rootDir: File) {
     val shelf: StateFlow<List<Book>> = shelfStore.books
     val readerSettings: StateFlow<ReaderSettings> = readerSettingsStore.settings
     val searchHistory: StateFlow<List<String>> = searchHistoryStore.history
+    val chapterCacheVersion: StateFlow<Int> = chapterCache.version
 
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefetchSemaphore = Semaphore(MAX_PREFETCH_CONCURRENCY)
+    private val inFlightPrefetch = ConcurrentHashMap.newKeySet<String>()
+
+    /** Fast synchronous lookup for instant first-frame reader rendering during 3D book open. */
+    fun peekChapters(bookUrl: String): List<BookChapter> = shelfStore.peekChapters(bookUrl)
+
+    fun peekChapterContent(bookUrl: String, chapter: BookChapter): String? =
+        chapterCache.peekMemory(bookUrl, chapter)
+
+    /** Reads TOC + current chapter from local disk cache into memory so opening a book renders on frame 0. */
+    fun warmCacheSync(book: Book, chapterIndex: Int = -1) {
+        val chapters = shelfStore.readChapters(book.bookUrl)
+        if (chapters.isEmpty()) return
+        val idx = (if (chapterIndex >= 0) chapterIndex else book.durChapterIndex).coerceIn(0, chapters.lastIndex)
+        chapterCache.read(book.bookUrl, chapters[idx])
+    }
+
+    fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> =
+        chapterCache.cachedIndices(bookUrl, chapters)
+
+    fun triggerPrefetch(book: Book, currentIndex: Int, chapters: List<BookChapter>) {
+        prefetchAhead(book, currentIndex, chapters)
+    }
 
     fun importSourcesFromText(rawJson: String): BookSourceImportResult {
         val result = sourceStore.importJson(rawJson)
@@ -236,17 +261,37 @@ class BookManager(rootDir: File) {
     }
 
     private fun prefetchAhead(book: Book, currentIndex: Int, chapters: List<BookChapter>) {
+        val count = readerSettings.value.prefetchChapterCount.coerceIn(0, 50)
+        if (count <= 0) return
         val source = sourceStore.get(book.origin) ?: return
-        val targets = (1..PREFETCH_CHAPTERS).mapNotNull { offset ->
-            chapters.getOrNull(currentIndex + offset)?.takeIf { !it.isVolume && !chapterCache.has(book.bookUrl, it) }
+        val targets = ArrayList<BookChapter>(count)
+        var cursor = currentIndex + 1
+        var seenReadable = 0
+        while (cursor <= chapters.lastIndex && seenReadable < count) {
+            val ch = chapters[cursor]
+            cursor++
+            if (ch.isVolume) continue
+            seenReadable++
+            if (!chapterCache.has(book.bookUrl, ch)) {
+                targets.add(ch)
+            }
         }
         if (targets.isEmpty()) return
-        prefetchScope.launch {
-            for (ch in targets) {
-                val nextUrl = chapters.getOrNull(ch.index + 1)?.url
-                runCatching {
-                    val text = WebBook.getChapterContent(source, book, ch, nextUrl)
-                    if (text.isNotBlank()) chapterCache.write(book.bookUrl, ch, text)
+        for (ch in targets) {
+            val key = "${book.bookUrl}|${ch.index}|${ch.url}"
+            if (!inFlightPrefetch.add(key)) continue
+            prefetchScope.launch {
+                try {
+                    prefetchSemaphore.withPermit {
+                        if (chapterCache.has(book.bookUrl, ch)) return@withPermit
+                        val nextUrl = chapters.getOrNull(ch.index + 1)?.url
+                        runCatching {
+                            val text = WebBook.getChapterContent(source, book, ch, nextUrl)
+                            if (text.isNotBlank()) chapterCache.write(book.bookUrl, ch, text)
+                        }
+                    }
+                } finally {
+                    inFlightPrefetch.remove(key)
                 }
             }
         }
@@ -387,6 +432,6 @@ class BookManager(rootDir: File) {
 
     private companion object {
         const val MAX_SEARCH_CONCURRENCY = 6
-        const val PREFETCH_CHAPTERS = 2
+        const val MAX_PREFETCH_CONCURRENCY = 2
     }
 }

@@ -84,6 +84,7 @@ internal fun BookSettingsPage(
     var cacheBytes by remember { mutableLongStateOf(0L) }
     var showAppearance by remember { mutableStateOf(false) }
     var showAnimDialog by remember { mutableStateOf(false) }
+    var showPrefetchDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -198,6 +199,7 @@ internal fun BookSettingsPage(
                                     volumeKeyTurnPage = it.volumeKeyTurnPage,
                                     keepScreenOn = it.keepScreenOn,
                                     immersiveStatusBar = it.immersiveStatusBar,
+                                    prefetchChapterCount = it.prefetchChapterCount,
                                 )
                             }
                             scope.launch {
@@ -209,6 +211,17 @@ internal fun BookSettingsPage(
             }
 
             SettingsCard {
+                SettingsRow(
+                    title = stringResource(R.string.book_settings_prefetch),
+                    icon = XmIcons.Outlined.Download,
+                    supporting = if (settings.prefetchChapterCount <= 0) {
+                        stringResource(R.string.book_settings_prefetch_off)
+                    } else {
+                        stringResource(R.string.book_settings_prefetch_count, settings.prefetchChapterCount)
+                    },
+                    onClick = { showPrefetchDialog = true },
+                )
+                SettingsDivider()
                 SettingsRow(
                     title = stringResource(R.string.book_settings_cache_title),
                     icon = XmIcons.Outlined.Storage,
@@ -267,6 +280,48 @@ internal fun BookSettingsPage(
             },
             confirmButton = {
                 TextButton(onClick = { showAnimDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showPrefetchDialog) {
+        val options = listOf(0, 1, 3, 5, 10, 20)
+        XmAlertDialog(
+            onDismissRequest = { showPrefetchDialog = false },
+            title = { Text(stringResource(R.string.book_settings_prefetch)) },
+            text = {
+                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                    options.forEach { count ->
+                        val selected = settings.prefetchChapterCount == count
+                        val label = if (count == 0) {
+                            stringResource(R.string.book_settings_prefetch_off)
+                        } else {
+                            stringResource(R.string.book_settings_prefetch_count, count)
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        bookManager.updateReaderSettings { it.copy(prefetchChapterCount = count) }
+                                        showPrefetchDialog = false
+                                    },
+                                )
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, Modifier.weight(1f))
+                            RadioButton(selected = selected, onClick = null)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrefetchDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },

@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -98,6 +99,7 @@ import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.io.File
@@ -143,7 +145,6 @@ internal fun BookReaderSettingsSheet(
     onUpdate: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
     var editingPreset by remember { mutableStateOf<ReaderThemePreset?>(null) }
     var creatingNewPreset by remember { mutableStateOf(false) }
     var managingPresets by remember { mutableStateOf(false) }
@@ -154,6 +155,8 @@ internal fun BookReaderSettingsSheet(
         R.string.book_reader_tab_layout,
         R.string.book_reader_tab_margins,
     )
+    val pagerState = rememberPagerState(initialPage = 0) { tabLabels.size }
+    val pagerScope = rememberCoroutineScope()
 
     ReaderSettingsPanel(onDismiss) {
         Column(
@@ -161,70 +164,73 @@ internal fun BookReaderSettingsSheet(
                 .fillMaxWidth()
                 .padding(bottom = 16.dp),
         ) {
-            PrimaryTabRow(selectedTabIndex = selectedTab, containerColor = Color.Transparent, divider = {}) {
+            PrimaryTabRow(selectedTabIndex = pagerState.currentPage, containerColor = Color.Transparent, divider = {}) {
                 CompositionLocalProvider(LocalRippleConfiguration provides null) {
                     tabLabels.forEachIndexed { idx, labelRes ->
                         Tab(
-                            selected = selectedTab == idx,
-                            onClick = { selectedTab = idx },
+                            selected = pagerState.currentPage == idx,
+                            onClick = { pagerScope.launch { pagerState.animateScrollToPage(idx) } },
                             text = { Text(stringResource(labelRes), maxLines = 1) },
                         )
                     }
                 }
             }
-            val tabScroll = tabLabels.map { rememberScrollState() }
-            val activeScroll = tabScroll[selectedTab]
             val panelBg = MaterialTheme.colorScheme.surfaceContainerLow
-            Box(
+            SettlingPager(
+                state = pagerState,
+                verticalAlignment = Alignment.Top,
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 460.dp)
-                        .verticalScroll(activeScroll)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    when (selectedTab) {
-                        0 -> ReaderStyleTab(
-                            settings = settings,
-                            onUpdate = onUpdate,
-                            onEditPreset = { preset ->
-                                creatingNewPreset = false
-                                editingPreset = preset
-                            },
-                            onCreatePreset = {
-                                val active = settings.activePreset()
-                                creatingNewPreset = true
-                                editingPreset = ReaderThemePreset(
-                                    id = "custom_${System.currentTimeMillis()}",
-                                    name = "",
-                                    textColor = active?.textColor ?: 0xFF2B2620L,
-                                    bgColor = active?.bgColor ?: 0xFFF8F4ECL,
-                                    bgImagePath = active?.bgImagePath,
-                                    bgDimAlpha = active?.bgDimAlpha ?: 0.14f,
-                                    isDark = active?.isDark ?: false,
-                                    builtIn = false,
-                                )
-                            },
-                            onManagePresets = { managingPresets = true },
-                        )
-                        1 -> ReaderTypographyTab(settings, onUpdate)
-                        2 -> ReaderLayoutTab(settings, onUpdate)
-                        else -> ReaderMoreTab(settings, onUpdate)
-                    }
-                }
-                if (activeScroll.canScrollForward) {
-                    Box(
+            ) { page ->
+                val scrollState = rememberScrollState()
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Column(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(24.dp)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, panelBg))),
-                    )
+                            .heightIn(max = 460.dp)
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (page) {
+                            0 -> ReaderStyleTab(
+                                settings = settings,
+                                onUpdate = onUpdate,
+                                onEditPreset = { preset ->
+                                    creatingNewPreset = false
+                                    editingPreset = preset
+                                },
+                                onCreatePreset = {
+                                    val active = settings.activePreset()
+                                    creatingNewPreset = true
+                                    editingPreset = ReaderThemePreset(
+                                        id = "custom_${System.currentTimeMillis()}",
+                                        name = "",
+                                        textColor = active?.textColor ?: 0xFF2B2620L,
+                                        bgColor = active?.bgColor ?: 0xFFF8F4ECL,
+                                        bgImagePath = active?.bgImagePath,
+                                        bgDimAlpha = active?.bgDimAlpha ?: 0.14f,
+                                        isDark = active?.isDark ?: false,
+                                        builtIn = false,
+                                    )
+                                },
+                                onManagePresets = { managingPresets = true },
+                            )
+                            1 -> ReaderTypographyTab(settings, onUpdate)
+                            2 -> ReaderLayoutTab(settings, onUpdate)
+                            else -> ReaderMoreTab(settings, onUpdate)
+                        }
+                    }
+                    if (scrollState.canScrollForward) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(24.dp)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, panelBg))),
+                        )
+                    }
                 }
             }
         }
@@ -711,6 +717,21 @@ private fun ReaderMoreTab(
         )
     }
 
+    SheetSectionCard {
+        val prefetchCount = settings.prefetchChapterCount.coerceIn(0, 20)
+        ReaderSliderRow(
+            label = stringResource(R.string.book_settings_prefetch),
+            value = prefetchCount.toFloat(),
+            valueRange = 0f..20f,
+            display = if (prefetchCount == 0) {
+                stringResource(R.string.book_settings_prefetch_off)
+            } else {
+                stringResource(R.string.book_settings_prefetch_count, prefetchCount)
+            },
+            onChange = { v -> onUpdate { it.copy(prefetchChapterCount = v.roundToInt().coerceIn(0, 20)) } },
+        )
+    }
+
     val snackbar = LocalAppSnackbar.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -729,6 +750,7 @@ private fun ReaderMoreTab(
                         volumeKeyTurnPage = it.volumeKeyTurnPage,
                         keepScreenOn = it.keepScreenOn,
                         immersiveStatusBar = it.immersiveStatusBar,
+                        prefetchChapterCount = it.prefetchChapterCount,
                     )
                 }
                 scope.launch {

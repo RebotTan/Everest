@@ -15,7 +15,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -34,10 +36,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -50,7 +54,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,6 +70,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +87,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -100,6 +113,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,7 +139,6 @@ import io.github.marckuku.listentime.core.book.model.PageAnimMode
 import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.io.File
@@ -231,10 +244,12 @@ fun BookReaderScreen(
     initialBook: Book,
     startChapterIndex: Int = -1,
     bookManager: BookManager,
+    isClosing: Boolean = false,
     onBack: () -> Unit,
 ) {
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val shelfBooks by bookManager.shelf.collectAsStateWithLifecycle()
+    val cacheVersion by bookManager.chapterCacheVersion.collectAsStateWithLifecycle()
     val palette = resolveActivePalette(settings)
 
     var book by remember(initialBook.bookUrl) {
@@ -242,20 +257,25 @@ fun BookReaderScreen(
     }
     val onShelf = remember(shelfBooks, book.bookUrl) { shelfBooks.any { it.bookUrl == book.bookUrl } }
 
-    var chapters by remember(book.bookUrl) { mutableStateOf<List<BookChapter>>(emptyList()) }
+    var chapters by remember(book.bookUrl) {
+        mutableStateOf(bookManager.peekChapters(book.bookUrl))
+    }
     var chapterIndex by remember(book.bookUrl) {
-        mutableIntStateOf(
-            if (startChapterIndex >= 0) startChapterIndex else book.durChapterIndex.coerceAtLeast(0),
-        )
+        val rawIdx = if (startChapterIndex >= 0) startChapterIndex else book.durChapterIndex.coerceAtLeast(0)
+        mutableIntStateOf(if (chapters.isNotEmpty()) rawIdx.coerceIn(0, chapters.lastIndex) else rawIdx)
     }
     var targetCharPos by remember(book.bookUrl) {
         mutableIntStateOf(if (startChapterIndex >= 0 && startChapterIndex != book.durChapterIndex) 0 else book.durChapterPos)
     }
     var jumpToLastPage by remember { mutableStateOf(false) }
 
-    var chapterText by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var loadError by remember { mutableStateOf(false) }
+    val initialText = remember(book.bookUrl) {
+        chapters.getOrNull(chapterIndex)?.let { bookManager.peekChapterContent(book.bookUrl, it) }
+    }
+    var chapterText by remember(book.bookUrl) { mutableStateOf(initialText) }
+    var loading by remember(book.bookUrl) { mutableStateOf(initialText == null) }
+    var chapterSwitching by remember(book.bookUrl) { mutableStateOf(false) }
+    var loadError by remember(book.bookUrl) { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
     var showChrome by remember { mutableStateOf(false) }
@@ -266,6 +286,10 @@ fun BookReaderScreen(
 
     var volumeTurnNext by remember { mutableStateOf<(() -> Unit)?>(null) }
     var volumeTurnPrev by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val cachedChapterIndices = remember(book.bookUrl, chapters, cacheVersion) {
+        bookManager.cachedChapterIndices(book.bookUrl, chapters)
+    }
 
     val scope = rememberCoroutineScope()
     val snackbar = LocalAppSnackbar.current
@@ -304,13 +328,14 @@ fun BookReaderScreen(
         }
     }
 
-    DisposableEffect(view, palette.isDark, systemDark, settings.immersiveStatusBar, showChrome) {
+    DisposableEffect(view, palette.isDark, systemDark, settings.immersiveStatusBar, showChrome, showToc, isClosing) {
         val window = (view.context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.isAppearanceLightStatusBars = !palette.isDark
-        controller?.isAppearanceLightNavigationBars = !palette.isDark
+        val useDarkBars = if (showToc || isClosing) systemDark else palette.isDark
+        controller?.isAppearanceLightStatusBars = !useDarkBars
+        controller?.isAppearanceLightNavigationBars = !useDarkBars
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (settings.immersiveStatusBar && !showChrome) {
+        if (settings.immersiveStatusBar && !showChrome && !showToc && !isClosing) {
             controller?.hide(WindowInsetsCompat.Type.systemBars())
         } else {
             controller?.show(WindowInsetsCompat.Type.systemBars())
@@ -349,7 +374,9 @@ fun BookReaderScreen(
     }
 
     LaunchedEffect(book.bookUrl) {
-        loading = true
+        if (chapters.isEmpty()) {
+            loading = true
+        }
         loadError = false
         val res = bookManager.loadChapters(book, forceRefresh = false)
         res.onSuccess { list ->
@@ -361,20 +388,42 @@ fun BookReaderScreen(
                 loadError = true
             }
         }.onFailure {
-            loading = false
-            loadError = true
+            if (chapters.isEmpty()) {
+                loading = false
+                loadError = true
+            }
         }
     }
 
     LaunchedEffect(book.bookUrl, chapters.size, chapterIndex, reloadNonce) {
         val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
-        loading = true
-        loadError = false
         val force = reloadNonce > 0
+        if (!force) {
+            val cached = bookManager.peekChapterContent(book.bookUrl, ch)
+            if (cached != null) {
+                chapterText = cached
+                loading = false
+                chapterSwitching = false
+                loadError = false
+                bookManager.triggerPrefetch(book, ch.index, chapters)
+                bookManager.updateReadingProgress(
+                    bookUrl = book.bookUrl,
+                    chapterIndex = ch.index,
+                    chapterPos = targetCharPos,
+                    chapterTitle = ch.title,
+                    totalChapters = chapters.size,
+                )
+                return@LaunchedEffect
+            }
+        }
+        loading = true
+        chapterSwitching = true
+        loadError = false
         val res = bookManager.loadChapterContent(book, ch, chapters, forceRefresh = force)
         res.onSuccess { text ->
             chapterText = text
             loading = false
+            chapterSwitching = false
             bookManager.updateReadingProgress(
                 bookUrl = book.bookUrl,
                 chapterIndex = ch.index,
@@ -385,12 +434,19 @@ fun BookReaderScreen(
         }.onFailure {
             chapterText = null
             loading = false
+            chapterSwitching = false
             loadError = true
         }
     }
 
+    LaunchedEffect(book.bookUrl, chapters.size, chapterIndex, settings.prefetchChapterCount) {
+        if (chapters.isNotEmpty() && settings.prefetchChapterCount > 0) {
+            bookManager.triggerPrefetch(book, chapterIndex, chapters)
+        }
+    }
+
     fun goChapter(nextIdx: Int, endOfChapter: Boolean = false) {
-        if (chapters.isEmpty()) return
+        if (chapters.isEmpty() || chapterSwitching) return
         if (nextIdx < 0) {
             scope.launch { snackbar?.showSnackbar(resources.getString(R.string.book_reader_first_chapter)) }
             return
@@ -399,10 +455,25 @@ fun BookReaderScreen(
             scope.launch { snackbar?.showSnackbar(resources.getString(R.string.book_reader_last_chapter)) }
             return
         }
+        // Skip non-readable volume headers automatically when turning chapters.
+        val step = if (nextIdx >= chapterIndex) 1 else -1
+        var resolved = nextIdx
+        while (resolved in chapters.indices && chapters[resolved].isVolume) {
+            resolved += step
+        }
+        if (resolved !in chapters.indices) return
         jumpToLastPage = endOfChapter
         targetCharPos = 0
         reloadNonce = 0
-        chapterIndex = nextIdx
+        val cached = bookManager.peekChapterContent(book.bookUrl, chapters[resolved])
+        if (cached != null) {
+            chapterText = cached
+            loading = false
+            chapterSwitching = false
+        } else {
+            chapterSwitching = true
+        }
+        chapterIndex = resolved
     }
 
     val currentChapter = chapters.getOrNull(chapterIndex)
@@ -501,6 +572,7 @@ fun BookReaderScreen(
                         totalChapters = chapters.size,
                         initialCharPos = targetCharPos,
                         startAtLastPage = jumpToLastPage,
+                        chapterLoading = chapterSwitching || loading,
                         chromeVisible = showChrome,
                         onToggleChrome = { showChrome = !showChrome },
                         onDismissChrome = { showChrome = false },
@@ -643,18 +715,44 @@ fun BookReaderScreen(
                 },
             )
         }
-    }
+        // Subtle corner indicator when fetching an uncached chapter over the network.
+        if (chapterSwitching && chapterText != null) {
+            Surface(
+                shape = CircleShape,
+                color = palette.chromeBackground.copy(alpha = 0.92f),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(end = 16.dp, bottom = 36.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.padding(8.dp).size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = palette.muted,
+                )
+            }
+        }
 
-    if (showToc) {
-        ReaderTocSheet(
-            chapters = chapters,
-            currentIndex = chapterIndex,
-            onSelect = { idx ->
-                showToc = false
-                goChapter(idx, endOfChapter = false)
-            },
-            onDismiss = { showToc = false },
-        )
+        // Full-screen sliding TOC drawer with live search and cached-chapter badges.
+        AnimatedVisibility(
+            visible = showToc,
+            enter = slideInHorizontally(motion.defaultSpatialSpec()) { -it } + fadeIn(motion.fastEffectsSpec()),
+            exit = slideOutHorizontally(motion.defaultSpatialSpec()) { -it } + fadeOut(motion.fastEffectsSpec()),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ReaderTocDrawer(
+                bookName = book.name,
+                chapters = chapters,
+                currentIndex = chapterIndex,
+                cachedIndices = cachedChapterIndices,
+                onSelect = { idx ->
+                    showToc = false
+                    goChapter(idx, endOfChapter = false)
+                },
+                onDismiss = { showToc = false },
+            )
+        }
     }
 
     if (showSettings) {
@@ -737,6 +835,7 @@ private fun PagedChapterSurface(
     totalChapters: Int,
     initialCharPos: Int,
     startAtLastPage: Boolean,
+    chapterLoading: Boolean,
     chromeVisible: Boolean,
     onToggleChrome: () -> Unit,
     onDismissChrome: () -> Unit,
@@ -852,21 +951,30 @@ private fun PagedChapterSurface(
             pageCount = { totalPagerPages.coerceAtLeast(1) },
         )
 
-        // Track target page independently of settledPage so rapid consecutive taps finish the in-flight page
-        // cleanly and immediately glide into the next single page without HorizontalPager snapping backward.
-        var targetPage by remember(title, pages.size, prevOffset) { mutableIntStateOf(pagerState.currentPage) }
+        // Track target page with a monotonic turnToken so rapid consecutive taps never deadlock turnAnimating,
+        // never snap backward, and never leave HorizontalPager frozen halfway when crossing a chapter boundary.
+        var targetPage by remember(chapterIndex, title, pages.size, prevOffset) { mutableIntStateOf(pagerState.currentPage) }
         var turnJob by remember { mutableStateOf<Job?>(null) }
+        var turnToken by remember { mutableIntStateOf(0) }
         var turnAnimating by remember { mutableStateOf(false) }
+
+        val latestChapterLoading by rememberUpdatedState(chapterLoading)
 
         LaunchedEffect(pagerState.isScrollInProgress, pagerState.settledPage) {
             if (!pagerState.isScrollInProgress && !turnAnimating) {
-                targetPage = pagerState.settledPage
+                targetPage = pagerState.settledPage.coerceIn(prevOffset, prevOffset + pages.lastIndex)
             }
         }
 
         fun turnTo(prevBase: Int, next: Int) {
-            val clamped = next.coerceIn(prevOffset, prevOffset + pages.lastIndex)
-            val wasAnimating = turnJob?.isActive == true || turnAnimating
+            val minPage = prevOffset
+            val maxPage = prevOffset + pages.lastIndex
+            val clamped = next.coerceIn(minPage, maxPage)
+            val wasInFlight = turnJob?.isActive == true ||
+                turnAnimating ||
+                pagerState.isScrollInProgress ||
+                abs(pagerState.currentPageOffsetFraction) > 0.001f
+            val myToken = ++turnToken
             targetPage = clamped
             turnJob?.cancel()
             turnAnimating = true
@@ -875,16 +983,16 @@ private fun PagedChapterSurface(
                     if (settings.pageAnim == PageAnimMode.None) {
                         pagerState.scrollToPage(clamped)
                     } else {
-                        if (wasAnimating) {
-                            pagerState.scrollToPage(prevBase.coerceIn(prevOffset, prevOffset + pages.lastIndex))
+                        if (wasInFlight) {
+                            pagerState.scrollToPage(prevBase.coerceIn(minPage, maxPage))
                         }
                         pagerState.animateScrollToPage(
                             page = clamped,
-                            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         )
                     }
                 } finally {
-                    if (targetPage == clamped) {
+                    if (turnToken == myToken) {
                         turnAnimating = false
                     }
                 }
@@ -892,24 +1000,46 @@ private fun PagedChapterSurface(
         }
 
         fun turnPrev() {
-            val base = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
-            if (base > prevOffset) {
+            val minPage = prevOffset
+            val maxPage = prevOffset + pages.lastIndex
+            val rawBase = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
+            val base = rawBase.coerceIn(minPage, maxPage)
+            if (base > minPage) {
                 turnTo(base, base - 1)
             } else {
+                if (latestChapterLoading) return
+                val myToken = ++turnToken
                 turnJob?.cancel()
                 turnAnimating = false
-                onPrevChapter()
+                targetPage = minPage
+                turnJob = scope.launch {
+                    if (pagerState.currentPage != minPage || abs(pagerState.currentPageOffsetFraction) > 0.001f) {
+                        pagerState.scrollToPage(minPage)
+                    }
+                    if (turnToken == myToken) onPrevChapter()
+                }
             }
         }
 
         fun turnNext() {
-            val base = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
-            if (base < prevOffset + pages.lastIndex) {
+            val minPage = prevOffset
+            val maxPage = prevOffset + pages.lastIndex
+            val rawBase = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
+            val base = rawBase.coerceIn(minPage, maxPage)
+            if (base < maxPage) {
                 turnTo(base, base + 1)
             } else {
+                if (latestChapterLoading) return
+                val myToken = ++turnToken
                 turnJob?.cancel()
                 turnAnimating = false
-                onNextChapter()
+                targetPage = maxPage
+                turnJob = scope.launch {
+                    if (pagerState.currentPage != maxPage || abs(pagerState.currentPageOffsetFraction) > 0.001f) {
+                        pagerState.scrollToPage(maxPage)
+                    }
+                    if (turnToken == myToken) onNextChapter()
+                }
             }
         }
 
@@ -924,10 +1054,15 @@ private fun PagedChapterSurface(
             onBindVolumeKeys({ latestTurnPrev() }, { latestTurnNext() })
         }
 
-        LaunchedEffect(title, pages.size, startAtLastPage) {
+        LaunchedEffect(chapterIndex, title, pages.size) {
+            turnJob?.cancel()
+            turnToken++
+            turnAnimating = false
             val dest = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
             targetPage = dest
-            if (pagerState.currentPage != dest) pagerState.scrollToPage(dest)
+            if (pagerState.currentPage != dest || abs(pagerState.currentPageOffsetFraction) > 0.001f) {
+                pagerState.scrollToPage(dest)
+            }
         }
 
         LaunchedEffect(pagerState.settledPage, hasPrev, hasNext, pages.size) {
@@ -993,9 +1128,11 @@ private fun PagedChapterSurface(
                         val downId = down.id
                         val downPos = down.position
                         val downTime = System.currentTimeMillis()
-                        // If a tap-turn animation is currently mid-flight, consume the pointer in Initial pass so
-                        // HorizontalPager's internal scrollable cannot intercept it and snap backward on pointer up.
-                        val interceptedMidTurn = latestTurnAnimating
+                        // If a tap-turn animation or settle is currently mid-flight, consume the pointer in Initial pass so
+                        // HorizontalPager's internal scrollable cannot hijack it and snap backward on pointer up.
+                        val interceptedMidTurn = latestTurnAnimating ||
+                            pagerState.isScrollInProgress ||
+                            abs(pagerState.currentPageOffsetFraction) > 0.001f
                         if (interceptedMidTurn) {
                             down.consume()
                         }
@@ -1031,6 +1168,7 @@ private fun PagedChapterSurface(
                                 }
                                 if (!change.pressed) {
                                     longPressJob.cancel()
+                                    val dx = change.position.x - downPos.x
                                     if (isTap && !triggeredLongPress && System.currentTimeMillis() - downTime < 340L) {
                                         if (latestChromeVisible) {
                                             latestDismissChrome()
@@ -1042,6 +1180,9 @@ private fun PagedChapterSurface(
                                                 else -> latestToggleChrome()
                                             }
                                         }
+                                    } else if (interceptedMidTurn && !latestChromeVisible && abs(dx) > slop * 1.5f) {
+                                        // Allow quick flicks initiated during a turn animation to continue turning cleanly.
+                                        if (dx < 0f) latestTurnNext() else latestTurnPrev()
                                     }
                                     break
                                 }
@@ -1675,63 +1816,283 @@ private fun RowScope.ReaderBarAction(
 }
 
 @Composable
-private fun ReaderTocSheet(
+private fun ReaderTocDrawer(
+    bookName: String,
     chapters: List<BookChapter>,
     currentIndex: Int,
+    cachedIndices: Set<Int>,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var reversed by remember { mutableStateOf(false) }
-    val displayList = remember(chapters, reversed) {
+    var searching by remember { mutableStateOf(false) }
+    val queryState = rememberTextFieldState()
+    val focusRequester = remember { FocusRequester() }
+    val query = queryState.text.toString().trim()
+
+    val orderedChapters = remember(chapters, reversed) {
         if (reversed) chapters.asReversed() else chapters
+    }
+    val displayList = remember(orderedChapters, query) {
+        if (query.isEmpty()) orderedChapters
+        else orderedChapters.filter { it.title.contains(query, ignoreCase = true) }
     }
     val currentPos = remember(displayList, currentIndex) {
         displayList.indexOfFirst { it.index == currentIndex }.coerceAtLeast(0)
     }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentPos - 3).coerceAtLeast(0))
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentPos - 4).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(reversed) {
-        listState.scrollToItem((currentPos - 3).coerceAtLeast(0))
+    BackHandler {
+        if (searching) {
+            queryState.setTextAndPlaceCursorAtEnd("")
+            searching = false
+        } else {
+            onDismiss()
+        }
     }
 
-    XmSheet(onDismissRequest = onDismiss) {
-        BookSheetHeader(
-            title = stringResource(R.string.book_detail_toc_title, chapters.size),
-            action = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = {
-                        scope.launch { listState.animateScrollToItem((currentPos - 3).coerceAtLeast(0)) }
-                    }) {
-                        Icon(
-                            XmIcons.Outlined.MenuBook,
-                            contentDescription = stringResource(R.string.book_toc_locate_current),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = { reversed = !reversed }) {
-                        Icon(
-                            XmIcons.Outlined.SwapVert,
-                            contentDescription = stringResource(R.string.book_toc_reverse),
-                            tint = if (reversed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+    LaunchedEffect(searching) {
+        if (searching) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(reversed) {
+        if (query.isEmpty()) {
+            listState.scrollToItem((currentPos - 4).coerceAtLeast(0))
+        }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {},
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Full-width Material 3 top bar with inline pill search mode matching app search pages.
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars),
+                ) {
+                    if (searching) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextField(
+                                state = queryState,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(focusRequester),
+                                placeholder = { Text(stringResource(R.string.book_toc_search_hint), maxLines = 1) },
+                                leadingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            queryState.setTextAndPlaceCursorAtEnd("")
+                                            searching = false
+                                        },
+                                    ) {
+                                        Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
+                                    }
+                                },
+                                trailingIcon = {
+                                    if (queryState.text.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = {
+                                                queryState.setTextAndPlaceCursorAtEnd("")
+                                                focusRequester.requestFocus()
+                                            },
+                                        ) {
+                                            Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear))
+                                        }
+                                    }
+                                },
+                                lineLimits = TextFieldLineLimits.SingleLine,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                shape = CircleShape,
+                                colors = TextFieldDefaults.colors(
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                    errorIndicatorColor = Color.Transparent,
+                                    disabledIndicatorColor = Color.Transparent,
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onDismiss) {
+                                Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = bookName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val subtitle = if (cachedIndices.isNotEmpty()) {
+                                    stringResource(R.string.book_toc_summary_cached, chapters.size, cachedIndices.size)
+                                } else {
+                                    stringResource(R.string.book_detail_toc_title, chapters.size)
+                                }
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { searching = true }) {
+                                Icon(
+                                    XmIcons.Outlined.Search,
+                                    contentDescription = stringResource(R.string.book_toc_search),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    scope.launch { listState.animateScrollToItem((currentPos - 4).coerceAtLeast(0)) }
+                                },
+                            ) {
+                                Icon(
+                                    XmIcons.Outlined.MyLocation,
+                                    contentDescription = stringResource(R.string.book_toc_locate_current),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { reversed = !reversed }) {
+                                Icon(
+                                    XmIcons.Outlined.SwapVert,
+                                    contentDescription = stringResource(R.string.book_toc_reverse),
+                                    tint = if (reversed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
-            },
-        )
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(440.dp),
-            contentPadding = PaddingValues(vertical = 4.dp),
-        ) {
-            items(displayList, key = { "${it.index}:${it.url}" }) { ch ->
-                ChapterRow(ch, current = ch.index == currentIndex) { onSelect(ch.index) }
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                if (searching && query.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.book_toc_search_count, displayList.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+
+                if (displayList.isEmpty()) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (query.isNotEmpty()) R.string.book_toc_search_empty else R.string.book_detail_toc_empty,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = navBottom + 76.dp),
+                    ) {
+                        items(displayList, key = { "${it.index}:${it.url}" }) { ch ->
+                            ChapterRow(
+                                chapter = ch,
+                                current = ch.index == currentIndex,
+                                cached = ch.index in cachedIndices,
+                            ) {
+                                onSelect(ch.index)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick-jump floating pill for long chapter lists (Top / Current / Bottom).
+            if (!searching && displayList.size > 15) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(end = 16.dp, bottom = 16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                XmIcons.Filled.KeyboardArrowUp,
+                                contentDescription = stringResource(R.string.book_toc_jump_top),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                scope.launch { listState.animateScrollToItem((currentPos - 4).coerceAtLeast(0)) }
+                            },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                XmIcons.Outlined.MyLocation,
+                                contentDescription = stringResource(R.string.book_toc_locate_current),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                scope.launch { listState.animateScrollToItem(displayList.lastIndex) }
+                            },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                XmIcons.Filled.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.book_toc_jump_bottom),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
     }
 }
 

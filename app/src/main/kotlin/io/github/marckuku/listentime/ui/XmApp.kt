@@ -210,40 +210,15 @@ internal fun XmAppContent(
             }
         }
     }
-    // Keep the underlying page and mini player in place while the player slides over them.
-    val pages = stack.filterNot { it == AppRoute.Player }
+    // Keep the underlying page, bottom bar and mini player untouched while the player or book reader overlays them.
+    val pages = stack.filterNot { it == AppRoute.Player || it is AppRoute.BookReader }
     val isHome = pages.lastOrNull() == AppRoute.Home
-    val isBookReader = pages.lastOrNull() is AppRoute.BookReader
+    val activeBookReader = stack.lastOrNull { it is AppRoute.BookReader } as? AppRoute.BookReader
     val isPlayer = stack.lastOrNull() == AppRoute.Player
     val bookOriginsCache = remember { HashMap<String, List<SearchBook>>() }
     val bookCoverRegistry = remember { HashMap<String, Rect>() }
-    var bookTransition by remember { mutableStateOf<BookOpenTransition?>(null) }
-    var finishBookOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(finishBookOpen) {
-        if (finishBookOpen) {
-            // Wait two frames so NavDisplay commits the instant (EnterTransition.None) switch before removing overlay.
-            withFrameNanos {}
-            withFrameNanos {}
-            bookTransition = null
-            finishBookOpen = false
-        }
-    }
-    // Pre-warm chapter list & current chapter during the 460ms 3D cover-open so text is ready immediately.
-    LaunchedEffect(bookTransition) {
-        val tr = bookTransition
-        if (tr != null && tr.opening && bookManager != null) {
-            runCatching {
-                val chapters = bookManager.loadChapters(tr.book).getOrDefault(emptyList())
-                if (chapters.isNotEmpty()) {
-                    val idx = (if (tr.chapterIndex >= 0) tr.chapterIndex else tr.book.durChapterIndex)
-                        .coerceIn(0, chapters.lastIndex)
-                    bookManager.loadChapterContent(tr.book, chapters[idx], chapters)
-                }
-            }
-        }
-    }
-    val readerSettingsState = bookManager?.readerSettings?.collectAsStateWithLifecycle()
-    val readerPalette = readerSettingsState?.value?.let { resolveActivePalette(it) }
+    var bookReaderClosing by remember { mutableStateOf(false) }
+    var bookOpenRect by remember { mutableStateOf<Rect?>(null) }
     val stateHolder = rememberSaveableStateHolder()
     val security = rememberSensitiveWindow()
     val suite = rememberNavigationSuiteScaffoldState()
@@ -267,7 +242,7 @@ internal fun XmAppContent(
     val tabOrder = tabs(contentPreference)
     // Back on the first tab of the preference goes there, not to 听书.
     val firstTab = tabOrder.first()
-    BackHandler(enabled = !isPlayer && isHome && selected != firstTab) { onSelect(firstTab) }
+    BackHandler(enabled = !isPlayer && activeBookReader == null && isHome && selected != firstTab) { onSelect(firstTab) }
     LaunchedEffect(isHome) { if (isHome) suite.show() else suite.hide() }
     LaunchedEffect(accounts?.importCompleted) {
         if (accounts?.importCompleted == true) {
@@ -376,23 +351,16 @@ internal fun XmAppContent(
         navigator.push(AppRoute.BookDetail(encodeBookRoute(book)))
     }
     fun openBookReader(book: Book, chapterIndex: Int = -1) {
-        if (bookTransition != null) return
-        val rect = bookCoverRegistry[book.bookUrl]
-        if (rect != null && rect.width > 1f && rect.height > 1f && readerPalette != null) {
-            bookTransition = BookOpenTransition(book = book, fallbackRect = rect, opening = true, chapterIndex = chapterIndex)
-        } else {
-            navigator.push(AppRoute.BookReader(encodeBookRoute(book), chapterIndex))
-        }
+        if (activeBookReader != null) return
+        // Synchronously warm in-memory TOC & cached chapter so frame 0 renders real text as the 3D cover opens.
+        bookManager?.warmCacheSync(book, chapterIndex)
+        bookOpenRect = bookCoverRegistry[book.bookUrl]
+        bookReaderClosing = false
+        navigator.push(AppRoute.BookReader(encodeBookRoute(book), chapterIndex))
     }
-    fun closeBookReader(book: Book) {
-        if (bookTransition != null) return
-        val rect = bookCoverRegistry[book.bookUrl]
-        if (rect != null && rect.width > 1f && rect.height > 1f && readerPalette != null) {
-            bookTransition = BookOpenTransition(book = book, fallbackRect = rect, opening = false)
-            navigator.pop()
-        } else {
-            navigator.pop()
-        }
+    fun closeBookReader() {
+        if (activeBookReader == null || bookReaderClosing) return
+        bookReaderClosing = true
     }
 
     val colors = ShortNavigationBarItemDefaults.colors(
@@ -432,39 +400,13 @@ internal fun XmAppContent(
             Box(Modifier.weight(1f)) {
             NavDisplay(
                 backStack = pages,
-                onBack = {
-                    if (!isPlayer) {
-                        val readerRoute = pages.lastOrNull() as? AppRoute.BookReader
-                        val readerBook = readerRoute?.let { decodeBookRoute(it.bookJson) }
-                        if (readerBook != null) closeBookReader(readerBook) else navigator.pop()
-                    }
-                },
+                onBack = { if (!isPlayer && activeBookReader == null) navigator.pop() },
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), routeDecorator),
-                transitionSpec = {
-                    if (bookTransition != null || finishBookOpen) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        openTransform(direction, spatial, effects)
-                    }
-                },
+                transitionSpec = { openTransform(direction, spatial, effects) },
                 // Back, by gesture from either edge or by button, is the opening slide in reverse (see BackMotion.kt).
-                popTransitionSpec = {
-                    if (bookTransition != null || finishBookOpen) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        backTransform(direction, spatial, effects)
-                    }
-                },
-                predictivePopTransitionSpec = {
-                    if (bookTransition != null || finishBookOpen) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else if (isBookReader) {
-                        bookCloseTransform(effects)
-                    } else {
-                        backTransform(direction, spatial, effects)
-                    }
-                },
+                popTransitionSpec = { backTransform(direction, spatial, effects) },
+                predictivePopTransitionSpec = { backTransform(direction, spatial, effects) },
                 entryProvider = entryProvider {
                     entry<AppRoute.Home> {
                         Surface(Modifier.fillMaxSize()) {
@@ -728,20 +670,6 @@ internal fun XmAppContent(
                             }
                         }
                     }
-                    entry<AppRoute.BookReader> { route ->
-                        Surface(Modifier.fillMaxSize()) {
-                            val book = remember(route.bookJson) { decodeBookRoute(route.bookJson) }
-                            if (bookManager != null && book != null) {
-                                BackHandler(enabled = bookTransition == null) { closeBookReader(book) }
-                                BookReaderScreen(
-                                    initialBook = book,
-                                    startChapterIndex = route.chapterIndex,
-                                    bookManager = bookManager,
-                                    onBack = { closeBookReader(book) },
-                                )
-                            }
-                        }
-                    }
                     entry<AppRoute.PhoneLogin> {
                         SensitiveEntry(security) {
                             Surface(Modifier.fillMaxSize()) {
@@ -772,9 +700,7 @@ internal fun XmAppContent(
             var miniQueue by androidx.compose.runtime.saveable.rememberSaveable {
                 androidx.compose.runtime.mutableStateOf<ContentKind?>(null)
             }
-            if (!isBookReader) {
-                MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.kind })
-            }
+            MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.kind })
             if (importing && musicPlayer != null) {
                 ImportSheetSheet(
                     plugins = installedPlugins, library = musicPlayer.library,
@@ -803,26 +729,29 @@ internal fun XmAppContent(
             }
         }
     }
-    val activeBookTransition = bookTransition
-    if (activeBookTransition != null && readerPalette != null) {
-        BookOpenOverlay(
-            transition = activeBookTransition,
-            palette = readerPalette,
+    val readerRoute = activeBookReader
+    val readerBook = remember(readerRoute?.bookJson) { readerRoute?.let { decodeBookRoute(it.bookJson) } }
+    if (readerRoute != null && readerBook != null && bookManager != null) {
+        BookReaderOverlayHost(
+            book = readerBook,
+            fallbackRect = bookOpenRect,
             coverRegistry = bookCoverRegistry,
-            onFinished = {
-                if (activeBookTransition.opening) {
-                    navigator.push(
-                        AppRoute.BookReader(
-                            encodeBookRoute(activeBookTransition.book),
-                            activeBookTransition.chapterIndex,
-                        ),
-                    )
-                    finishBookOpen = true
-                } else {
-                    bookTransition = null
-                }
+            closing = bookReaderClosing,
+            onClosed = {
+                stack.removeAll { it is AppRoute.BookReader }
+                bookReaderClosing = false
+                bookOpenRect = null
             },
-        )
+        ) {
+            BackHandler(enabled = !bookReaderClosing) { closeBookReader() }
+            BookReaderScreen(
+                initialBook = readerBook,
+                startChapterIndex = readerRoute.chapterIndex,
+                bookManager = bookManager,
+                isClosing = bookReaderClosing,
+                onBack = ::closeBookReader,
+            )
+        }
     }
     }
     }

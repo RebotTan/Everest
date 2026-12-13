@@ -10,6 +10,7 @@ import androidx.compose.foundation.pager.PagerScope
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 
 /** Long enough to read as a slide, short enough that a flick does not feel held back. */
@@ -24,6 +25,7 @@ internal fun SettlingPager(
     state: PagerState,
     modifier: Modifier = Modifier,
     key: ((index: Int) -> Any)? = null,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     pageContent: @Composable PagerScope.(page: Int) -> Unit,
 ) {
     val snap = PagerDefaults.flingBehavior(state, snapAnimationSpec = tween(SettleMillis, easing = EaseOutCubic))
@@ -32,6 +34,7 @@ internal fun SettlingPager(
         modifier = modifier,
         flingBehavior = remember(state, snap) { PageSnap(state, snap) },
         key = key,
+        verticalAlignment = verticalAlignment,
         overscrollEffect = null,
         pageContent = pageContent,
     )

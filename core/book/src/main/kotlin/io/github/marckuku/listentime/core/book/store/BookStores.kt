@@ -117,6 +117,7 @@ class BookshelfStore(private val rootDir: File) {
     private val shelfFile = File(rootDir, "shelf.json")
     private val tocDir = File(rootDir, "toc")
     private val lock = Any()
+    private val tocMemory = LinkedHashMap<String, List<BookChapter>>(6, 0.75f, true)
     private val mutable = MutableStateFlow(read())
     val books: StateFlow<List<Book>> = mutable.asStateFlow()
 
@@ -153,11 +154,15 @@ class BookshelfStore(private val rootDir: File) {
         val list = mutable.value.filterNot { it.bookUrl == oldBookUrl || it.bookUrl == snap.bookUrl }.toMutableList()
         list.add(0, snap)
         writeLocked(list)
-        if (oldBookUrl != snap.bookUrl) tocFile(oldBookUrl).delete()
+        if (oldBookUrl != snap.bookUrl) {
+            tocMemory.remove(oldBookUrl)
+            tocFile(oldBookUrl).delete()
+        }
     }
 
     fun remove(bookUrl: String) = synchronized(lock) {
         writeLocked(mutable.value.filterNot { it.bookUrl == bookUrl })
+        tocMemory.remove(bookUrl)
         tocFile(bookUrl).delete()
     }
 
@@ -186,16 +191,40 @@ class BookshelfStore(private val rootDir: File) {
 
     private fun tocFile(bookUrl: String): File = File(tocDir, "${stableHash(bookUrl)}.json")
 
+    fun peekChapters(bookUrl: String): List<BookChapter> = synchronized(lock) {
+        tocMemory[bookUrl].orEmpty()
+    }
+
     fun readChapters(bookUrl: String): List<BookChapter> {
+        synchronized(lock) {
+            tocMemory[bookUrl]?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
         val f = tocFile(bookUrl)
         if (!f.exists()) return emptyList()
-        return runCatching {
+        val parsed = runCatching {
             BookJson.decodeFromString(ListSerializer(BookChapter.serializer()), f.readText(Charsets.UTF_8))
         }.getOrDefault(emptyList())
+        if (parsed.isNotEmpty()) {
+            synchronized(lock) {
+                tocMemory[bookUrl] = parsed
+                while (tocMemory.size > 6) {
+                    val eldest = tocMemory.entries.firstOrNull()?.key ?: break
+                    tocMemory.remove(eldest)
+                }
+            }
+        }
+        return parsed
     }
 
     fun writeChapters(bookUrl: String, chapters: List<BookChapter>) {
         if (chapters.isEmpty()) return
+        synchronized(lock) {
+            tocMemory[bookUrl] = chapters
+            while (tocMemory.size > 6) {
+                val eldest = tocMemory.entries.firstOrNull()?.key ?: break
+                tocMemory.remove(eldest)
+            }
+        }
         runCatching {
             atomicWrite(tocFile(bookUrl), BookJson.encodeToString(ListSerializer(BookChapter.serializer()), chapters))
         }
@@ -203,31 +232,81 @@ class BookshelfStore(private val rootDir: File) {
 }
 
 /**
- * Per-book chapter content cache stored as plain UTF-8 files for instant offline reading.
+ * Per-book chapter content cache stored as plain UTF-8 files for instant offline reading,
+ * backed by a small in-memory LRU cache and reactive [version] for live TOC indicators.
  */
 class ChapterCache(private val rootDir: File) {
     private val chaptersDir = File(rootDir, "chapters")
+    private val memLock = Any()
+    private val memory = LinkedHashMap<String, String>(24, 0.75f, true)
+    private val mutableVersion = MutableStateFlow(0)
+    val version: StateFlow<Int> = mutableVersion.asStateFlow()
 
     private fun bookDir(bookUrl: String): File = File(chaptersDir, stableHash(bookUrl))
 
-    private fun chapterFile(bookUrl: String, chapter: BookChapter): File =
-        File(bookDir(bookUrl), "${chapter.index}_${stableHash(chapter.url)}.txt")
+    private fun chapterFileName(chapter: BookChapter): String = "${chapter.index}_${stableHash(chapter.url)}.txt"
 
-    fun has(bookUrl: String, chapter: BookChapter): Boolean = chapterFile(bookUrl, chapter).exists()
+    private fun chapterFile(bookUrl: String, chapter: BookChapter): File =
+        File(bookDir(bookUrl), chapterFileName(chapter))
+
+    private fun memKey(bookUrl: String, chapter: BookChapter): String = "$bookUrl|${chapter.index}|${chapter.url}"
+
+    private fun putMemory(key: String, content: String) = synchronized(memLock) {
+        memory[key] = content
+        while (memory.size > 24) {
+            val eldest = memory.entries.firstOrNull()?.key ?: break
+            memory.remove(eldest)
+        }
+    }
+
+    fun peekMemory(bookUrl: String, chapter: BookChapter): String? = synchronized(memLock) {
+        memory[memKey(bookUrl, chapter)]
+    }
+
+    fun has(bookUrl: String, chapter: BookChapter): Boolean {
+        if (peekMemory(bookUrl, chapter) != null) return true
+        return chapterFile(bookUrl, chapter).exists()
+    }
+
+    /** Fast batch check returning all cached chapter indices for [bookUrl] using a single directory listing. */
+    fun cachedIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> {
+        if (chapters.isEmpty()) return emptySet()
+        val dir = bookDir(bookUrl)
+        val names = dir.list()?.toHashSet().orEmpty()
+        if (names.isEmpty()) return emptySet()
+        val result = HashSet<Int>(names.size)
+        for (ch in chapters) {
+            if (!ch.isVolume && chapterFileName(ch) in names) {
+                result.add(ch.index)
+            }
+        }
+        return result
+    }
 
     fun read(bookUrl: String, chapter: BookChapter): String? {
+        val key = memKey(bookUrl, chapter)
+        synchronized(memLock) { memory[key]?.let { return it } }
         val f = chapterFile(bookUrl, chapter)
         if (!f.exists()) return null
-        return runCatching { f.readText(Charsets.UTF_8) }.getOrNull()?.takeIf { it.isNotBlank() }
+        val text = runCatching { f.readText(Charsets.UTF_8) }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (text != null) putMemory(key, text)
+        return text
     }
 
     fun write(bookUrl: String, chapter: BookChapter, content: String) {
         if (content.isBlank()) return
+        putMemory(memKey(bookUrl, chapter), content)
         runCatching { atomicWrite(chapterFile(bookUrl, chapter), content) }
+        mutableVersion.value = mutableVersion.value + 1
     }
 
     fun clearBook(bookUrl: String) {
+        synchronized(memLock) {
+            val prefix = "$bookUrl|"
+            memory.keys.removeAll { it.startsWith(prefix) }
+        }
         runCatching { bookDir(bookUrl).deleteRecursively() }
+        mutableVersion.value = mutableVersion.value + 1
     }
 
     fun totalSizeBytes(): Long {
@@ -238,7 +317,9 @@ class ChapterCache(private val rootDir: File) {
     }
 
     fun clearAll() {
+        synchronized(memLock) { memory.clear() }
         runCatching { chaptersDir.deleteRecursively() }
+        mutableVersion.value = mutableVersion.value + 1
     }
 }
 
