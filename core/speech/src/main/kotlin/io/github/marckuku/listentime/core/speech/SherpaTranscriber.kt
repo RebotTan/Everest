@@ -122,7 +122,9 @@ internal class SherpaTranscriber {
         while (true) {
             coroutineContext.ensureActive()
             val livePos = playbackPositionProvider().coerceAtLeast(0L)
-            val desiredStart = (livePos - FollowLeadMs).coerceAtLeast(0L)
+            // Only snap back to 0 s when playback just started near the beginning; when resuming, skipping an intro,
+            // or seeking into the middle of an episode, never step backwards into bytes ExoPlayer never fetched.
+            val desiredStart = if (livePos <= FollowStartSnapMs) 0L else livePos
             val startMs = TimeRanges.nextUncoveredStart(mergedRanges, desiredStart)
 
             if (knownDurationMs > 0L && TimeRanges.isFullyCovered(mergedRanges, knownDurationMs)) {
@@ -574,7 +576,7 @@ internal class SherpaTranscriber {
     companion object {
         private const val VadWindowSize = 512
         private const val AnchorLeadMs = 15_000L
-        private const val FollowLeadMs = 10_000L
+        private const val FollowStartSnapMs = 3_000L
         private const val SeekJumpThresholdMs = 20_000L
         private const val EndToleranceMs = 2_500L
         private const val IdlePollMs = 500L
