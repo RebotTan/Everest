@@ -61,6 +61,10 @@ internal class EpisodeLiveWriteTap(private val directory: File) {
     fun hasBytes(cacheKey: String): Boolean =
         segments.any { it.cacheKey == cacheKey && it.writtenBytes > 0L }
 
+    /** True while ExoPlayer currently holds an open live write mirror for [cacheKey]. */
+    fun hasActiveWriter(cacheKey: String): Boolean =
+        segments.any { it.cacheKey == cacheKey }
+
     /** Appends `[startPos, endPos)` byte intervals currently held in live mirror segments for [cacheKey]. */
     fun collectCoveredByteRanges(cacheKey: String, out: MutableList<Pair<Long, Long>>) {
         for (segment in segments) {

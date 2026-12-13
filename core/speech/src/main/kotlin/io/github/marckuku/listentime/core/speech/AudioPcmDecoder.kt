@@ -29,8 +29,21 @@ internal object AudioPcmDecoder {
         data class LocalFile(val file: File) : Input
         data class DataSource(
             val isByteRangeCached: (startPos: Long, endPos: Long) -> Boolean = { _, _ -> false },
-            val sourceFactory: (shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
-        ) : Input
+            val isFullyCached: () -> Boolean = { false },
+            val hasActiveWriter: () -> Boolean = { false },
+            val isPlaybackEnded: () -> Boolean = { false },
+            val sourceFactory: (followBuffer: Boolean, shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
+        ) : Input {
+            fun asNonBlocking(): DataSource = DataSource(
+                isByteRangeCached = isByteRangeCached,
+                isFullyCached = isFullyCached,
+                hasActiveWriter = { false },
+                isPlaybackEnded = { true },
+                sourceFactory = { _, shouldAbort, onWaitingChanged ->
+                    sourceFactory(false, shouldAbort, onWaitingChanged)
+                },
+            )
+        }
     }
 
     data class DecodeOutcome(
@@ -143,6 +156,32 @@ internal object AudioPcmDecoder {
     }
 
     /**
+     * Returns the subset of uncovered [gaps] whose audio bytes are already completely present in local disk cache
+     * (zero network traffic, non-blocking).
+     */
+    fun filterCachedGaps(
+        input: Input.DataSource,
+        gaps: List<TimeRange>,
+    ): List<TimeRange> {
+        if (gaps.isEmpty()) return emptyList()
+        if (input.isFullyCached()) return gaps
+        var source: MediaDataSource? = null
+        var demuxer: Media3AudioDemuxer? = null
+        return try {
+            val created = input.sourceFactory(false, { false }, {})
+            source = created
+            val opened = Media3AudioDemuxer.open(created) { false } ?: return emptyList()
+            demuxer = opened
+            opened.filterCachedGaps(gaps, input.isByteRangeCached)
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            runCatching { demuxer?.close() }
+            runCatching { source?.close() }
+        }
+    }
+
+    /**
      * Decodes audio within `[startMs, endMs)` (`endMs == null` means through EOF), invoking [onChunk] with
      * monotonically ordered 16 kHz mono float slices and the exact presentation timestamp of each chunk's first sample.
      *
@@ -155,6 +194,7 @@ internal object AudioPcmDecoder {
         minStartMs: Long = startMs,
         endMs: Long? = null,
         shouldAbort: () -> Boolean = { false },
+        onDurationResolved: (Long) -> Unit = {},
         onEffectiveStart: (Long) -> Unit = {},
         onWaitingChanged: (Boolean) -> Unit = {},
         onChunk: suspend (samples: FloatArray, startPtsMs: Long) -> Unit,
@@ -182,7 +222,7 @@ internal object AudioPcmDecoder {
             packetSource = when (input) {
                 is Input.LocalFile -> LocalFilePacketSource(input.file)
                 is Input.DataSource -> {
-                    val created = input.sourceFactory(combinedAbort, onWaitingChanged)
+                    val created = input.sourceFactory(true, combinedAbort, onWaitingChanged)
                     customSource = created
                     cancelHandle = currentCtx[Job]?.invokeOnCompletion {
                         abortLatched.set(true)
@@ -206,6 +246,7 @@ internal object AudioPcmDecoder {
             val format = packetSource.format
             val mime = format.getString(MediaFormat.KEY_MIME) ?: throw IOException("Missing audio MIME")
             durationMs = packetSource.durationMs
+            if (durationMs > 0L) onDurationResolved(durationMs)
 
             if (effectiveStartMs > 0L) {
                 packetSource.seekToMs(effectiveStartMs)

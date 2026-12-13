@@ -140,7 +140,9 @@ internal class Media3AudioDemuxer private constructor(
         val floorMs = minAllowedStartMs.coerceIn(0L, clampedDesired)
         if (clampedDesired <= floorMs) return clampedDesired
         val map = seekMap ?: return clampedDesired
-        if (!map.isSeekable) return clampedDesired
+        if (!map.isSeekable) {
+            return if (floorMs == 0L && clampedDesired <= FullHeadSnapWindowMs) 0L else clampedDesired
+        }
 
         val targetByte = map.getSeekPoints(clampedDesired * 1000L).first.position
         val candidates = ArrayList<Long>(5)
@@ -161,6 +163,26 @@ internal class Media3AudioDemuxer private constructor(
             }
         }
         return clampedDesired
+    }
+
+    /** Returns the subset of uncovered [gaps] whose byte spans are already completely cached locally. */
+    fun filterCachedGaps(
+        gaps: List<TimeRange>,
+        isByteRangeCached: (startPos: Long, endPos: Long) -> Boolean,
+    ): List<TimeRange> {
+        if (gaps.isEmpty()) return emptyList()
+        val map = seekMap ?: return emptyList()
+        if (!map.isSeekable) return emptyList()
+        return gaps.filter { gap ->
+            if (gap.endMs <= gap.startMs) return@filter false
+            val startByte = map.getSeekPoints(gap.startMs * 1000L).first.position
+            val endByte = map.getSeekPoints(gap.endMs * 1000L).first.position
+            if (endByte > startByte) {
+                isByteRangeCached(startByte, endByte)
+            } else {
+                isByteRangeCached(startByte, startByte + 1L)
+            }
+        }
     }
 
     /** Seeks using the exact same [SeekMap.getSeekPoints] first point ExoPlayer uses. */

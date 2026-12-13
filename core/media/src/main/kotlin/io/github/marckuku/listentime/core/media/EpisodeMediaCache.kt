@@ -65,6 +65,9 @@ class EpisodeMediaCache(context: Context) {
     fun hasCachedData(cacheKey: String): Boolean =
         cache.getCachedSpans(cacheKey).isNotEmpty() || liveTap.hasBytes(cacheKey)
 
+    /** True while ExoPlayer currently holds an open cache write stream for [cacheKey]. */
+    fun hasActiveWriter(cacheKey: String): Boolean = liveTap.hasActiveWriter(cacheKey)
+
     /**
      * Non-blocking check for whether every byte in `[startPos, endPos)` is already readable locally from committed
      * [SimpleCache] spans and/or the active [liveTap] mirror (zero network traffic, zero waiting).
@@ -103,7 +106,16 @@ class EpisodeMediaCache(context: Context) {
         followBuffer: Boolean,
         shouldAbort: () -> Boolean = { false },
         onWaitingChanged: (Boolean) -> Unit = {},
-    ): MediaDataSource = CacheOnlyMediaDataSource(cache, liveTap, cacheKey, followBuffer, shouldAbort, onWaitingChanged)
+        isStreamEnded: () -> Boolean = { false },
+    ): MediaDataSource = CacheOnlyMediaDataSource(
+        cache = cache,
+        liveTap = liveTap,
+        cacheKey = cacheKey,
+        followBuffer = followBuffer,
+        shouldAbort = shouldAbort,
+        onWaitingChanged = onWaitingChanged,
+        isStreamEnded = isStreamEnded,
+    )
 
     private class CacheOnlyMediaDataSource(
         private val cache: SimpleCache,
@@ -112,6 +124,7 @@ class EpisodeMediaCache(context: Context) {
         private val followBuffer: Boolean,
         private val shouldAbort: () -> Boolean,
         private val onWaitingChanged: (Boolean) -> Unit,
+        private val isStreamEnded: () -> Boolean,
     ) : MediaDataSource() {
         // Strict leaf lock: NEVER call SimpleCache methods, file I/O, or external callbacks while holding signalLock,
         // because SimpleCache invokes spanListener.onSpanAdded while holding its own monitor lock.
@@ -222,8 +235,9 @@ class EpisodeMediaCache(context: Context) {
                     }
                 }
 
-                if (!followBuffer) {
+                if (!followBuffer || (isStreamEnded() && !liveTap.hasActiveWriter(cacheKey))) {
                     closeCurrentFile()
+                    setWaiting(false)
                     return -1
                 }
                 closeCurrentFile()

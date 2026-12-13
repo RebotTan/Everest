@@ -7,6 +7,7 @@ import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
+import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.TranscriptManager
 import kotlinx.coroutines.CancellationException
@@ -61,6 +62,7 @@ class AutoTranscriptCoordinator(
         val trackId: String?,
         val wantsToPlay: Boolean,
         val readyStage: Boolean,
+        val needsAtPosition: Boolean,
     )
 
     private data class TriggerSnapshot(
@@ -75,15 +77,24 @@ class AutoTranscriptCoordinator(
     fun start() {
         if (started) return
         started = true
-        val episodeFlow = playback.state.map { state ->
+        val episodeFlow = combine(playback.state, speech.states) { state, speechStates ->
+            val trackId = state.selection?.track?.id
+            val needsAtPosition = if (trackId == null) {
+                false
+            } else {
+                when (val epState = speechStates[trackId]) {
+                    is EpisodeTranscriptionState.Running -> false
+                    is EpisodeTranscriptionState.Ready -> !speech.isTailCovered(epState.transcript, state.positionMs)
+                    is EpisodeTranscriptionState.Failed -> false
+                    EpisodeTranscriptionState.Idle, null -> true
+                }
+            }
             EpisodeSignal(
                 albumId = state.selection?.album?.id,
-                trackId = state.selection?.track?.id,
+                trackId = trackId,
                 wantsToPlay = state.wantsToPlay,
-                readyStage = state.phase == PlaybackPhase.Buffering ||
-                    state.phase == PlaybackPhase.Playing ||
-                    state.phase == PlaybackPhase.Paused ||
-                    state.phase == PlaybackPhase.Ended,
+                readyStage = isReadyPhase(state.phase),
+                needsAtPosition = needsAtPosition,
             )
         }.distinctUntilChanged()
 
@@ -201,7 +212,7 @@ class AutoTranscriptCoordinator(
         if (!snapshot.autoEnabled || !snapshot.foreground || !snapshot.modelReady) return false
         if (snapshot.activeKind == ContentKind.Song) return false
         val ep = snapshot.episode
-        if (ep.albumId.isNullOrBlank() || ep.trackId.isNullOrBlank() || !ep.readyStage) return false
+        if (ep.albumId.isNullOrBlank() || ep.trackId.isNullOrBlank() || !ep.readyStage || !ep.needsAtPosition) return false
         return ep.wantsToPlay || snapshot.onTranscriptPage
     }
 
@@ -221,10 +232,17 @@ class AutoTranscriptCoordinator(
         if (!currentState.wantsToPlay && !transcriptPageVisible.value) return
         if (speech.isRunning(trackId) || speech.isAutoSuppressed(trackId)) return
 
-        val alreadyComplete = withContext(Dispatchers.IO) { speech.hasCompletedTranscript(trackId) }
-        if (alreadyComplete) return
+        val existing = withContext(Dispatchers.IO) { speech.loadCached(trackId) }
+        if (existing?.complete == true) return
 
         val audio = playback.transcriptAudioSource(albumId, trackId, episodeCache) ?: return
+        val fullyAvailable = audio is EpisodeAudioSource.LocalFile ||
+            (audio is EpisodeAudioSource.CachedStream && audio.fullyCached)
+        if (!fullyAvailable && existing != null) {
+            if (speech.isTailCovered(existing, currentState.positionMs) || currentState.phase == PlaybackPhase.Ended) {
+                return
+            }
+        }
 
         val official = try {
             officialManuscript(trackId)
@@ -246,6 +264,13 @@ class AutoTranscriptCoordinator(
         if (speech.isRunning(trackId) || speech.isAutoSuppressed(trackId)) return
 
         val freshAudio = playback.transcriptAudioSource(albumId, trackId, episodeCache) ?: audio
+        val freshFullyAvailable = freshAudio is EpisodeAudioSource.LocalFile ||
+            (freshAudio is EpisodeAudioSource.CachedStream && freshAudio.fullyCached)
+        if (!freshFullyAvailable && existing != null) {
+            if (speech.isTailCovered(existing, latestState.positionMs) || latestState.phase == PlaybackPhase.Ended) {
+                return
+            }
+        }
         launchForAudio(
             albumId = albumId,
             trackId = trackId,
@@ -275,6 +300,10 @@ class AutoTranscriptCoordinator(
             )
             is EpisodeAudioSource.CachedStream -> {
                 val followBuffer = !audio.fullyCached
+                val isPlaybackEnded: () -> Boolean = {
+                    val state = playback.state.value
+                    state.selection?.track?.id == trackId && state.phase == PlaybackPhase.Ended
+                }
                 speech.transcribeCacheStream(
                     albumId = albumId,
                     trackId = trackId,
@@ -284,14 +313,18 @@ class AutoTranscriptCoordinator(
                     isByteRangeCached = { startPos, endPos ->
                         episodeCache.isByteRangeCached(audio.cacheKey, startPos, endPos)
                     },
+                    isFullyCached = { episodeCache.isFullyCached(audio.cacheKey) },
+                    hasActiveWriter = { episodeCache.hasActiveWriter(audio.cacheKey) },
+                    isPlaybackEnded = isPlaybackEnded,
                     manual = manual,
                     resetExisting = resetExisting,
-                ) { shouldAbort, onWaitingChanged ->
+                ) { requestFollowBuffer, shouldAbort, onWaitingChanged ->
                     episodeCache.openCacheOnlyDataSource(
                         cacheKey = audio.cacheKey,
-                        followBuffer = followBuffer,
+                        followBuffer = followBuffer && requestFollowBuffer,
                         shouldAbort = shouldAbort,
                         onWaitingChanged = onWaitingChanged,
+                        isStreamEnded = isPlaybackEnded,
                     )
                 }
             }

@@ -85,6 +85,10 @@ class TranscriptManager(
         return store.read(trackId)?.complete == true
     }
 
+    /** True when [transcript] already covers playback from [positionMs] continuously through the episode end. */
+    fun isTailCovered(transcript: GeneratedTranscript, positionMs: Long): Boolean =
+        transcript.complete || TimeRanges.isTailCovered(transcript.coveredRanges, positionMs, transcript.durationMs)
+
     /** True when [trackId] is currently being transcribed. */
     fun isRunning(trackId: String): Boolean = synchronized(lock) { activeTrack == trackId }
 
@@ -132,9 +136,12 @@ class TranscriptManager(
         followBuffer: Boolean,
         playbackPositionProvider: () -> Long,
         isByteRangeCached: (startPos: Long, endPos: Long) -> Boolean = { _, _ -> false },
+        isFullyCached: () -> Boolean = { false },
+        hasActiveWriter: () -> Boolean = { false },
+        isPlaybackEnded: () -> Boolean = { false },
         manual: Boolean = true,
         resetExisting: Boolean = false,
-        sourceFactory: (shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
+        sourceFactory: (followBuffer: Boolean, shouldAbort: () -> Boolean, onWaitingChanged: (Boolean) -> Unit) -> MediaDataSource,
     ) {
         startTranscription(
             albumId = albumId,
@@ -144,7 +151,15 @@ class TranscriptManager(
             playbackPositionProvider = playbackPositionProvider,
             manual = manual,
             resetExisting = resetExisting,
-        ) { AudioPcmDecoder.Input.DataSource(isByteRangeCached, sourceFactory) }
+        ) {
+            AudioPcmDecoder.Input.DataSource(
+                isByteRangeCached = isByteRangeCached,
+                isFullyCached = isFullyCached,
+                hasActiveWriter = hasActiveWriter,
+                isPlaybackEnded = isPlaybackEnded,
+                sourceFactory = sourceFactory,
+            )
+        }
     }
 
     fun reportAudioUnavailable(trackId: String) {

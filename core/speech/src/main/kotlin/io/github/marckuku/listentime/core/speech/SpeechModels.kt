@@ -104,6 +104,20 @@ internal object TimeRanges {
     }
 
     /**
+     * True when [covered] already spans continuously from [positionMs] through the end of [durationMs] within
+     * [CompletionTailToleranceMs], so buffer-following ASR has no remaining work ahead of playback.
+     */
+    fun isTailCovered(covered: List<TimeRange>, positionMs: Long, durationMs: Long): Boolean {
+        if (durationMs <= 0L) return false
+        val merged = merge(covered)
+        if (merged.isEmpty()) return false
+        val tailThreshold = (durationMs - CompletionTailToleranceMs).coerceAtLeast(0L)
+        val pos = positionMs.coerceAtLeast(0L)
+        val last = merged.last()
+        return last.endMs >= tailThreshold && pos >= (last.startMs - MergeToleranceMs).coerceAtLeast(0L)
+    }
+
+    /**
      * Merges [incoming] cues covering [incomingRange] into [existing] cues without duplicating overlapping lines.
      * Any older cue whose midpoint falls inside [incomingRange] is replaced by the newly decoded cues for that range.
      */

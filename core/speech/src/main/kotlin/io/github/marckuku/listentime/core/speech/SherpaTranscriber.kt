@@ -11,7 +11,6 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -91,7 +90,76 @@ internal class SherpaTranscriber {
             )
         }
 
-        // Buffer-following mode: follow playback's local cache frontier and seek jumps until fully covered or cancelled.
+        val dataSourceInput = input as? AudioPcmDecoder.Input.DataSource
+        val hasActiveWriter: () -> Boolean = { dataSourceInput?.hasActiveWriter?.invoke() == true }
+        val isPlaybackEnded: () -> Boolean = { dataSourceInput?.isPlaybackEnded?.invoke() == true }
+        val isFullyCached: () -> Boolean = { dataSourceInput?.isFullyCached?.invoke() == true }
+
+        suspend fun backfillCachedGaps() {
+            val dataSource = dataSourceInput ?: return
+            if (knownDurationMs <= 0L) return
+            val gaps = TimeRanges.uncoveredGaps(mergedRanges, 0L, knownDurationMs)
+            if (gaps.isEmpty()) return
+            val cachedGaps = AudioPcmDecoder.filterCachedGaps(dataSource, gaps)
+            val nonBlocking = dataSource.asNonBlocking()
+            for (gap in cachedGaps) {
+                coroutineContext.ensureActive()
+                val gapCues = mutableListOf<TranscriptCue>()
+                var gapEmittedEnd = gap.startMs
+                val gapOutcome = runPass(
+                    recognizer = engine.recognizer,
+                    vad = engine.vad,
+                    input = nonBlocking,
+                    startMs = gap.startMs,
+                    minStartMs = gap.startMs,
+                    endMs = gap.endMs,
+                    hotwordsProvider = ::currentHotwords,
+                    shouldAbort = { false },
+                    onDurationResolved = {},
+                    onEffectiveStart = {},
+                    onWaitingChanged = {},
+                    onDecodedPts = {},
+                    onCue = { cue ->
+                        gapCues += cue
+                        if (cue.endMs > gapEmittedEnd) gapEmittedEnd = cue.endMs
+                        val passRange = TimeRange(gap.startMs, gapEmittedEnd)
+                        val liveRanges = TimeRanges.merge(mergedRanges + passRange)
+                        val liveCues = TimeRanges.mergeCues(mergedCues, gapCues.toList(), passRange)
+                        onProgress(
+                            TranscriptionProgress(
+                                cues = liveCues,
+                                coveredRanges = liveRanges,
+                                durationMs = knownDurationMs,
+                                waitingForAudio = false,
+                                flushToDisk = false,
+                            ),
+                        )
+                    },
+                )
+                val gapEnd = if (!gapOutcome.aborted && gapOutcome.lastDecodedMs >= gap.endMs - EndToleranceMs) {
+                    gap.endMs
+                } else {
+                    maxOf(gapOutcome.lastDecodedMs, gapEmittedEnd)
+                }
+                if (gapEnd > gap.startMs) {
+                    val range = TimeRange(gap.startMs, gapEnd)
+                    mergedRanges = TimeRanges.merge(mergedRanges + range)
+                    mergedCues = TimeRanges.mergeCues(mergedCues, gapCues.toList(), range)
+                    onProgress(
+                        TranscriptionProgress(
+                            cues = mergedCues,
+                            coveredRanges = mergedRanges,
+                            durationMs = knownDurationMs,
+                            waitingForAudio = false,
+                            flushToDisk = true,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Buffer-following mode: follow playback's local cache frontier and seek jumps until the current tail is
+        // covered, then backfill any locally cached earlier gaps and finish cleanly.
         while (true) {
             coroutineContext.ensureActive()
             val livePos = playbackPositionProvider().coerceAtLeast(0L)
@@ -107,11 +175,11 @@ internal class SherpaTranscriber {
             }
 
             if (knownDurationMs > 0L && startMs >= (knownDurationMs - EndToleranceMs).coerceAtLeast(0L)) {
-                // Playback's current tail is already covered, while an earlier unplayed portion wasn't buffered.
-                // Stay calm with 0% CPU until the user seeks into an uncovered spot (or playback ends/cancels).
-                onProgress(TranscriptionProgress(mergedCues, mergedRanges, knownDurationMs, waitingForAudio = true, flushToDisk = true))
-                delay(IdlePollMs)
-                continue
+                // Playback's tail is already covered through the end of the episode. Backfill any earlier gaps that
+                // are already present in local disk cache (zero traffic), then finish so the status pill hides cleanly.
+                backfillCachedGaps()
+                val complete = TimeRanges.isFullyCovered(mergedRanges, knownDurationMs)
+                return@withLock TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = complete)
             }
 
             val nextCoveredStart = mergedRanges.firstOrNull { it.startMs > startMs }?.startMs
@@ -119,11 +187,15 @@ internal class SherpaTranscriber {
             val passStartMs = AtomicLong(startMs)
             val passDecodedMs = AtomicLong(startMs)
             val passEmittedMs = AtomicLong(startMs)
+            val passDurationMs = AtomicLong(knownDurationMs)
             val currentlyWaiting = AtomicBoolean(false)
+            val waitingSinceMs = AtomicLong(0L)
+            val tailStallAborted = AtomicBoolean(false)
 
-            // Only abort a waiting pass when playback has genuinely moved outside BOTH already-merged ranges and the
-            // current pass's decoded coverage — never when ASR simply ran ahead of playback into the buffer.
-            val shouldAbortForSeek = {
+            // Abort a waiting pass when playback sought outside both merged and in-flight coverage, OR when decoding
+            // has already reached the episode tail and stalled with no new bytes arriving (e.g. missing Content-Length
+            // or trailing non-audio metadata bytes after the final audio frame).
+            val shouldAbortPass = {
                 if (!currentlyWaiting.get()) {
                     false
                 } else {
@@ -132,7 +204,27 @@ internal class SherpaTranscriber {
                     val pDecoded = passDecodedMs.get()
                     val insideCurrentPass = nowPos in (pStart - SeekCoverSlackMs)..(pDecoded + SeekCoverSlackMs)
                     val insideMerged = TimeRanges.contains(mergedRanges, nowPos)
-                    !insideCurrentPass && !insideMerged
+                    if (!insideCurrentPass && !insideMerged) {
+                        true
+                    } else if (nextCoveredStart == null) {
+                        val dur = passDurationMs.get()
+                        val atTail = dur > 0L && pDecoded >= (dur - TailStallToleranceMs).coerceAtLeast(0L)
+                        if (atTail) {
+                            val startedAt = waitingSinceMs.get()
+                            val waitedMs = if (startedAt > 0L) System.currentTimeMillis() - startedAt else 0L
+                            val graceMs = if (hasActiveWriter()) TailEofActiveWriterGraceMs else TailEofIdleGraceMs
+                            if (waitedMs >= graceMs) {
+                                tailStallAborted.set(true)
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
                 }
             }
 
@@ -144,7 +236,10 @@ internal class SherpaTranscriber {
                 minStartMs = minStartMs,
                 endMs = nextCoveredStart,
                 hotwordsProvider = ::currentHotwords,
-                shouldAbort = shouldAbortForSeek,
+                shouldAbort = shouldAbortPass,
+                onDurationResolved = { dur ->
+                    if (dur > 0L) passDurationMs.set(dur)
+                },
                 onEffectiveStart = { effectiveStart ->
                     passStartMs.set(effectiveStart)
                     passDecodedMs.set(effectiveStart)
@@ -152,6 +247,7 @@ internal class SherpaTranscriber {
                 },
                 onWaitingChanged = { waiting ->
                     currentlyWaiting.set(waiting)
+                    waitingSinceMs.set(if (waiting) System.currentTimeMillis() else 0L)
                     if (waiting) {
                         val pStart = passStartMs.get()
                         val emittedEnd = passEmittedMs.get()
@@ -167,7 +263,7 @@ internal class SherpaTranscriber {
                         } else {
                             mergedCues
                         }
-                        onWaitingFlush(tempCues, tempRanges, knownDurationMs)
+                        onWaitingFlush(tempCues, tempRanges, maxOf(knownDurationMs, passDurationMs.get()))
                     }
                 },
                 onDecodedPts = { ptsMs ->
@@ -193,7 +289,7 @@ internal class SherpaTranscriber {
                         TranscriptionProgress(
                             cues = liveCues,
                             coveredRanges = liveRanges,
-                            durationMs = knownDurationMs,
+                            durationMs = maxOf(knownDurationMs, passDurationMs.get()),
                             waitingForAudio = false,
                             flushToDisk = false,
                         ),
@@ -203,9 +299,20 @@ internal class SherpaTranscriber {
 
             if (outcome.durationMs > 0L) knownDurationMs = outcome.durationMs
             val pStart = passStartMs.get()
+            val endedEarly = !outcome.aborted &&
+                isPlaybackEnded() &&
+                !isFullyCached() &&
+                !hasActiveWriter() &&
+                when {
+                    nextCoveredStart != null -> outcome.lastDecodedMs < (nextCoveredStart - EndToleranceMs).coerceAtLeast(pStart)
+                    knownDurationMs > 0L -> outcome.lastDecodedMs < (knownDurationMs - EndToleranceMs).coerceAtLeast(pStart)
+                    else -> false
+                }
             val reachedEndMs = when {
+                endedEarly -> maxOf(outcome.lastDecodedMs, passEmittedMs.get())
                 !outcome.aborted && nextCoveredStart != null -> nextCoveredStart
-                !outcome.aborted && knownDurationMs > 0L -> maxOf(outcome.lastDecodedMs, knownDurationMs)
+                (!outcome.aborted || tailStallAborted.get()) && nextCoveredStart == null && knownDurationMs > 0L ->
+                    maxOf(outcome.lastDecodedMs, knownDurationMs)
                 else -> maxOf(outcome.lastDecodedMs, passEmittedMs.get())
             }
             if (reachedEndMs > pStart) {
@@ -225,6 +332,11 @@ internal class SherpaTranscriber {
 
             if (knownDurationMs > 0L && TimeRanges.isFullyCovered(mergedRanges, knownDurationMs)) {
                 return@withLock TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = true)
+            }
+            if (endedEarly) {
+                backfillCachedGaps()
+                val complete = knownDurationMs > 0L && TimeRanges.isFullyCovered(mergedRanges, knownDurationMs)
+                return@withLock TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = complete)
             }
             if (!outcome.aborted && nextCoveredStart == null && knownDurationMs <= 0L) {
                 return@withLock TranscriptionResult(mergedCues, mergedRanges, knownDurationMs, complete = true)
@@ -274,6 +386,7 @@ internal class SherpaTranscriber {
                 endMs = endMs,
                 hotwordsProvider = hotwordsProvider,
                 shouldAbort = { false },
+                onDurationResolved = {},
                 onEffectiveStart = {},
                 onWaitingChanged = {},
                 onDecodedPts = {},
@@ -418,6 +531,7 @@ internal class SherpaTranscriber {
         endMs: Long?,
         hotwordsProvider: () -> String,
         shouldAbort: () -> Boolean,
+        onDurationResolved: (Long) -> Unit,
         onEffectiveStart: (Long) -> Unit,
         onWaitingChanged: (Boolean) -> Unit,
         onDecodedPts: (Long) -> Unit,
@@ -453,6 +567,7 @@ internal class SherpaTranscriber {
             minStartMs = minStartMs,
             endMs = endMs,
             shouldAbort = shouldAbort,
+            onDurationResolved = onDurationResolved,
             onEffectiveStart = { resolved ->
                 effectiveStartMs = resolved
                 onEffectiveStart(resolved)
@@ -505,7 +620,9 @@ internal class SherpaTranscriber {
         private const val AnchorLeadMs = 15_000L
         private const val SeekCoverSlackMs = 5_000L
         private const val EndToleranceMs = 2_500L
-        private const val IdlePollMs = 500L
+        private const val TailStallToleranceMs = 2_000L
+        private const val TailEofIdleGraceMs = 2_000L
+        private const val TailEofActiveWriterGraceMs = 5_000L
         private const val MinSpeechSamples = AudioPcmDecoder.TargetSampleRate / 5
         private val SpaceAroundCjkPunct = Regex("""\s*([，。！？：；、])\s*""") // ui-text: data
         private val MultiSpace = Regex("""\s{2,}""")
