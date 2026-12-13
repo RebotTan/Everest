@@ -347,7 +347,10 @@ internal fun XmAppContent(
         navigator.push(AppRoute.ImportLogin(identity))
     }
     fun openBookDetail(book: Book, origins: List<SearchBook> = emptyList()) {
-        if (origins.isNotEmpty()) bookOriginsCache[book.bookUrl] = origins
+        if (origins.isNotEmpty()) {
+            bookOriginsCache[book.bookUrl] = origins
+            bookManager?.saveSwitchSources(book, origins)
+        }
         navigator.push(AppRoute.BookDetail(encodeBookRoute(book)))
     }
     fun openBookReader(book: Book, chapterIndex: Int = -1) {

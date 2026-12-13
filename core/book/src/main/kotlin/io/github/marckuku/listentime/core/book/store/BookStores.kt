@@ -6,6 +6,8 @@ import io.github.marckuku.listentime.core.book.model.BookJson
 import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
+import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.book.model.normalizeBookKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -116,6 +118,7 @@ class BookSourceStore(private val rootDir: File) {
 class BookshelfStore(private val rootDir: File) {
     private val shelfFile = File(rootDir, "shelf.json")
     private val tocDir = File(rootDir, "toc")
+    private val originsDir = File(rootDir, "origins")
     private val lock = Any()
     private val tocMemory = LinkedHashMap<String, List<BookChapter>>(6, 0.75f, true)
     private val mutable = MutableStateFlow(read())
@@ -228,6 +231,35 @@ class BookshelfStore(private val rootDir: File) {
         runCatching {
             atomicWrite(tocFile(bookUrl), BookJson.encodeToString(ListSerializer(BookChapter.serializer()), chapters))
         }
+    }
+
+    private fun originsFile(bookName: String, author: String): File =
+        File(originsDir, "${stableHash(normalizeBookKey(bookName, author))}.json")
+
+    fun readOrigins(bookName: String, author: String): List<SearchBook> {
+        val f = originsFile(bookName, author)
+        if (!f.exists()) return emptyList()
+        return runCatching {
+            BookJson.decodeFromString(ListSerializer(SearchBook.serializer()), f.readText(Charsets.UTF_8))
+        }.getOrDefault(emptyList())
+    }
+
+    fun writeOrigins(bookName: String, author: String, origins: List<SearchBook>) {
+        if (bookName.isBlank()) return
+        val deduped = LinkedHashMap<String, SearchBook>()
+        for (item in origins) {
+            deduped["${item.origin}|${item.bookUrl}"] = item
+        }
+        runCatching {
+            atomicWrite(
+                originsFile(bookName, author),
+                BookJson.encodeToString(ListSerializer(SearchBook.serializer()), deduped.values.toList()),
+            )
+        }
+    }
+
+    fun clearOrigins(bookName: String, author: String) {
+        runCatching { originsFile(bookName, author).delete() }
     }
 }
 

@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -213,6 +215,7 @@ internal fun decodeBookRoute(raw: String): Book? =
 
 /**
  * Reusable modal sheet for switching a book to another matching book source.
+ * Persists the discovered source list per book until the user explicitly taps refresh.
  */
 @Composable
 internal fun BookSwitchSourceSheet(
@@ -223,26 +226,76 @@ internal fun BookSwitchSourceSheet(
     onSelect: (SearchBook) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var candidates by remember(book.bookUrl) { mutableStateOf(initialOrigins) }
-    var searching by remember(book.bookUrl) { mutableStateOf(true) }
-
-    LaunchedEffect(book.bookUrl, book.name) {
-        searching = true
+    val initialMerged = remember(book.bookUrl, book.name, book.author, initialOrigins) {
         val merged = LinkedHashMap<String, SearchBook>()
+        bookManager.getSavedSwitchSources(book).forEach { merged["${it.origin}|${it.bookUrl}"] = it }
         initialOrigins.forEach { merged["${it.origin}|${it.bookUrl}"] = it }
+        val list = merged.values.toList()
+        if (initialOrigins.isNotEmpty() && list.isNotEmpty()) {
+            bookManager.saveSwitchSources(book, list)
+        }
+        list
+    }
+    var candidates by remember(book.bookUrl, book.name, book.author) { mutableStateOf(initialMerged) }
+    var searching by remember(book.bookUrl, book.name, book.author) { mutableStateOf(initialMerged.isEmpty()) }
+    var refreshNonce by remember(book.bookUrl, book.name, book.author) { mutableIntStateOf(0) }
+
+    LaunchedEffect(book.bookUrl, book.name, book.author, refreshNonce) {
+        val isManualRefresh = refreshNonce > 0
+        if (!isManualRefresh && candidates.isNotEmpty()) {
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        val previous = candidates
+        val fresh = LinkedHashMap<String, SearchBook>()
         runCatching {
             bookManager.findSwitchSources(book).collect { list ->
-                list.forEach { merged["${it.origin}|${it.bookUrl}"] = it }
-                candidates = merged.values.toList()
+                list.forEach { fresh["${it.origin}|${it.bookUrl}"] = it }
+                if (fresh.isNotEmpty()) {
+                    candidates = fresh.values.toList()
+                }
             }
+        }
+        if (fresh.isNotEmpty()) {
+            // Preserve the current source entry if it wasn't returned in this refresh pass.
+            val hasCurrent = fresh.values.any { it.origin == book.origin && it.bookUrl == book.bookUrl }
+            if (!hasCurrent) {
+                previous.firstOrNull { it.origin == book.origin && it.bookUrl == book.bookUrl }?.let { cur ->
+                    fresh["${cur.origin}|${cur.bookUrl}"] = cur
+                }
+            }
+            val finalList = fresh.values.toList()
+            candidates = finalList
+            bookManager.saveSwitchSources(book, finalList)
+        } else if (isManualRefresh && previous.isNotEmpty()) {
+            // Keep existing saved list if a manual refresh returned nothing (e.g. temporary network issue).
+            candidates = previous
         }
         searching = false
     }
 
     XmSheet(onDismissRequest = onDismiss) {
+        val supporting = if (candidates.isNotEmpty()) {
+            "${book.name} · ${stringResource(R.string.book_search_source_count, candidates.size)}"
+        } else {
+            book.name
+        }
         BookSheetHeader(
             title = stringResource(R.string.book_switch_source),
-            supporting = book.name,
+            supporting = supporting,
+            action = {
+                IconButton(
+                    onClick = { refreshNonce++ },
+                    enabled = !searching && !switching,
+                ) {
+                    Icon(
+                        XmIcons.Outlined.Refresh,
+                        contentDescription = stringResource(R.string.book_switch_source_refresh),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
         )
         if (searching || switching) {
             LinearProgressIndicator(

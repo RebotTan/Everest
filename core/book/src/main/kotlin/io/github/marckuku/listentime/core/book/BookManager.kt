@@ -297,6 +297,19 @@ class BookManager(rootDir: File) {
         }
     }
 
+    /** Reads persisted switch-source candidates for [book], filtering out deleted book sources. */
+    fun getSavedSwitchSources(book: Book): List<SearchBook> {
+        val saved = shelfStore.readOrigins(book.name, book.author)
+        if (saved.isEmpty()) return emptyList()
+        return saved.filter { sourceStore.get(it.origin) != null }
+    }
+
+    /** Saves [origins] as the persisted switch-source list for [book] until the next manual refresh. */
+    fun saveSwitchSources(book: Book, origins: List<SearchBook>) {
+        if (origins.isEmpty()) return
+        shelfStore.writeOrigins(book.name, book.author, origins)
+    }
+
     /**
      * Searches other enabled text sources for matching books to enable one-tap source switching.
      */
@@ -346,6 +359,7 @@ class BookManager(rootDir: File) {
             ?: return@withContext Result.failure(IllegalStateException("Target book source not found"))
         runCatching {
             val baseBook = target.toBook().copy(
+                author = target.author.ifBlank { currentBook.author },
                 addedAt = currentBook.addedAt,
                 durChapterTime = System.currentTimeMillis(),
                 durChapterPos = 0,
@@ -354,12 +368,19 @@ class BookManager(rootDir: File) {
             val chapters = WebBook.getChapterList(targetSource, detailed)
             val matchedIndex = matchChapterIndex(chapters, currentChapterTitle, currentBook.durChapterIndex)
             val finalBook = detailed.copy(
+                author = detailed.author.ifBlank { currentBook.author },
                 totalChapterNum = chapters.size,
                 durChapterIndex = matchedIndex,
                 durChapterPos = 0,
                 durChapterTitle = chapters.getOrNull(matchedIndex)?.title,
                 latestChapterTitle = chapters.lastOrNull()?.title ?: detailed.latestChapterTitle,
             )
+            val prevOrigins = shelfStore.readOrigins(currentBook.name, currentBook.author)
+            if (prevOrigins.isNotEmpty() &&
+                normalizeBookKey(currentBook.name, currentBook.author) != normalizeBookKey(finalBook.name, finalBook.author)
+            ) {
+                shelfStore.writeOrigins(finalBook.name, finalBook.author, prevOrigins)
+            }
             if (shelfStore.isOnShelf(currentBook.bookUrl)) {
                 chapterCache.clearBook(currentBook.bookUrl)
                 shelfStore.replace(currentBook.bookUrl, finalBook)
@@ -376,8 +397,16 @@ class BookManager(rootDir: File) {
     }
 
     fun removeFromShelf(bookUrl: String) {
+        val removed = shelfStore.find(bookUrl)
         shelfStore.remove(bookUrl)
         chapterCache.clearBook(bookUrl)
+        if (removed != null) {
+            val key = normalizeBookKey(removed.name, removed.author)
+            val stillOnShelf = shelfStore.books.value.any { normalizeBookKey(it.name, it.author) == key }
+            if (!stillOnShelf) {
+                shelfStore.clearOrigins(removed.name, removed.author)
+            }
+        }
     }
 
     fun updateReadingProgress(

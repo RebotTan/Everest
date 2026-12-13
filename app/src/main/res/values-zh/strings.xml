@@ -789,6 +789,7 @@
     <string name="book_switch_source_current">当前</string>
     <string name="book_switch_source_done">已切换至 %1$s</string>
     <string name="book_switch_source_failed">换源失败</string>
+    <string name="book_switch_source_refresh">刷新书源列表</string>
     <string name="book_reader_toc">目录</string>
     <string name="book_reader_theme">主题</string>
     <string name="book_reader_settings">设置</string>

@@ -824,6 +824,7 @@
     <string name="book_switch_source_current">Current</string>
     <string name="book_switch_source_done">Switched to %1$s</string>
     <string name="book_switch_source_failed">Failed to switch source</string>
+    <string name="book_switch_source_refresh">Refresh sources</string>
     <string name="book_reader_toc">Chapters</string>
     <string name="book_reader_theme">Theme</string>
     <string name="book_reader_settings">Settings</string>
