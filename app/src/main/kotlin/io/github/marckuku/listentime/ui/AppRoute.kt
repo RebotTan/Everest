@@ -55,7 +55,7 @@ internal sealed interface AppRoute : NavKey {
     @Serializable data object Accounts : AppRoute
     @Serializable data object Plugins : AppRoute
     @Serializable data object BookSources : AppRoute
-    @Serializable data object BookSearch : AppRoute
+    @Serializable data object BookSearch : AppRoute { const val contentKey = "book-search" }
     @Serializable data class BookDetail(val bookJson: String) : AppRoute
     @Serializable data class BookReader(val bookJson: String, val chapterIndex: Int = -1) : AppRoute
     @Serializable data object PhoneLogin : AppRoute

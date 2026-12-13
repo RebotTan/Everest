@@ -5,7 +5,6 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,8 +22,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -37,6 +36,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,8 +65,7 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.XmMenu
-import io.github.marckuku.listentime.ui.components.XmMenuItem
+import io.github.marckuku.listentime.ui.components.SearchEntry
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -86,7 +85,8 @@ fun BookShelfScreen(
     val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
 
     var gridMode by rememberSaveable { mutableStateOf(true) }
-    var topMenuOpen by remember { mutableStateOf(false) }
+    val recent = remember(books) { books.maxByOrNull { it.durChapterTime }?.takeIf { it.durChapterTime > 0 } }
+    val remaining = remember(books, recent) { books.filterNot { it.bookUrl == recent?.bookUrl } }
     var menuBook by remember { mutableStateOf<Book?>(null) }
     var switchBook by remember { mutableStateOf<Book?>(null) }
     var switching by remember { mutableStateOf(false) }
@@ -113,69 +113,36 @@ fun BookShelfScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            if (enabledCount > 0) {
-                IconButton(onClick = onOpenSearch) {
-                    Icon(XmIcons.Filled.Search, contentDescription = stringResource(R.string.book_go_search))
+            if (remaining.isNotEmpty()) {
+                IconButton(onClick = { gridMode = !gridMode }) {
+                    Icon(
+                        if (gridMode) XmIcons.Outlined.ViewList else XmIcons.Outlined.GridView,
+                        stringResource(if (gridMode) R.string.book_layout_list else R.string.book_layout_grid),
+                    )
                 }
             }
-            Box {
-                IconButton(onClick = { topMenuOpen = true }) {
-                    Icon(XmIcons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
-                }
-                XmMenu(expanded = topMenuOpen, onDismissRequest = { topMenuOpen = false }) {
-                    val count = if (books.isNotEmpty()) 2 else 1
-                    XmMenuItem(
-                        text = stringResource(R.string.book_sources_title),
-                        icon = XmIcons.Outlined.MenuBook,
-                        index = 0,
-                        count = count,
-                        onClick = {
-                            topMenuOpen = false
-                            onOpenSources()
-                        },
-                    )
-                    if (books.isNotEmpty()) {
-                        XmMenuItem(
-                            text = stringResource(if (gridMode) R.string.book_layout_list else R.string.book_layout_grid),
-                            icon = if (gridMode) XmIcons.Outlined.ViewList else XmIcons.Outlined.GridView,
-                            index = 1,
-                            count = count,
-                            onClick = {
-                                topMenuOpen = false
-                                gridMode = !gridMode
-                            },
-                        )
-                    }
-                }
+            IconButton(onClick = onOpenSources) {
+                Icon(XmIcons.Outlined.LibraryBooks, stringResource(R.string.book_sources_title))
             }
         }
 
-        when {
-            enabledCount == 0 && books.isEmpty() -> EmptyState(
-                text = stringResource(R.string.book_empty_no_sources),
+        if (books.isEmpty()) {
+            val hasSources = enabledCount > 0
+            EmptyState(
+                text = stringResource(if (hasSources) R.string.book_empty_shelf else R.string.book_empty_no_sources),
                 icon = XmIcons.Outlined.MenuBook,
-                actionLabel = stringResource(R.string.book_import_sources),
-                onAction = onOpenSources,
+                actionLabel = stringResource(if (hasSources) R.string.book_go_search else R.string.book_import_sources),
+                onAction = if (hasSources) onOpenSearch else onOpenSources,
                 modifier = Modifier.weight(1f),
             )
-
-            books.isEmpty() -> EmptyState(
-                text = stringResource(R.string.book_empty_shelf),
-                icon = XmIcons.Outlined.MenuBook,
-                actionLabel = stringResource(R.string.book_go_search),
-                onAction = onOpenSearch,
-                modifier = Modifier.weight(1f),
-            )
-
-            gridMode -> BookshelfGrid(
-                books = books,
-                onClick = onOpenReader,
-                onLongClick = { menuBook = it },
-                modifier = Modifier.weight(1f),
-            )
-
-            else -> BookshelfList(
-                books = books,
+        } else {
+            if (enabledCount > 0) {
+                SearchEntry(emptyList(), onOpenSearch, hint = stringResource(R.string.book_search_hint))
+            }
+            BookshelfItems(
+                books = remaining,
+                recent = recent,
+                gridMode = gridMode,
                 onClick = onOpenReader,
                 onMore = { menuBook = it },
                 modifier = Modifier.weight(1f),
@@ -239,7 +206,7 @@ fun BookShelfScreen(
                 },
             )
             SheetActionRow(
-                icon = XmIcons.Outlined.DeleteOutline,
+                icon = XmIcons.Outlined.Delete,
                 label = stringResource(R.string.book_detail_remove_shelf),
                 tint = MaterialTheme.colorScheme.error,
                 onClick = {
@@ -279,157 +246,204 @@ fun BookShelfScreen(
 }
 
 @Composable
-private fun BookshelfGrid(
+private fun BookshelfItems(
     books: List<Book>,
+    recent: Book?,
+    gridMode: Boolean,
     onClick: (Book) -> Unit,
-    onLongClick: (Book) -> Unit,
+    onMore: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptic = LocalHapticFeedback.current
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 104.dp),
+        columns = if (gridMode) GridCells.Adaptive(94.dp) else GridCells.Fixed(1),
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (gridMode) 20.dp else 4.dp),
     ) {
-        items(books, key = { it.bookUrl }) { book ->
-            val progressPct = progressPercent(book)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .combinedClickable(
-                        onClick = { onClick(book) },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongClick(book)
-                        },
-                    ),
-            ) {
-                BookCover(
-                    title = book.name,
-                    coverUrl = book.coverUrl,
-                    author = book.author,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.72f),
-                    cornerRadius = 10.dp,
-                    elevation = 3.dp,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = book.name,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                val subtitle = if (progressPct == null) {
-                    book.author.takeIf { it.isNotBlank() } ?: stringResource(R.string.book_unread)
-                } else {
-                    stringResource(R.string.book_progress_percent, progressPct)
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        if (recent != null) {
+            item(key = recent.bookUrl, span = { GridItemSpan(maxLineSpan) }) {
+                ContinueReading(recent, onClick, onMore)
             }
+        }
+        items(books, key = { it.bookUrl }) { book ->
+            if (gridMode) ShelfTile(book, onClick, onMore) else ShelfRow(book, onClick, onMore)
         }
     }
 }
 
 @Composable
-private fun BookshelfList(
-    books: List<Book>,
-    onClick: (Book) -> Unit,
-    onMore: (Book) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun ContinueReading(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Unit) {
     val haptic = LocalHapticFeedback.current
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(vertical = 4.dp),
+    val scheme = MaterialTheme.colorScheme
+    val progress = progressPercent(book)
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = scheme.secondaryContainer,
+        contentColor = scheme.onSecondaryContainer,
     ) {
-        items(books, key = { it.bookUrl }) { book ->
-            val progressPct = progressPercent(book)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .combinedClickable(
-                        onClick = { onClick(book) },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onMore(book)
-                        },
-                    )
-                    .padding(start = XmLayout.PagePadding, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BookCover(
-                    title = book.name,
-                    coverUrl = book.coverUrl,
-                    author = book.author,
-                    modifier = Modifier.size(width = 54.dp, height = 75.dp),
-                    cornerRadius = 8.dp,
-                    elevation = 2.dp,
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = book.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val meta = listOfNotNull(
-                        book.author.takeIf { it.isNotBlank() },
-                        progressPct?.let { stringResource(R.string.book_progress_percent, it) }
-                            ?: stringResource(R.string.book_unread),
-                    ).joinToString(" · ")
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val chapterLine = book.durChapterTitle?.takeIf { it.isNotBlank() }
-                        ?: book.latestChapterTitle?.takeIf { it.isNotBlank() }
-                    if (chapterLine != null) {
-                        Text(
-                            text = chapterLine,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (progressPct != null && progressPct > 0) {
-                        Spacer(Modifier.height(2.dp))
-                        LinearProgressIndicator(
-                            progress = { progressPct / 100f },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .clip(CircleShape),
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        )
-                    }
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(
+                onClick = { onClick(book) },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onMore(book)
+                },
+            ).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BookCover(book.name, book.coverUrl, Modifier.size(80.dp, 112.dp), 8.dp, 3.dp, book.author)
+            Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(XmIcons.Outlined.MenuBook, null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.book_detail_continue_reading), style = MaterialTheme.typography.labelMedium)
                 }
-                IconButton(onClick = { onMore(book) }) {
-                    Icon(
-                        XmIcons.Outlined.MoreVert,
-                        contentDescription = stringResource(R.string.action_more),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Text(book.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(book.durChapterTitle?.takeIf { it.isNotBlank() } ?: book.author,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (progress != null && book.totalChapterNum > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LinearProgressIndicator(
+                            progress = { progress / 100f },
+                            modifier = Modifier.weight(1f).height(4.dp).clip(CircleShape),
+                            color = scheme.onSecondaryContainer,
+                            trackColor = scheme.onSecondaryContainer.copy(alpha = 0.15f),
+                        )
+                        Text(stringResource(R.string.book_progress_percent, progress), style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
+            IconButton({ onMore(book) }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.action_more)) }
+        }
+    }
+}
+
+@Composable
+private fun ShelfTile(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val progressPct = progressPercent(book)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .combinedClickable(
+                onClick = { onClick(book) },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onMore(book)
+                },
+            ),
+    ) {
+        BookCover(
+            title = book.name,
+            coverUrl = book.coverUrl,
+            author = book.author,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f),
+            cornerRadius = 8.dp,
+            elevation = 3.dp,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = book.name,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        val subtitle = if (progressPct == null) {
+            book.author.takeIf { it.isNotBlank() } ?: stringResource(R.string.book_unread)
+        } else {
+            stringResource(R.string.book_progress_percent, progressPct)
+        }
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ShelfRow(book: Book, onClick: (Book) -> Unit, onMore: (Book) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val progressPct = progressPercent(book)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { onClick(book) },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onMore(book)
+                },
+            )
+            .padding(start = 0.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BookCover(
+            title = book.name,
+            coverUrl = book.coverUrl,
+            author = book.author,
+            modifier = Modifier.size(width = 60.dp, height = 84.dp),
+            cornerRadius = 8.dp,
+            elevation = 2.dp,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = book.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = listOfNotNull(
+                book.author.takeIf { it.isNotBlank() },
+                progressPct?.let { stringResource(R.string.book_progress_percent, it) }
+                    ?: stringResource(R.string.book_unread),
+            ).joinToString(" · ")
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val chapterLine = book.durChapterTitle?.takeIf { it.isNotBlank() }
+                ?: book.latestChapterTitle?.takeIf { it.isNotBlank() }
+            if (chapterLine != null) {
+                Text(
+                    text = chapterLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (progressPct != null && progressPct > 0) {
+                Spacer(Modifier.height(2.dp))
+                LinearProgressIndicator(
+                    progress = { progressPct / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .clip(CircleShape),
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+            }
+        }
+        IconButton(onClick = { onMore(book) }) {
+            Icon(
+                XmIcons.Outlined.MoreVert,
+                contentDescription = stringResource(R.string.action_more),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

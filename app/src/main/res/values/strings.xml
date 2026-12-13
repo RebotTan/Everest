@@ -826,7 +826,7 @@
     <string name="book_switch_source_failed">Failed to switch source</string>
     <string name="book_reader_toc">Chapters</string>
     <string name="book_reader_theme">Theme</string>
-    <string name="book_reader_settings">Display</string>
+    <string name="book_reader_settings">Settings</string>
     <string name="book_reader_prev_chapter">Previous</string>
     <string name="book_reader_next_chapter">Next</string>
     <string name="book_reader_loading">Loading chapter…</string>
@@ -864,7 +864,7 @@
     <string name="book_settings_reset_reader">Reset typography</string>
     <string name="book_reader_tab_style">Style</string>
     <string name="book_reader_tab_typography">Layout</string>
-    <string name="book_reader_tab_margins">Margins &amp; more</string>
+    <string name="book_reader_tab_margins">More</string>
     <string name="book_reader_brightness">Brightness</string>
     <string name="book_reader_brightness_auto">System</string>
     <string name="book_reader_anim_cover">Cover</string>
@@ -894,7 +894,7 @@
     <string name="book_search_results_count">%1$d books</string>
     <string name="book_preset_new">New preset</string>
     <string name="book_preset_edit">Edit theme</string>
-    <string name="book_preset_manage">Manage presets</string>
+    <string name="book_preset_manage">Manage</string>
     <string name="book_preset_name_hint">Preset name</string>
     <string name="book_preset_default_name">Custom theme</string>
     <string name="book_preset_text_color">Text color</string>
@@ -915,4 +915,21 @@
     <string name="book_detail_tab_toc">Chapters</string>
     <string name="licenses_legado">Legado / Legado with MD3</string>
     <string name="license_gpl3">GPL-3.0</string>
+    <string name="book_reader_night">Night</string>
+    <string name="book_reader_day">Day</string>
+    <string name="book_text_smaller">Decrease font size</string>
+    <string name="book_text_larger">Increase font size</string>
+    <string name="book_sources_none">No matching sources</string>
+    <string name="book_preset_fine_tune">Fine-tune</string>
+    <string name="book_search_ready">%1$d sources enabled</string>
+    <string name="book_color_red">Red</string>
+    <string name="book_color_green">Green</string>
+    <string name="book_color_blue">Blue</string>
+    <string name="book_toc_reverse">Reverse chapter order</string>
+    <string name="book_setting_controls">Reading controls</string>
+    <string name="book_setting_display">Display</string>
+    <string name="book_appearance">Theme and typography</string>
+    <string name="book_appearance_summary">%1$s · Font size %2$d</string>
+    <string name="book_source_import_title">Add sources</string>
+    <string name="book_manage_themes">Manage themes</string>
 </resources>

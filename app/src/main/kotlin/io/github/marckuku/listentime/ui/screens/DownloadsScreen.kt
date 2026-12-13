@@ -348,7 +348,7 @@ private fun DoneSongRow(task: DownloadTask, onPlay: () -> Unit, onDelete: () -> 
         Box {
             IconButton(onClick = { menu = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.player_more), tint = scheme.onSurfaceVariant) }
             XmMenu(menu, onDismissRequest = { menu = false }) {
-                XmMenuItem(stringResource(R.string.downloads_delete), { menu = false; onDelete() }, 0, 1, XmIcons.Outlined.DeleteOutline)
+                XmMenuItem(stringResource(R.string.downloads_delete), { menu = false; onDelete() }, 0, 1, XmIcons.Outlined.Delete)
             }
         }
     }
@@ -380,7 +380,7 @@ private fun AlbumRow(album: DownloadedAlbum, open: Boolean, onToggle: () -> Unit
             IconButton(onClick = { menu = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.player_more), tint = scheme.onSurfaceVariant) }
             XmMenu(menu, onDismissRequest = { menu = false }) {
                 XmMenuItem(stringResource(R.string.downloads_open_album), { menu = false; onOpenAlbum() }, 0, 2, XmIcons.Outlined.Album)
-                XmMenuItem(stringResource(R.string.downloads_delete_album), { menu = false; onDelete() }, 1, 2, XmIcons.Outlined.DeleteOutline)
+                XmMenuItem(stringResource(R.string.downloads_delete_album), { menu = false; onDelete() }, 1, 2, XmIcons.Outlined.Delete)
             }
         }
     }
@@ -410,7 +410,7 @@ private fun DoneEpisodeRow(task: DownloadTask, onPlay: () -> Unit, onDelete: () 
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
         }
-        IconButton(onClick = onDelete) { Icon(XmIcons.Outlined.DeleteOutline, stringResource(R.string.downloads_delete), tint = scheme.onSurfaceVariant) }
+        IconButton(onClick = onDelete) { Icon(XmIcons.Outlined.Delete, stringResource(R.string.downloads_delete), tint = scheme.onSurfaceVariant) }
     }
 }
 

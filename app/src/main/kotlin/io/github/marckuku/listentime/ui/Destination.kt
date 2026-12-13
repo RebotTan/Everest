@@ -12,7 +12,7 @@ enum class Destination(
     val selectedIcon: ImageVector,
 ) {
     Discover(R.string.tab_discover, XmIcons.Outlined.Headphones, XmIcons.Filled.Headphones),
-    Music(R.string.tab_music, XmIcons.Filled.MusicNote, XmIcons.Filled.MusicNote),
+    Music(R.string.tab_music, XmIcons.Outlined.MusicNote, XmIcons.Filled.MusicNote),
     Book(R.string.tab_book, XmIcons.Outlined.MenuBook, XmIcons.Filled.MenuBook),
     Library(R.string.tab_library, XmIcons.Outlined.History, XmIcons.Filled.History),
     Me(R.string.tab_me, XmIcons.Outlined.Person, XmIcons.Filled.Person),

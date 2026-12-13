@@ -274,7 +274,7 @@ fun LibraryScreen(
                 val all = keys.isNotEmpty() && keys.all { it in selected }
                 IconButton(onClick = { selected = if (all) emptySet() else keys.toSet() }, enabled = keys.isNotEmpty()) {
                     Icon(
-                        XmIcons.Filled.DoneAll, stringResource(R.string.history_select_all),
+                        XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all),
                         tint = if (all) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                     )
                 }
@@ -319,7 +319,7 @@ fun LibraryScreen(
         SelectionToolbar(managing) {
             ToolbarAction(
                 if (starredGroup) R.string.music_unstar else R.string.downloads_delete,
-                if (starredGroup) XmIcons.Filled.Star else XmIcons.Outlined.DeleteOutline,
+                if (starredGroup) XmIcons.Filled.Star else XmIcons.Outlined.Delete,
                 selected.isNotEmpty(),
             ) { confirmDelete = true }
         }

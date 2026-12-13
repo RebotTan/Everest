@@ -1038,7 +1038,7 @@ internal fun PlayerPlayButton(
             )
         } else {
             val icon = when {
-                retry -> XmIcons.Filled.Refresh
+                retry -> XmIcons.Outlined.Refresh
                 wantsToPlay -> XmIcons.Filled.Pause
                 else -> XmIcons.Filled.PlayArrow
             }

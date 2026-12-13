@@ -150,6 +150,7 @@ fun XmApp() {
         },
         arbiter = remember(application) { application.arbiter },
         bookManager = application.books,
+        bookSearchPage = { viewModel(viewModelStoreOwner = routeStores.owner(AppRoute.BookSearch.contentKey)) },
         updates = application.updates,
         contentPreference = preference,
         onContentPreference = application.contentPreference::set,
@@ -190,6 +191,7 @@ internal fun XmAppContent(
     onContentPreference: (ContentPreference) -> Unit = {},
     arbiter: PlaybackArbiter? = null,
     bookManager: BookManager? = null,
+    bookSearchPage: @Composable () -> BookSearchViewModel = { viewModel() },
 ) {
     val stack = rememberNavBackStack(AppRoute.Home)
     val navigator = remember(stack, accounts) {
@@ -627,10 +629,11 @@ internal fun XmAppContent(
                             }
                         }
                     }
-                    entry<AppRoute.BookSearch> {
+                    entry<AppRoute.BookSearch>(clazzContentKey = { it.contentKey }) {
                         Surface(Modifier.fillMaxSize()) {
                             if (bookManager != null) {
                                 BookSearchScreen(
+                                    results = bookSearchPage(),
                                     bookManager = bookManager,
                                     onBack = { navigator.pop() },
                                     onOpenBook = ::openBookDetail,

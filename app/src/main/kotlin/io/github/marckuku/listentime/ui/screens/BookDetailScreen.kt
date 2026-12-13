@@ -3,7 +3,6 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.foundation.LocalOverscrollFactory
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -168,12 +166,6 @@ fun BookDetailScreen(
             )
         },
         actions = {
-            IconButton(onClick = { showSwitchSheet = true }) {
-                Icon(
-                    XmIcons.Outlined.SwapHoriz,
-                    contentDescription = stringResource(R.string.book_switch_source),
-                )
-            }
             IconButton(onClick = { refresh(force = true) }, enabled = !loadingChapters) {
                 Icon(XmIcons.Outlined.Refresh, contentDescription = stringResource(R.string.action_retry))
             }
@@ -249,14 +241,14 @@ private fun BookDetailHero(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 BookCover(
                     title = book.name,
                     coverUrl = book.coverUrl,
                     author = book.author,
-                    modifier = Modifier.size(width = 92.dp, height = 128.dp),
-                    cornerRadius = 12.dp,
+                    modifier = Modifier.size(width = 108.dp, height = 150.dp),
+                    cornerRadius = 8.dp,
                     elevation = 4.dp,
                 )
                 Column(
@@ -310,11 +302,11 @@ private fun BookDetailHero(
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 150.dp),
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             Icon(
                                 XmIcons.Outlined.SwapHoriz,
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.book_switch_source),
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -331,7 +323,8 @@ private fun BookDetailHero(
                 val hasProgress = book.durChapterTime > 0L || book.durChapterIndex > 0
                 Button(
                     onClick = onRead,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.15f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
                     Text(
                         stringResource(
@@ -342,8 +335,11 @@ private fun BookDetailHero(
                 }
                 FilledTonalButton(
                     onClick = onToggleShelf,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
+                    Icon(if (onShelf) XmIcons.Outlined.Check else XmIcons.Outlined.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         stringResource(
                             if (onShelf) R.string.book_detail_in_shelf else R.string.book_detail_add_shelf,
@@ -378,9 +374,6 @@ private fun BookIntroPage(
     val introText = book.intro?.trim()?.takeIf { it.isNotEmpty() }
     val latest = book.latestChapterTitle?.takeIf { it.isNotBlank() }
     val extraMeta = listOfNotNull(
-        book.originName.takeIf { it.isNotBlank() }?.let {
-            stringResource(R.string.book_detail_source_label, it)
-        },
         chapterCount.takeIf { it > 0 }?.let {
             stringResource(R.string.book_detail_toc_title, it)
         },
@@ -457,7 +450,7 @@ private fun BookTocPage(
             IconButton(onClick = onToggleOrder) {
                 Icon(
                     XmIcons.Outlined.SwapVert,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.book_toc_reverse),
                     tint = if (reversed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -505,53 +498,7 @@ private fun BookTocPage(
                     items(chapters, key = { "${it.index}:${it.url}" }) { chapter ->
                         val isCurrent = chapter.index == book.durChapterIndex &&
                             (book.durChapterTime > 0L || book.durChapterIndex > 0)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !chapter.isVolume) { onSelectChapter(chapter) }
-                                .padding(
-                                    start = XmLayout.PagePadding,
-                                    end = XmLayout.PagePadding,
-                                    top = if (chapter.isVolume) 16.dp else 13.dp,
-                                    bottom = if (chapter.isVolume) 8.dp else 13.dp,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!chapter.isVolume) {
-                                Text(
-                                    text = (chapter.index + 1).toString(),
-                                    modifier = Modifier.width(42.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isCurrent) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    textAlign = TextAlign.Start,
-                                )
-                            }
-                            Text(
-                                text = chapter.title,
-                                style = if (chapter.isVolume) {
-                                    MaterialTheme.typography.titleSmall
-                                } else {
-                                    MaterialTheme.typography.bodyLarge
-                                },
-                                fontWeight = when {
-                                    isCurrent -> FontWeight.SemiBold
-                                    chapter.isVolume -> FontWeight.Medium
-                                    else -> FontWeight.Normal
-                                },
-                                color = when {
-                                    isCurrent -> MaterialTheme.colorScheme.primary
-                                    chapter.isVolume -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        ChapterRow(chapter, current = isCurrent) { onSelectChapter(chapter) }
                     }
                 }
             }

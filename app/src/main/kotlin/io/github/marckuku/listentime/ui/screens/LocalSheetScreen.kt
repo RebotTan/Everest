@@ -165,7 +165,7 @@ internal fun LocalSheetScreen(
                             val all = songs.isNotEmpty() && selected.size == songs.size
                             IconButton(onClick = { selected = if (all) emptySet() else songs.mapTo(HashSet()) { it.key } }) {
                                 Icon(
-                                    XmIcons.Filled.DoneAll, stringResource(R.string.history_select_all),
+                                    XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all),
                                     tint = if (all) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
                                 )
                             }
@@ -208,7 +208,7 @@ internal fun LocalSheetScreen(
                             mode = SheetMode.Selecting
                             selected = setOf(song.key)
                         }) else null,
-                        extraItems = listOf(SongMenuItem(stringResource(R.string.music_queue_remove), XmIcons.Outlined.DeleteOutline) { remove(listOf(song)) }),
+                        extraItems = listOf(SongMenuItem(stringResource(R.string.music_queue_remove), XmIcons.Outlined.Delete) { remove(listOf(song)) }),
                         trailing = when (mode) {
                             SheetMode.Selecting -> ({ Checkbox(checked = song.key in selected, onCheckedChange = null, Modifier.padding(12.dp)) })
                             SheetMode.Sorting -> ({ ReorderHandle(reorder, song) })
@@ -227,7 +227,7 @@ internal fun LocalSheetScreen(
                 val any = chosen.isNotEmpty()
                 ToolbarAction(R.string.music_add_to_sheet, XmIcons.Outlined.PlaylistAdd, any) { adding = chosen }
                 ToolbarAction(R.string.music_move_to, XmIcons.Outlined.SwapVert, any) { moving = chosen }
-                ToolbarAction(R.string.music_queue_remove, XmIcons.Outlined.DeleteOutline, any) {
+                ToolbarAction(R.string.music_queue_remove, XmIcons.Outlined.Delete, any) {
                     remove(chosen)
                     endMode()
                 }
@@ -280,7 +280,7 @@ private fun SheetOverflow(
             XmMenuItem(stringResource(R.string.plugin_sort), { open = false; onSort() }, 1, count, icon = XmIcons.Outlined.SwapVert, enabled = canSort)
             if (own) {
                 XmMenuItem(stringResource(R.string.music_sheet_rename), { open = false; onRename() }, 2, count, icon = XmIcons.Outlined.Edit)
-                XmMenuItem(stringResource(R.string.music_sheet_delete), { open = false; onDelete() }, 3, count, icon = XmIcons.Outlined.DeleteOutline)
+                XmMenuItem(stringResource(R.string.music_sheet_delete), { open = false; onDelete() }, 3, count, icon = XmIcons.Outlined.Delete)
             }
         }
     }

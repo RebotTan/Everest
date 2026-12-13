@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,9 +26,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,11 +44,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.SearchProgress
@@ -62,30 +66,43 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/**
- * Multi-source concurrent book search aligned with 听书 & 音乐 search:
- * shares SearchFieldRow, Suggestions, ListSkeleton and clean open editorial result rows.
- */
+/** Keep streaming results while a detail page covers the search entry. */
+internal class BookSearchViewModel : ViewModel() {
+    var progress by mutableStateOf<SearchProgress?>(null)
+        private set
+    private var searchJob: Job? = null
+
+    fun clear() {
+        searchJob?.cancel()
+        progress = null
+    }
+
+    fun search(manager: BookManager, keyword: String) {
+        clear()
+        searchJob = viewModelScope.launch {
+            manager.searchBooks(keyword).collect { progress = it }
+        }
+    }
+}
+
 @Composable
-fun BookSearchScreen(
+internal fun BookSearchScreen(
     bookManager: BookManager,
+    results: BookSearchViewModel,
     onBack: () -> Unit,
     onOpenBook: (Book, List<SearchBook>) -> Unit,
 ) {
+    val sources by bookManager.sources.collectAsStateWithLifecycle()
+    val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
     val history by bookManager.searchHistory.collectAsStateWithLifecycle()
     var submittedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     val query = rememberTextFieldState(submittedQuery.orEmpty())
-    var progress by remember { mutableStateOf<SearchProgress?>(null) }
-    var searchJob by remember { mutableStateOf<Job?>(null) }
-
-    val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
 
     fun clearSearch() {
         submittedQuery = null
-        searchJob?.cancel()
-        progress = null
+        results.clear()
     }
 
     fun submit(raw: String) {
@@ -93,16 +110,14 @@ fun BookSearchScreen(
         if (trimmed.isEmpty()) return
         submittedQuery = trimmed
         focus.clearFocus()
-        searchJob?.cancel()
-        searchJob = scope.launch {
-            bookManager.searchBooks(trimmed).collect { update ->
-                progress = update
-            }
-        }
+        results.search(bookManager, trimmed)
     }
 
     LaunchedEffect(Unit) {
-        if (submittedQuery == null && query.text.isEmpty()) {
+        val saved = submittedQuery
+        if (saved != null && results.progress == null) {
+            results.search(bookManager, saved)
+        } else if (saved == null && query.text.isEmpty()) {
             runCatching { focusRequester.requestFocus() }
         }
     }
@@ -122,7 +137,7 @@ fun BookSearchScreen(
             submit = ::submit,
         )
 
-        val current = progress
+        val current = results.progress
         val isStreaming = current != null && !current.done && current.totalSources > 0
         val animatedRatio by animateFloatAsState(
             targetValue = if (current == null || current.totalSources == 0) 0f
@@ -131,7 +146,7 @@ fun BookSearchScreen(
             label = "bookSearchProgress",
         )
         AnimatedVisibility(
-            visible = isStreaming && current.results.isNotEmpty(),
+            visible = isStreaming,
             enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
         ) {
@@ -145,7 +160,16 @@ fun BookSearchScreen(
         }
 
         when {
-            submittedQuery == null || current == null -> {
+            submittedQuery == null && history.isEmpty() -> {
+                EmptyState(
+                    icon = XmIcons.Outlined.MenuBook,
+                    text = stringResource(R.string.book_search_hint),
+                    detail = stringResource(R.string.book_search_ready, enabledCount),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            submittedQuery == null -> {
                 Suggestions(
                     history = history,
                     hotWords = emptyList(),
@@ -159,7 +183,15 @@ fun BookSearchScreen(
                 )
             }
 
-            !current.done && current.results.isEmpty() -> {
+            current == null || (!current.done && current.results.isEmpty()) -> {
+                if (current != null) {
+                    Text(
+                        stringResource(R.string.book_search_progress, current.completedSources, current.totalSources),
+                        Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 ListSkeleton(Modifier.weight(1f))
             }
 
@@ -193,10 +225,10 @@ fun BookSearchScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 if (!current.done) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(12.dp),
-                                        strokeWidth = 1.5.dp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Text(
+                                        stringResource(R.string.book_search_progress, current.completedSources, current.totalSources),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                             }
@@ -207,6 +239,7 @@ fun BookSearchScreen(
                         ) { aggregated ->
                             SearchBookRow(
                                 item = aggregated,
+                                keyword = submittedQuery.orEmpty(),
                                 onClick = {
                                     val existing = bookManager.shelfStore.find(aggregated.primary.bookUrl)
                                     onOpenBook(existing ?: aggregated.primary.toBook(), aggregated.origins)
@@ -223,6 +256,7 @@ fun BookSearchScreen(
 @Composable
 private fun SearchBookRow(
     item: AggregatedSearchBook,
+    keyword: String,
     onClick: () -> Unit,
 ) {
     Row(
@@ -231,13 +265,13 @@ private fun SearchBookRow(
             .clickable(onClick = onClick)
             .padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         BookCover(
             title = item.name,
             coverUrl = item.coverUrl,
             author = item.author,
-            modifier = Modifier.size(width = 62.dp, height = 86.dp),
+            modifier = Modifier.size(width = 80.dp, height = 112.dp),
             cornerRadius = 8.dp,
             elevation = 2.dp,
         )
@@ -246,9 +280,9 @@ private fun SearchBookRow(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = item.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
+                text = highlighted(item.name, keyword),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -259,19 +293,19 @@ private fun SearchBookRow(
             ).joinToString(" · ")
             if (meta.isNotEmpty()) {
                 Text(
-                    text = meta,
+                    text = highlighted(meta, keyword),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val intro = item.intro?.trim()?.takeIf { it.isNotEmpty() }
+            val intro = item.intro?.trim()?.replace('\n', ' ')?.takeIf { it.isNotEmpty() }
             if (intro != null) {
                 Text(
                     text = intro,
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -301,12 +335,24 @@ private fun SearchBookRow(
                 }
                 Text(
                     text = sourceLabel,
+                    modifier = Modifier.widthIn(max = 120.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun highlighted(text: String, keyword: String) = buildAnnotatedString {
+    append(text)
+    val start = text.indexOf(keyword, ignoreCase = true)
+    if (start >= 0 && keyword.isNotEmpty()) {
+        addStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold), start, start + keyword.length)
     }
 }

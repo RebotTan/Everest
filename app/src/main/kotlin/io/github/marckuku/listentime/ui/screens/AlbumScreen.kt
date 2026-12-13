@@ -541,7 +541,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSubmit: () -
         modifier.height(SearchHeight).clip(CircleShape).background(colors.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(XmIcons.Filled.Search, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = query,
@@ -561,7 +561,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSubmit: () -
         )
         if (query.isNotEmpty()) {
             IconButton(onClick = { onQuery("") }, Modifier.size(48.dp)) {
-                Icon(XmIcons.Filled.Close, stringResource(R.string.search_clear), Modifier.size(18.dp))
+                Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear), Modifier.size(18.dp))
             }
         }
     }

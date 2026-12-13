@@ -423,7 +423,7 @@ private fun PlayProgressButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (retry) XmIcons.Filled.Refresh else if (playing) XmIcons.Filled.Pause else XmIcons.Filled.PlayArrow,
+                imageVector = if (retry) XmIcons.Outlined.Refresh else if (playing) XmIcons.Filled.Pause else XmIcons.Filled.PlayArrow,
                 contentDescription = stringResource(if (retry) R.string.action_retry else if (playing) R.string.action_pause else R.string.action_play),
                 modifier = Modifier.size(if (retry) RetryIconSize else PlayIconSize),
             )

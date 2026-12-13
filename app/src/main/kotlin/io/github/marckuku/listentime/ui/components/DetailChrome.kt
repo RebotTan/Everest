@@ -179,7 +179,7 @@ private fun DetailTopBar(
             } else {
                 Crossfade(showBack, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "detailTopButton") { back ->
                     IconButton(if (back) onBack else onShowHeader, Modifier.padding(start = 4.dp)) {
-                        if (back) Icon(XmIcons.Filled.ArrowBack, stringResource(R.string.action_back))
+                        if (back) Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
                         else Icon(XmIcons.Filled.KeyboardArrowUp, stringResource(R.string.detail_show_header))
                     }
                 }

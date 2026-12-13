@@ -79,7 +79,7 @@ internal fun SettingsGroups(
         }
         SettingsGroup(R.string.settings_music) {
             SettingsCard {
-                SettingsRow(stringResource(R.string.settings_music_settings), icon = XmIcons.Outlined.QueueMusic, onClick = onMusic)
+                SettingsRow(stringResource(R.string.settings_music_settings), icon = XmIcons.Outlined.MusicNote, onClick = onMusic)
             }
         }
         SettingsGroup(R.string.settings_book) {
@@ -91,11 +91,11 @@ internal fun SettingsGroups(
             SettingsCard {
                 SettingsRow(
                     stringResource(R.string.settings_content_preference),
-                    icon = XmIcons.Outlined.Headphones, role = null,
+                    icon = XmIcons.Outlined.Home, role = null,
                     trailing = { PreferenceChoice(preference, onPreference) },
                 )
                 SettingsDivider()
-                SettingsRow(stringResource(R.string.settings_appearance), icon = XmIcons.Outlined.AutoAwesome, onClick = onAppearance)
+                SettingsRow(stringResource(R.string.settings_appearance), icon = XmIcons.Outlined.Palette, onClick = onAppearance)
                 SettingsDivider()
                 SettingsRow(
                     stringResource(R.string.setting_language), icon = XmIcons.Outlined.Language,
@@ -159,7 +159,7 @@ private fun PreferenceChoice(preference: ContentPreference, onSelect: (ContentPr
                     Icon(
                         when (option) {
                             ContentPreference.Listen -> XmIcons.Outlined.Headphones
-                            ContentPreference.Music -> XmIcons.Filled.MusicNote
+                            ContentPreference.Music -> XmIcons.Outlined.MusicNote
                             ContentPreference.Book -> XmIcons.Outlined.MenuBook
                         },
                         contentDescription = label, tint = tint,

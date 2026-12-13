@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +28,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -36,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,11 +56,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,15 +78,14 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URI
 
 /**
  * Book source management mirroring PluginsScreen's Material 3 Expressive visual rhythm:
@@ -105,6 +113,9 @@ fun BookSourcesScreen(
     var deleteCandidate by remember { mutableStateOf<BookSource?>(null) }
 
     val groups = remember(sources) { sources.flatMap { it.groups() }.distinct().sorted() }
+    LaunchedEffect(groups) {
+        if (selectedGroup !in groups) selectedGroup = null
+    }
     val filtered = remember(sources, filterQuery, selectedGroup) {
         val q = filterQuery.trim().lowercase()
         sources.filter { src ->
@@ -215,7 +226,7 @@ fun BookSourcesScreen(
                 if (sources.isEmpty()) {
                     EmptyState(
                         text = stringResource(R.string.book_sources_empty),
-                        icon = XmIcons.Outlined.MenuBook,
+                        icon = XmIcons.Outlined.LibraryBooks,
                         actionLabel = stringResource(R.string.book_import_sources),
                         onAction = { showImportSheet = true },
                         modifier = Modifier.weight(1f),
@@ -231,12 +242,14 @@ fun BookSourcesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             FilterChip(
+                                shape = CircleShape,
                                 selected = selectedGroup == null,
                                 onClick = { selectedGroup = null },
                                 label = { Text(stringResource(R.string.book_sources_all_groups)) },
                             )
                             groups.forEach { group ->
                                 FilterChip(
+                                    shape = CircleShape,
                                     selected = selectedGroup == group,
                                     onClick = { selectedGroup = if (selectedGroup == group) null else group },
                                     label = { Text(group) },
@@ -256,9 +269,20 @@ fun BookSourcesScreen(
                                 modifier = Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
                             )
                         }
-                        items(filtered, key = { it.bookSourceUrl }) { src ->
+                        if (filtered.isEmpty()) {
+                            item {
+                                EmptyState(
+                                    text = stringResource(R.string.book_sources_none),
+                                    icon = XmIcons.Outlined.Search,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        itemsIndexed(filtered, key = { _, src -> src.bookSourceUrl }) { index, src ->
                             BookSourceRow(
                                 source = src,
+                                first = index == 0,
+                                last = index == filtered.lastIndex,
                                 testing = testingUrl == src.bookSourceUrl,
                                 onToggle = { bookManager.setSourceEnabled(src.bookSourceUrl, it) },
                                 onTest = {
@@ -285,7 +309,7 @@ fun BookSourcesScreen(
 
     if (showImportSheet) {
         XmSheet(onDismissRequest = { showImportSheet = false }) {
-            SheetHeader(title = stringResource(R.string.book_import_sources))
+            BookSheetHeader(title = stringResource(R.string.book_source_import_title))
             SourceImportActionRow(
                 icon = XmIcons.Outlined.FileOpen,
                 label = stringResource(R.string.book_sources_import_file),
@@ -447,11 +471,13 @@ private fun SourceImportActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Icon(icon, contentDescription = null, modifier = Modifier.padding(10.dp).size(22.dp))
+        }
         Text(text = label, style = MaterialTheme.typography.bodyLarge)
     }
 }
@@ -459,6 +485,8 @@ private fun SourceImportActionRow(
 @Composable
 private fun BookSourceRow(
     source: BookSource,
+    first: Boolean,
+    last: Boolean,
     testing: Boolean,
     onToggle: (Boolean) -> Unit,
     onTest: () -> Unit,
@@ -475,17 +503,23 @@ private fun BookSourceRow(
         ).joinToString(" · ")
     }
 
+    val top = if (first) 20.dp else 4.dp
+    val bottom = if (last) 20.dp else 4.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clickable { onToggle(!source.enabled) }
-            .padding(start = XmLayout.PagePadding, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(horizontal = XmLayout.PagePadding, vertical = 1.dp)
+            .clip(RoundedCornerShape(top, top, bottom, bottom))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .toggleable(source.enabled, role = Role.Switch, onValueChange = onToggle)
+            .heightIn(min = 72.dp)
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = source.bookSourceName,
+                fontWeight = FontWeight.Medium,
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (source.enabled) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -507,7 +541,7 @@ private fun BookSourceRow(
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         }
-        Switch(checked = source.enabled, onCheckedChange = onToggle)
+        Switch(checked = source.enabled, onCheckedChange = null)
         Box {
             IconButton(onClick = { menuOpen = true }) {
                 Icon(
@@ -529,7 +563,7 @@ private fun BookSourceRow(
                 )
                 XmMenuItem(
                     text = stringResource(R.string.book_sources_delete),
-                    icon = XmIcons.Outlined.DeleteOutline,
+                    icon = XmIcons.Outlined.Delete,
                     index = 1,
                     count = 2,
                     onClick = {

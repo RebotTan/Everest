@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +27,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,18 +40,22 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,13 +68,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,21 +88,19 @@ import coil3.compose.AsyncImage
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.model.DefaultReaderPresets
 import io.github.marckuku.listentime.core.book.model.PageAnimMode
-import io.github.marckuku.listentime.core.book.model.ReadMode
 import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
 import io.github.marckuku.listentime.core.designsystem.XmSheet
-import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val CuratedTextColors = listOf(
     0xFF1F1F1FL, 0xFF2B2620L, 0xFF3A2E1EL, 0xFF203324L, 0xFF243447L,
@@ -136,35 +149,29 @@ internal fun BookReaderSettingsSheet(
         R.string.book_reader_tab_margins,
     )
 
-    XmSheet(onDismissRequest = onDismiss) {
+    ReaderSettingsPanel(onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 16.dp),
         ) {
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-            ) {
+            PrimaryTabRow(selectedTabIndex = selectedTab, containerColor = Color.Transparent, divider = {}) {
                 tabLabels.forEachIndexed { idx, labelRes ->
-                    SegmentedButton(
+                    Tab(
                         selected = selectedTab == idx,
                         onClick = { selectedTab = idx },
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabLabels.size),
-                    ) {
-                        Text(stringResource(labelRes), maxLines = 1)
-                    }
+                        text = { Text(stringResource(labelRes)) },
+                    )
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            val tabScroll = tabLabels.map { rememberScrollState() }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 430.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .height(360.dp)
+                    .verticalScroll(tabScroll[selectedTab])
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (selectedTab) {
                     0 -> ReaderStyleTab(
@@ -277,11 +284,12 @@ private fun ReaderStyleTab(
         ) {
             Icon(
                 XmIcons.Outlined.LightMode,
-                contentDescription = stringResource(R.string.book_reader_brightness),
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
-            Slider(
+            ReaderSlider(
+                label = stringResource(R.string.book_reader_brightness),
                 value = settings.brightness,
                 onValueChange = { v ->
                     onUpdate { it.copy(followSystemBrightness = false, brightness = v) }
@@ -290,6 +298,7 @@ private fun ReaderStyleTab(
                 modifier = Modifier.weight(1f),
             )
             FilterChip(
+                shape = CircleShape,
                 selected = settings.followSystemBrightness,
                 onClick = { onUpdate { it.copy(followSystemBrightness = !it.followSystemBrightness) } },
                 label = { Text(stringResource(R.string.book_reader_brightness_auto)) },
@@ -310,11 +319,8 @@ private fun ReaderStyleTab(
             )
             val activePreset = settings.activePreset()
             if (activePreset != null) {
-                TextButton(
-                    onClick = { onEditPreset(activePreset) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                ) {
-                    Text(stringResource(R.string.book_preset_edit))
+                IconButton(onClick = { onEditPreset(activePreset) }) {
+                    Icon(XmIcons.Outlined.Edit, stringResource(R.string.book_preset_edit), Modifier.size(20.dp))
                 }
             }
             TextButton(
@@ -327,7 +333,9 @@ private fun ReaderStyleTab(
         Spacer(Modifier.height(8.dp))
         val presets = settings.resolvedPresets()
         val systemSelected = settings.activePresetId == DefaultReaderPresets.SYSTEM_ID
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val activeIndex = presets.indexOfFirst { it.id == settings.activePresetId } + 1
+        val presetScroll = rememberLazyListState(initialFirstVisibleItemIndex = (activeIndex - 1).coerceAtLeast(0))
+        LazyRow(state = presetScroll, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // System auto swatch
             item(key = DefaultReaderPresets.SYSTEM_ID) {
                 ThemeSwatchTile(
@@ -362,7 +370,7 @@ private fun ReaderStyleTab(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 58.dp, height = 44.dp)
+                            .size(width = 64.dp, height = 52.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .border(
@@ -395,39 +403,13 @@ private fun ReaderStyleTab(
             style = MaterialTheme.typography.titleSmall,
         )
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PageAnimMode.entries.forEach { mode ->
-                val selected = settings.pageAnim == mode
-                Surface(
-                    onClick = {
-                        onUpdate {
-                            it.copy(
-                                pageAnim = mode,
-                                readMode = if (mode == PageAnimMode.Scroll) ReadMode.Scroll else ReadMode.Paged,
-                            )
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(mode.labelRes()),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 2.dp),
-                    )
-                }
-            }
-        }
+        ReaderChoices(
+            options = PageAnimMode.entries,
+            selected = settings.pageAnim,
+            label = { stringResource(it.labelRes()) },
+            icon = { it.icon() },
+            onSelect = { mode -> onUpdate { it.withPageMode(mode) } },
+        )
     }
 }
 
@@ -445,12 +427,12 @@ private fun ThemeSwatchTile(
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(2.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(width = 58.dp, height = 44.dp)
+                .size(width = 64.dp, height = 52.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(bgColor)
                 .border(
@@ -502,7 +484,7 @@ private fun ThemeSwatchTile(
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(60.dp),
+            modifier = Modifier.width(66.dp),
             textAlign = TextAlign.Center,
         )
     }
@@ -526,11 +508,11 @@ private fun ReaderTypographyTab(
             )
             FilledTonalIconButton(
                 onClick = { onUpdate { it.copy(fontSizeSp = (it.fontSizeSp - 1f).coerceIn(12f, 36f)) } },
-                modifier = Modifier.size(34.dp),
             ) {
-                Icon(XmIcons.Filled.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(XmIcons.Filled.Remove, stringResource(R.string.book_text_smaller), Modifier.size(20.dp))
             }
-            Slider(
+            ReaderSlider(
+                label = stringResource(R.string.book_reader_font_size),
                 value = settings.fontSizeSp,
                 onValueChange = { v -> onUpdate { it.copy(fontSizeSp = v.roundToInt().toFloat()) } },
                 valueRange = 12f..36f,
@@ -538,9 +520,8 @@ private fun ReaderTypographyTab(
             )
             FilledTonalIconButton(
                 onClick = { onUpdate { it.copy(fontSizeSp = (it.fontSizeSp + 1f).coerceIn(12f, 36f)) } },
-                modifier = Modifier.size(34.dp),
             ) {
-                Icon(XmIcons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(XmIcons.Outlined.Add, stringResource(R.string.book_text_larger), Modifier.size(20.dp))
             }
             Text(
                 text = settings.fontSizeSp.roundToInt().toString(),
@@ -550,40 +531,24 @@ private fun ReaderTypographyTab(
                 textAlign = TextAlign.End,
             )
         }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.book_reader_weight),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.width(64.dp),
-            )
-            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                val weights = ReaderFontWeight.entries
-                weights.forEachIndexed { idx, w ->
-                    SegmentedButton(
-                        selected = settings.fontWeight == w,
-                        onClick = { onUpdate { it.copy(fontWeight = w) } },
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = weights.size),
-                    ) {
-                        Text(
-                            stringResource(
-                                when (w) {
-                                    ReaderFontWeight.Light -> R.string.book_reader_weight_light
-                                    ReaderFontWeight.Normal -> R.string.book_reader_weight_normal
-                                    ReaderFontWeight.Medium -> R.string.book_reader_weight_medium
-                                    ReaderFontWeight.Bold -> R.string.book_reader_weight_bold
-                                },
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
+        Text(stringResource(R.string.book_reader_weight), style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(vertical = 8.dp))
+        ReaderChoices(
+            options = ReaderFontWeight.entries,
+            selected = settings.fontWeight,
+            label = { weight ->
+                stringResource(
+                    when (weight) {
+                        ReaderFontWeight.Light -> R.string.book_reader_weight_light
+                        ReaderFontWeight.Normal -> R.string.book_reader_weight_normal
+                        ReaderFontWeight.Medium -> R.string.book_reader_weight_medium
+                        ReaderFontWeight.Bold -> R.string.book_reader_weight_bold
+                    },
+                )
+            },
+            weight = { it.toComposeWeight() },
+            onSelect = { weight -> onUpdate { it.copy(fontWeight = weight) } },
+        )
     }
 
     SheetSectionCard {
@@ -611,33 +576,15 @@ private fun ReaderTypographyTab(
     }
 
     SheetSectionCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.book_reader_indent),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.width(64.dp),
-            )
-            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                val options = listOf(
-                    0 to R.string.book_reader_indent_none,
-                    1 to R.string.book_reader_indent_one,
-                    2 to R.string.book_reader_indent_two,
-                )
-                options.forEachIndexed { idx, (indent, labelRes) ->
-                    SegmentedButton(
-                        selected = settings.paragraphIndent == indent,
-                        onClick = { onUpdate { it.copy(paragraphIndent = indent) } },
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = options.size),
-                    ) {
-                        Text(stringResource(labelRes), maxLines = 1)
-                    }
-                }
-            }
-        }
+        Text(stringResource(R.string.book_reader_indent), style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(vertical = 8.dp))
+        val labels = listOf(R.string.book_reader_indent_none, R.string.book_reader_indent_one, R.string.book_reader_indent_two)
+        ReaderChoices(
+            options = labels.indices.toList(),
+            selected = settings.paragraphIndent,
+            label = { stringResource(labels[it]) },
+            onSelect = { indent -> onUpdate { it.copy(paragraphIndent = indent) } },
+        )
         Spacer(Modifier.height(8.dp))
         ReaderSwitchRow(
             label = stringResource(R.string.book_reader_justify),
@@ -771,6 +718,21 @@ private fun ThemePresetEditorSheet(
         }
     }
 
+    fun save(asNew: Boolean) {
+        val finalName = name.trim().ifEmpty { resources.getString(R.string.book_preset_default_name) }
+        onSave(
+            initial.copy(
+                name = finalName,
+                textColor = textColorLong,
+                bgColor = bgColorLong,
+                bgImagePath = if (useImageBg) bgImagePath else null,
+                bgDimAlpha = bgDimAlpha,
+                isDark = isDark,
+            ),
+            asNew,
+        )
+    }
+
     val previewPalette = ReaderPalette(
         background = Color(bgColorLong),
         text = Color(textColorLong),
@@ -781,8 +743,12 @@ private fun ThemePresetEditorSheet(
         bgDimAlpha = bgDimAlpha,
     )
 
-    XmSheet(onDismissRequest = onDismiss) {
-        SheetHeader(title = stringResource(if (isNew) R.string.book_preset_new else R.string.book_preset_edit))
+    ReaderSettingsPanel(onDismiss) {
+        BookSheetHeader(title = stringResource(if (isNew) R.string.book_preset_new else R.string.book_preset_edit)) {
+            Button(onClick = { save(isNew) }) {
+                Text(stringResource(R.string.book_preset_save))
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -928,50 +894,11 @@ private fun ThemePresetEditorSheet(
                 )
             }
 
-            // Save actions
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (!isNew) {
-                    FilledTonalButton(
-                        onClick = {
-                            val finalName = name.trim().ifEmpty { resources.getString(R.string.book_preset_default_name) }
-                            onSave(
-                                initial.copy(
-                                    name = finalName,
-                                    textColor = textColorLong,
-                                    bgColor = bgColorLong,
-                                    bgImagePath = if (useImageBg) bgImagePath else null,
-                                    bgDimAlpha = bgDimAlpha,
-                                    isDark = isDark,
-                                ),
-                                true,
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(stringResource(R.string.book_preset_save_as_new))
-                    }
-                }
-                Button(
-                    onClick = {
-                        val finalName = name.trim().ifEmpty { resources.getString(R.string.book_preset_default_name) }
-                        onSave(
-                            initial.copy(
-                                name = finalName,
-                                textColor = textColorLong,
-                                bgColor = bgColorLong,
-                                bgImagePath = if (useImageBg) bgImagePath else null,
-                                bgDimAlpha = bgDimAlpha,
-                                isDark = isDark,
-                            ),
-                            isNew,
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.book_preset_save))
+            if (!isNew) {
+                FilledTonalButton(onClick = { save(true) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(XmIcons.Outlined.Add, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.book_preset_save_as_new))
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -992,9 +919,9 @@ private fun ThemePresetManageSheet(
     onCreateNew: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    XmSheet(onDismissRequest = onDismiss) {
-        SheetHeader(
-            title = stringResource(R.string.book_preset_manage),
+    ReaderSettingsPanel(onDismiss) {
+        BookSheetHeader(
+            title = stringResource(R.string.book_manage_themes),
             action = {
                 TextButton(onClick = onCreateNew) {
                     Text(stringResource(R.string.book_preset_new))
@@ -1014,12 +941,12 @@ private fun ThemePresetManageSheet(
                     color = if (preset.id == activeId) {
                         MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
+                        MaterialTheme.colorScheme.surface
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onEdit(preset) },
+                        .clickable(onClickLabel = stringResource(R.string.book_preset_edit)) { onEdit(preset) },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1090,17 +1017,10 @@ private fun ThemePresetManageSheet(
                                 contentDescription = stringResource(R.string.book_preset_move_down),
                             )
                         }
-                        IconButton(onClick = { onEdit(preset) }) {
-                            Icon(
-                                XmIcons.Outlined.Edit,
-                                contentDescription = stringResource(R.string.book_preset_edit),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
                         if (!preset.builtIn && presets.size > 1) {
                             IconButton(onClick = { onDelete(preset) }) {
                                 Icon(
-                                    XmIcons.Outlined.DeleteOutline,
+                                    XmIcons.Outlined.Delete,
                                     contentDescription = stringResource(R.string.book_sources_delete),
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(18.dp),
@@ -1159,6 +1079,12 @@ private fun RgbSliders(
     colorLong: Long,
     onChange: (Long) -> Unit,
 ) {
+    var expanded by remember { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Icon(if (expanded) XmIcons.Filled.KeyboardArrowUp else XmIcons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp))
+        Text(stringResource(R.string.book_preset_fine_tune))
+    }
+    if (!expanded) return
     val c = Color(colorLong)
     var r = (c.red * 255f).roundToInt()
     var g = (c.green * 255f).roundToInt()
@@ -1170,14 +1096,15 @@ private fun RgbSliders(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        CompactColorSlider(r, Color(0xFFD9534F)) { r = it; emit(r, g, b) }
-        CompactColorSlider(g, Color(0xFF4CAF50)) { g = it; emit(r, g, b) }
-        CompactColorSlider(b, Color(0xFF3F88C5)) { b = it; emit(r, g, b) }
+        CompactColorSlider(stringResource(R.string.book_color_red), r, Color(0xFFD9534F)) { r = it; emit(r, g, b) }
+        CompactColorSlider(stringResource(R.string.book_color_green), g, Color(0xFF4CAF50)) { g = it; emit(r, g, b) }
+        CompactColorSlider(stringResource(R.string.book_color_blue), b, Color(0xFF3F88C5)) { b = it; emit(r, g, b) }
     }
 }
 
 @Composable
 private fun CompactColorSlider(
+    label: String,
     value: Int,
     dotColor: Color,
     onChange: (Int) -> Unit,
@@ -1188,7 +1115,9 @@ private fun CompactColorSlider(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-        Slider(
+        ReaderSlider(
+            tint = dotColor,
+            label = label,
             value = value.toFloat(),
             onValueChange = { onChange(it.roundToInt().coerceIn(0, 255)) },
             valueRange = 0f..255f,
@@ -1210,10 +1139,10 @@ private fun SheetSectionCard(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
             content()
         }
     }
@@ -1237,7 +1166,8 @@ private fun ReaderSliderRow(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.width(64.dp),
         )
-        Slider(
+        ReaderSlider(
+            label = label,
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onChange,
             valueRange = valueRange,
@@ -1262,8 +1192,8 @@ private fun ReaderSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
+            .heightIn(min = 52.dp)
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1271,6 +1201,84 @@ private fun ReaderSwitchRow(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
+}
+
+@Composable
+private fun <T> ReaderChoices(
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    icon: ((T) -> ImageVector)? = null,
+    weight: (T) -> FontWeight = { FontWeight.Medium },
+    onSelect: (T) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (option in options) {
+            val active = option == selected
+            val foreground = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+            Column(
+                modifier = Modifier.weight(1f)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(if (active) colors.primaryContainer else colors.surfaceContainer)
+                    .selectable(active, role = Role.RadioButton) { onSelect(option) }
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            ) {
+                if (icon != null) Icon(icon(option), null, Modifier.size(22.dp), tint = foreground)
+                Text(label(option), color = foreground, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = weight(option), textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReaderSlider(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    onValueChangeFinished: (() -> Unit)? = null,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val sliderState = remember(valueRange) { SliderState(value, 0, valueRange) }
+    sliderState.value = value
+    Slider(
+        state = sliderState,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        modifier = modifier.semantics { contentDescription = label },
+        thumb = {
+            Box(Modifier.size(20.dp).shadow(2.dp, CircleShape).background(tint, CircleShape))
+        },
+        track = { state ->
+            val fraction = (state.value - valueRange.start) / (valueRange.endInclusive - valueRange.start)
+            Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f))) {
+                Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(5.dp).background(tint))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ReaderSettingsPanel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    XmSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        content = content,
+    )
 }

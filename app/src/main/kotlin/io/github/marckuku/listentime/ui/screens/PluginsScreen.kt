@@ -164,7 +164,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                             MaterialTheme.motionScheme.fastEffectsSpec(), label = "selectAll",
                         )
                         IconButton(onClick = { selected = if (all) emptySet() else list.mapTo(HashSet()) { it.platform } }) {
-                            Icon(XmIcons.Filled.DoneAll, stringResource(R.string.history_select_all), tint = tint)
+                            Icon(XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all), tint = tint)
                         }
                     } else if (shown == BarMode.Sorting) {
                         TextButton(onClick = { viewModel.reorder(order); sorting = false }) { Text(stringResource(R.string.plugin_done)) }
@@ -396,7 +396,7 @@ private fun SelectionToolbar(
         ToolbarAction(R.string.plugin_enable, XmIcons.Outlined.ToggleOn, canEnable, onEnable)
         ToolbarAction(R.string.plugin_disable, XmIcons.Outlined.ToggleOff, canDisable, onDisable)
         ToolbarAction(R.string.plugin_update, XmIcons.Outlined.Refresh, canUpdate, onUpdate)
-        ToolbarAction(R.string.plugin_uninstall, XmIcons.Outlined.DeleteOutline, canUninstall, onUninstall)
+        ToolbarAction(R.string.plugin_uninstall, XmIcons.Outlined.Delete, canUninstall, onUninstall)
     }
 }
 
@@ -508,7 +508,7 @@ private fun PluginMenu(
             SheetAction(R.string.plugin_copy_link, XmIcons.Outlined.Language, onCopy)
         }
         if (!plugin.info.description.isNullOrBlank()) SheetAction(R.string.plugin_about, XmIcons.Outlined.AutoAwesome, onAbout)
-        SheetAction(R.string.plugin_uninstall, XmIcons.Outlined.DeleteOutline, onUninstall)
+        SheetAction(R.string.plugin_uninstall, XmIcons.Outlined.Delete, onUninstall)
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -683,7 +683,7 @@ private fun SubscriptionsSheet(
                 supportingContent = if (subscription.name.isNotBlank()) ({ Text(subscription.url, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
                 trailingContent = {
                     IconButton(onClick = { onChange(subscriptions - subscription) }) {
-                        Icon(XmIcons.Outlined.DeleteOutline, stringResource(R.string.plugin_uninstall))
+                        Icon(XmIcons.Outlined.Delete, stringResource(R.string.plugin_uninstall))
                     }
                 },
                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
