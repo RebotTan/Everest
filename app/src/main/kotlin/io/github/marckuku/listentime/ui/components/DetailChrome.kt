@@ -134,10 +134,17 @@ internal fun DetailHero(
 internal fun DetailArtworkBackdrop(artwork: String?, modifier: Modifier = Modifier) {
     val surface = MaterialTheme.colorScheme.surface
     Box(modifier.clipToBounds()) {
-        Cover(artwork, Modifier.matchParentSize().blur(BackdropBlur), RectangleShape)
+        // Inset the blurred RenderEffect layer from the bottom clip edge and finish fading into solid surface above it
+        // so fractional scaling during predictive back cannot expose a 1px sub-pixel seam.
+        Cover(artwork, Modifier.matchParentSize().padding(bottom = 4.dp).blur(BackdropBlur), RectangleShape)
         Box(
             Modifier.matchParentSize().background(
-                Brush.verticalGradient(listOf(surface.copy(alpha = 0.6f), surface.copy(alpha = 0.85f), surface)),
+                Brush.verticalGradient(
+                    0f to surface.copy(alpha = 0.6f),
+                    0.5f to surface.copy(alpha = 0.85f),
+                    0.92f to surface,
+                    1f to surface,
+                ),
             ),
         )
     }
