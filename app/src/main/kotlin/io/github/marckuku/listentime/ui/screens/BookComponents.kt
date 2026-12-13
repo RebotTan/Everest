@@ -248,31 +248,45 @@ internal fun BookSwitchSourceSheet(
         }
         searching = true
         val previous = candidates
+        val currentEntry = previous.firstOrNull { it.origin == book.origin && it.bookUrl == book.bookUrl }
         val fresh = LinkedHashMap<String, SearchBook>()
-        runCatching {
-            bookManager.findSwitchSources(book).collect { list ->
-                list.forEach { fresh["${it.origin}|${it.bookUrl}"] = it }
-                if (fresh.isNotEmpty()) {
-                    candidates = fresh.values.toList()
+        try {
+            runCatching {
+                bookManager.findSwitchSources(book).collect { list ->
+                    var changed = false
+                    for (item in list) {
+                        val key = "${item.origin}|${item.bookUrl}"
+                        if (fresh.put(key, item) != item) changed = true
+                    }
+                    if (changed && fresh.isNotEmpty()) {
+                        val snap = buildList(fresh.size + 1) {
+                            addAll(fresh.values)
+                            if (currentEntry != null && fresh.values.none { it.origin == book.origin && it.bookUrl == book.bookUrl }) {
+                                add(currentEntry)
+                            }
+                        }
+                        candidates = snap
+                        // Persist incrementally as matches arrive so closing early never loses discovered sources.
+                        bookManager.saveSwitchSources(book, snap)
+                    }
                 }
             }
-        }
-        if (fresh.isNotEmpty()) {
-            // Preserve the current source entry if it wasn't returned in this refresh pass.
-            val hasCurrent = fresh.values.any { it.origin == book.origin && it.bookUrl == book.bookUrl }
-            if (!hasCurrent) {
-                previous.firstOrNull { it.origin == book.origin && it.bookUrl == book.bookUrl }?.let { cur ->
-                    fresh["${cur.origin}|${cur.bookUrl}"] = cur
+        } finally {
+            if (fresh.isNotEmpty()) {
+                val finalList = buildList(fresh.size + 1) {
+                    addAll(fresh.values)
+                    if (currentEntry != null && fresh.values.none { it.origin == book.origin && it.bookUrl == book.bookUrl }) {
+                        add(currentEntry)
+                    }
                 }
+                candidates = finalList
+                bookManager.saveSwitchSources(book, finalList)
+            } else if (isManualRefresh && previous.isNotEmpty()) {
+                // Keep existing saved list if a manual refresh returned nothing (e.g. temporary network issue).
+                candidates = previous
             }
-            val finalList = fresh.values.toList()
-            candidates = finalList
-            bookManager.saveSwitchSources(book, finalList)
-        } else if (isManualRefresh && previous.isNotEmpty()) {
-            // Keep existing saved list if a manual refresh returned nothing (e.g. temporary network issue).
-            candidates = previous
+            searching = false
         }
-        searching = false
     }
 
     XmSheet(onDismissRequest = onDismiss) {
@@ -451,7 +465,7 @@ internal fun BookReaderOverlayHost(
     coverRegistry: Map<String, Rect>,
     closing: Boolean,
     onClosed: () -> Unit,
-    content: @Composable () -> Unit,
+    content: @Composable (openSettled: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -460,13 +474,15 @@ internal fun BookReaderOverlayHost(
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    val hasValidAnchor = remember(book.bookUrl, fallbackRect) {
-        val rect = coverRegistry[book.bookUrl] ?: fallbackRect
-        rect != null && rect.width > 1f && rect.height > 1f
+    // Lock the opening anchor so the book expands from its exact original shelf slot before any reordering.
+    val openAnchor = remember(book.bookUrl, fallbackRect) {
+        (fallbackRect ?: coverRegistry[book.bookUrl])?.takeIf { it.width > 1f && it.height > 1f }
     }
+    val willAnimateOpen = openAnchor != null && animationsEnabled
     val progress = remember(book.bookUrl) {
-        Animatable(if (hasValidAnchor && animationsEnabled) 0f else 1f)
+        Animatable(if (willAnimateOpen) 0f else 1f)
     }
+    var openSettled by remember(book.bookUrl) { mutableStateOf(!willAnimateOpen) }
     val readerSnackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(book.bookUrl) {
@@ -476,12 +492,13 @@ internal fun BookReaderOverlayHost(
                 animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
             )
         }
+        openSettled = true
     }
 
     LaunchedEffect(closing) {
         if (!closing) return@LaunchedEffect
-        val anchor = coverRegistry[book.bookUrl] ?: fallbackRect
-        if (animationsEnabled && anchor != null && anchor.width > 1f && anchor.height > 1f) {
+        val closeAnchor = (coverRegistry[book.bookUrl] ?: openAnchor)?.takeIf { it.width > 1f && it.height > 1f }
+        if (animationsEnabled && closeAnchor != null) {
             progress.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing),
@@ -493,11 +510,13 @@ internal fun BookReaderOverlayHost(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val fullH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val anchor = coverRegistry[book.bookUrl] ?: fallbackRect
+        // Opening uses the locked original shelf slot; closing follows the book's updated shelf slot.
+        val anchor = (if (closing) coverRegistry[book.bookUrl] ?: openAnchor else openAnchor)
+            ?.takeIf { it.width > 1f && it.height > 1f }
         val p = progress.value.coerceIn(0f, 1f)
-        val animating = (p < 0.999f || closing) && anchor != null && anchor.width > 1f && anchor.height > 1f
+        val animating = (p < 0.999f || closing) && anchor != null
 
-        if (animating && anchor != null) {
+        if (animating) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -505,10 +524,10 @@ internal fun BookReaderOverlayHost(
             )
         }
 
-        val curLeft = if (animating && anchor != null) lerp(anchor.left, 0f, p) else 0f
-        val curTop = if (animating && anchor != null) lerp(anchor.top, 0f, p) else 0f
-        val curW = if (animating && anchor != null) lerp(anchor.width, fullW, p).coerceAtLeast(1f) else fullW
-        val curH = if (animating && anchor != null) lerp(anchor.height, fullH, p).coerceAtLeast(1f) else fullH
+        val curLeft = if (animating) lerp(anchor.left, 0f, p) else 0f
+        val curTop = if (animating) lerp(anchor.top, 0f, p) else 0f
+        val curW = if (animating) lerp(anchor.width, fullW, p).coerceAtLeast(1f) else fullW
+        val curH = if (animating) lerp(anchor.height, fullH, p).coerceAtLeast(1f) else fullH
         val sx = (curW / fullW).coerceIn(0.05f, 1f)
         val sy = (curH / fullH).coerceIn(0.05f, 1f)
         val curCorner = (8f * (1f - p)).dp
@@ -535,7 +554,7 @@ internal fun BookReaderOverlayHost(
                 ),
         ) {
             CompositionLocalProvider(LocalAppSnackbar provides readerSnackbar) {
-                content()
+                content(openSettled)
             }
             if (animating) {
                 // Soft inner spine crease shadow that lifts away as the cover opens.
@@ -561,7 +580,7 @@ internal fun BookReaderOverlayHost(
         }
 
         // 3D hardcover hinged along the left spine edge: swings open on entry and shuts cleanly on exit.
-        if (animating && anchor != null) {
+        if (animating) {
             val coverAlpha = (1f - ((p - 0.66f) / 0.24f)).coerceIn(0f, 1f)
             if (coverAlpha > 0.01f) {
                 val widthDp = with(density) { curW.toDp() }

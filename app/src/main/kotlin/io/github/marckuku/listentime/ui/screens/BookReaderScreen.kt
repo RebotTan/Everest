@@ -11,7 +11,7 @@ import android.view.KeyEvent
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -109,6 +109,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -223,6 +224,12 @@ private data class ReaderPageSlice(
     val startCharOffset: Int,
 )
 
+/** Pre-measured text layout run positioned on a page so animation frames do zero TextMeasurer work. */
+private data class PositionedTextRun(
+    val layout: TextLayoutResult,
+    val topLeft: Offset,
+)
+
 /** Pixel-accurate character hit box on a rendered page or paragraph for long-press text selection. */
 private data class ReaderCharBox(
     val index: Int,
@@ -244,6 +251,7 @@ fun BookReaderScreen(
     initialBook: Book,
     startChapterIndex: Int = -1,
     bookManager: BookManager,
+    openSettled: Boolean = true,
     isClosing: Boolean = false,
     onBack: () -> Unit,
 ) {
@@ -406,13 +414,15 @@ fun BookReaderScreen(
                 chapterSwitching = false
                 loadError = false
                 bookManager.triggerPrefetch(book, ch.index, chapters)
-                bookManager.updateReadingProgress(
-                    bookUrl = book.bookUrl,
-                    chapterIndex = ch.index,
-                    chapterPos = targetCharPos,
-                    chapterTitle = ch.title,
-                    totalChapters = chapters.size,
-                )
+                if (openSettled) {
+                    bookManager.updateReadingProgress(
+                        bookUrl = book.bookUrl,
+                        chapterIndex = ch.index,
+                        chapterPos = targetCharPos,
+                        chapterTitle = ch.title,
+                        totalChapters = chapters.size,
+                    )
+                }
                 return@LaunchedEffect
             }
         }
@@ -424,6 +434,28 @@ fun BookReaderScreen(
             chapterText = text
             loading = false
             chapterSwitching = false
+            if (openSettled) {
+                bookManager.updateReadingProgress(
+                    bookUrl = book.bookUrl,
+                    chapterIndex = ch.index,
+                    chapterPos = targetCharPos,
+                    chapterTitle = ch.title,
+                    totalChapters = chapters.size,
+                )
+            }
+        }.onFailure {
+            chapterText = null
+            loading = false
+            chapterSwitching = false
+            loadError = true
+        }
+    }
+
+    // Defer bumping durChapterTime (which reorders the bookshelf to #1) until the 3D book-open animation completes.
+    LaunchedEffect(openSettled, book.bookUrl, chapters.size, chapterIndex) {
+        if (!openSettled) return@LaunchedEffect
+        val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
+        if (chapterText != null) {
             bookManager.updateReadingProgress(
                 bookUrl = book.bookUrl,
                 chapterIndex = ch.index,
@@ -431,11 +463,6 @@ fun BookReaderScreen(
                 chapterTitle = ch.title,
                 totalChapters = chapters.size,
             )
-        }.onFailure {
-            chapterText = null
-            loading = false
-            chapterSwitching = false
-            loadError = true
         }
     }
 
@@ -583,13 +610,15 @@ fun BookReaderScreen(
                         onPageChanged = { charOffset ->
                             targetCharPos = charOffset
                             jumpToLastPage = false
-                            bookManager.updateReadingProgress(
-                                bookUrl = book.bookUrl,
-                                chapterIndex = chapterIndex,
-                                chapterPos = charOffset,
-                                chapterTitle = chapterTitle,
-                                totalChapters = chapters.size,
-                            )
+                            if (openSettled) {
+                                bookManager.updateReadingProgress(
+                                    bookUrl = book.bookUrl,
+                                    chapterIndex = chapterIndex,
+                                    chapterPos = charOffset,
+                                    chapterTitle = chapterTitle,
+                                    totalChapters = chapters.size,
+                                )
+                            }
                         },
                         onPrevChapter = { goChapter(chapterIndex - 1, endOfChapter = true) },
                         onNextChapter = { goChapter(chapterIndex + 1, endOfChapter = false) },
@@ -966,14 +995,10 @@ private fun PagedChapterSurface(
             }
         }
 
-        fun turnTo(prevBase: Int, next: Int) {
+        fun turnTo(next: Int) {
             val minPage = prevOffset
             val maxPage = prevOffset + pages.lastIndex
             val clamped = next.coerceIn(minPage, maxPage)
-            val wasInFlight = turnJob?.isActive == true ||
-                turnAnimating ||
-                pagerState.isScrollInProgress ||
-                abs(pagerState.currentPageOffsetFraction) > 0.001f
             val myToken = ++turnToken
             targetPage = clamped
             turnJob?.cancel()
@@ -983,12 +1008,11 @@ private fun PagedChapterSurface(
                     if (settings.pageAnim == PageAnimMode.None) {
                         pagerState.scrollToPage(clamped)
                     } else {
-                        if (wasInFlight) {
-                            pagerState.scrollToPage(prevBase.coerceIn(minPage, maxPage))
-                        }
+                        // Glide continuously from the current fractional offset to the new target page
+                        // without snapping/stopping mid-flight, keeping rapid taps completely fluid.
                         pagerState.animateScrollToPage(
                             page = clamped,
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                            animationSpec = tween(durationMillis = 190, easing = EaseOutCubic),
                         )
                     }
                 } finally {
@@ -1005,7 +1029,7 @@ private fun PagedChapterSurface(
             val rawBase = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
             val base = rawBase.coerceIn(minPage, maxPage)
             if (base > minPage) {
-                turnTo(base, base - 1)
+                turnTo(base - 1)
             } else {
                 if (latestChapterLoading) return
                 val myToken = ++turnToken
@@ -1027,7 +1051,7 @@ private fun PagedChapterSurface(
             val rawBase = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
             val base = rawBase.coerceIn(minPage, maxPage)
             if (base < maxPage) {
-                turnTo(base, base + 1)
+                turnTo(base + 1)
             } else {
                 if (latestChapterLoading) return
                 val myToken = ++turnToken
@@ -1081,22 +1105,18 @@ private fun PagedChapterSurface(
         val statusTopPx = with(density) { statusTopDp.toPx() }
         val navBottomPx = with(density) { navBottomDp.toPx() }
 
-        // Long-press text selection state for the currently settled page.
+        // Long-press text selection state: compute char hit boxes LAZILY only on long-press so page turns do zero extra work.
         var selection by remember(title, pages.size, pagerState.settledPage) { mutableStateOf<IntRange?>(null) }
+        var selectionCharBoxes by remember(title, pages.size, pagerState.settledPage) {
+            mutableStateOf<List<ReaderCharBox>>(emptyList())
+        }
         val activeRealIdx = (pagerState.settledPage - prevOffset).coerceIn(0, pages.lastIndex)
         val activeSlice = pages.getOrNull(activeRealIdx)
-        val activeCharBoxes = remember(
-            activeSlice,
-            bodyLineStyle,
-            titleLineStyle,
-            settings.titleCenter,
-            hPadPx,
-            contentTopPx,
-            availWidthPx,
-        ) {
-            if (activeSlice == null) emptyList()
+        val latestBuildCharBoxes by rememberUpdatedState {
+            val slice = activeSlice
+            if (slice == null) emptyList()
             else buildPageCharBoxes(
-                slice = activeSlice,
+                slice = slice,
                 measurer = measurer,
                 titleStyle = titleLineStyle,
                 bodyStyle = bodyLineStyle,
@@ -1106,11 +1126,13 @@ private fun PagedChapterSurface(
                 availWidthPx = availWidthPx,
             )
         }
-        val latestCharBoxes by rememberUpdatedState(activeCharBoxes)
         val latestSelection by rememberUpdatedState(selection)
         val longPressMaxDistPx = with(density) { 44.dp.toPx() }
 
-        BackHandler(enabled = selection != null) { selection = null }
+        BackHandler(enabled = selection != null) {
+            selection = null
+            selectionCharBoxes = emptyList()
+        }
 
         // Observe taps and long-presses in PointerEventPass.Initial so rapid clicks during a page-turn animation
         // are never eaten by HorizontalPager, while real drags still swipe normally and long-press enters selection.
@@ -1141,12 +1163,13 @@ private fun PagedChapterSurface(
                         val longPressJob = scope.launch {
                             delay(380L)
                             if (isTap && !latestChromeVisible && !interceptedMidTurn) {
-                                val boxes = latestCharBoxes
+                                val boxes = latestBuildCharBoxes()
                                 val hit = findNearestCharIndex(boxes, downPos, longPressMaxDistPx)
                                 if (hit >= 0) {
                                     triggeredLongPress = true
                                     isTap = false
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectionCharBoxes = boxes
                                     selection = findClauseRange(boxes, hit)
                                 }
                             }
@@ -1195,31 +1218,34 @@ private fun PagedChapterSurface(
         ) {
             HorizontalPager(
                 state = pagerState,
+                beyondViewportPageCount = 1,
                 userScrollEnabled = selection == null,
                 modifier = Modifier.fillMaxSize(),
             ) { pageIdx ->
-                val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
                 val isPrevSentinel = hasPrev && pageIdx == 0
                 val isNextSentinel = hasNext && pageIdx == prevOffset + pages.size
                 val realIdx = (pageIdx - prevOffset).coerceIn(0, pages.lastIndex)
 
+                // Read pageOffset strictly inside draw/graphicsLayer phases so animation frames trigger ZERO recompositions.
                 val pageModifier = when (settings.pageAnim) {
                     PageAnimMode.Cover -> {
-                        val isUnder = pageOffset < 0f
                         Modifier
                             .fillMaxSize()
-                            .zIndex(if (isUnder) 0f else 1f)
+                            // Higher page indices always sit underneath lower ones in Cover mode (constant, zero state read).
+                            .zIndex(-pageIdx.toFloat())
                             .graphicsLayer {
+                                val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
                                 clip = false
-                                if (isUnder) {
+                                if (pageOffset < 0f) {
                                     // Incoming page stays anchored underneath edge-to-edge.
                                     translationX = pageOffset * size.width
                                 }
                             }
                             .drawWithContent {
                                 drawContent()
+                                val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
                                 // Subtle right-edge page cast shadow ONLY along the vertical page fold — never at top/bottom!
-                                if (!isUnder && pageOffset > 0.002f && pageOffset < 0.998f) {
+                                if (pageOffset > 0.002f && pageOffset < 0.998f) {
                                     drawRect(
                                         brush = Brush.horizontalGradient(
                                             colors = listOf(Color.Black.copy(alpha = 0.20f), Color.Transparent),
@@ -1229,7 +1255,7 @@ private fun PagedChapterSurface(
                                         topLeft = Offset(size.width, 0f),
                                         size = Size(shadowWidthPx, size.height),
                                     )
-                                } else if (isUnder && pageOffset < -0.002f) {
+                                } else if (pageOffset < -0.002f && pageOffset > -1.0f) {
                                     // Gentle depth dimming on the page underneath that lifts smoothly as top page moves away.
                                     val dim = (abs(pageOffset) * 0.14f).coerceIn(0f, 0.14f)
                                     drawRect(color = Color.Black.copy(alpha = dim))
@@ -1240,6 +1266,7 @@ private fun PagedChapterSurface(
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer {
+                                val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
                                 translationX = pageOffset * size.width
                                 alpha = (1f - abs(pageOffset)).coerceIn(0f, 1f)
                             }
@@ -1257,35 +1284,30 @@ private fun PagedChapterSurface(
                         }
                     } else {
                         val slice = pages[realIdx]
-                        // Pixel-symmetrical Canvas text renderer for true CJK full justification
+                        // Pre-measure every line/glyph run once per page so page-turn frames do zero TextMeasurer work.
+                        val pageRuns = remember(
+                            slice,
+                            titleLineStyle,
+                            bodyLineStyle,
+                            settings.titleCenter,
+                            hPadPx,
+                            contentTopPx,
+                            availWidthPx,
+                        ) {
+                            buildPageTextRuns(
+                                slice = slice,
+                                measurer = measurer,
+                                titleStyle = titleLineStyle,
+                                bodyStyle = bodyLineStyle,
+                                titleCenter = settings.titleCenter,
+                                hPadPx = hPadPx,
+                                contentTopPx = contentTopPx,
+                                availWidthPx = availWidthPx,
+                            )
+                        }
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            for (line in slice.lines) {
-                                val y = contentTopPx + line.yPx
-                                if (line.isTitle) {
-                                    val layout = measurer.measure(
-                                        text = line.text,
-                                        style = titleLineStyle,
-                                        constraints = Constraints(maxWidth = availWidthPx),
-                                    )
-                                    val x = if (settings.titleCenter) {
-                                        hPadPx + ((availWidthPx - layout.size.width).coerceAtLeast(0) / 2f)
-                                    } else {
-                                        hPadPx
-                                    }
-                                    drawText(layout, topLeft = Offset(x, y))
-                                } else if (line.justify) {
-                                    drawJustifiedLine(
-                                        measurer = measurer,
-                                        text = line.text,
-                                        style = bodyLineStyle,
-                                        startX = hPadPx,
-                                        y = y,
-                                        targetWidthPx = availWidthPx.toFloat(),
-                                    )
-                                } else {
-                                    val layout = measurer.measure(text = line.text, style = bodyLineStyle)
-                                    drawText(layout, topLeft = Offset(hPadPx, y))
-                                }
+                            for (run in pageRuns) {
+                                drawText(run.layout, topLeft = run.topLeft)
                             }
                         }
 
@@ -1326,9 +1348,9 @@ private fun PagedChapterSurface(
             }
 
             val activeSel = selection
-            if (activeSel != null && activeCharBoxes.isNotEmpty()) {
+            if (activeSel != null && selectionCharBoxes.isNotEmpty()) {
                 ReaderSelectionOverlay(
-                    boxes = activeCharBoxes,
+                    boxes = selectionCharBoxes,
                     selection = activeSel,
                     palette = palette,
                     safeTopPx = statusTopPx,
@@ -1336,7 +1358,7 @@ private fun PagedChapterSurface(
                     showSelectPage = true,
                     onSelectionChange = { selection = it },
                     onCopy = {
-                        val picked = extractSelectedText(activeCharBoxes, activeSel)
+                        val picked = extractSelectedText(selectionCharBoxes, activeSel)
                         if (picked.isNotEmpty()) {
                             val cm = context.getSystemService(ClipboardManager::class.java)
                             cm?.setPrimaryClip(ClipData.newPlainText(bookName, picked))
@@ -1345,22 +1367,23 @@ private fun PagedChapterSurface(
                             }
                         }
                         selection = null
+                        selectionCharBoxes = emptyList()
                     },
                     onSelectParagraph = {
-                        val para = activeCharBoxes.getOrNull(activeSel.first)?.paraIndex
+                        val para = selectionCharBoxes.getOrNull(activeSel.first)?.paraIndex
                         if (para != null) {
-                            val firstIdx = activeCharBoxes.indexOfFirst { it.paraIndex == para }
-                            val lastIdx = activeCharBoxes.indexOfLast { it.paraIndex == para }
+                            val firstIdx = selectionCharBoxes.indexOfFirst { it.paraIndex == para }
+                            val lastIdx = selectionCharBoxes.indexOfLast { it.paraIndex == para }
                             if (firstIdx >= 0 && lastIdx >= firstIdx) {
                                 selection = firstIdx..lastIdx
                             }
                         }
                     },
                     onSelectPage = {
-                        selection = 0..activeCharBoxes.lastIndex
+                        selection = 0..selectionCharBoxes.lastIndex
                     },
                     onShare = {
-                        val picked = extractSelectedText(activeCharBoxes, activeSel)
+                        val picked = extractSelectedText(selectionCharBoxes, activeSel)
                         if (picked.isNotEmpty()) {
                             val quote = resources.getString(R.string.book_selection_share_quote, picked, bookName)
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -1370,8 +1393,12 @@ private fun PagedChapterSurface(
                             runCatching { context.startActivity(Intent.createChooser(intent, null)) }
                         }
                         selection = null
+                        selectionCharBoxes = emptyList()
                     },
-                    onDismiss = { selection = null },
+                    onDismiss = {
+                        selection = null
+                        selectionCharBoxes = emptyList()
+                    },
                 )
             }
         }
@@ -2094,6 +2121,61 @@ private fun ReaderTocDrawer(
             }
         }
     }
+}
+
+/**
+ * Pre-computes all positioned [TextLayoutResult] runs for a page once so Canvas redraws during
+ * page-turn animations perform zero text measurement or object allocation.
+ */
+private fun buildPageTextRuns(
+    slice: ReaderPageSlice,
+    measurer: TextMeasurer,
+    titleStyle: TextStyle,
+    bodyStyle: TextStyle,
+    titleCenter: Boolean,
+    hPadPx: Float,
+    contentTopPx: Float,
+    availWidthPx: Int,
+): List<PositionedTextRun> {
+    val out = ArrayList<PositionedTextRun>(slice.lines.size * 18)
+    for (line in slice.lines) {
+        val y = contentTopPx + line.yPx
+        if (line.isTitle) {
+            val layout = measurer.measure(
+                text = line.text,
+                style = titleStyle,
+                constraints = Constraints(maxWidth = availWidthPx),
+            )
+            val x = if (titleCenter) {
+                hPadPx + ((availWidthPx - layout.size.width).coerceAtLeast(0) / 2f)
+            } else {
+                hPadPx
+            }
+            out.add(PositionedTextRun(layout, Offset(x, y)))
+        } else if (line.justify) {
+            val units = splitJustifyUnits(line.text)
+            if (units.size < 2) {
+                out.add(PositionedTextRun(measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
+            } else {
+                val layouts = units.map { measurer.measure(it, bodyStyle) }
+                val totalAdvance = layouts.sumOf { it.getLineRight(0).toDouble() }.toFloat()
+                val slack = availWidthPx.toFloat() - totalAdvance
+                if (slack <= 0.5f || totalAdvance < availWidthPx * 0.58f) {
+                    out.add(PositionedTextRun(measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
+                } else {
+                    val gap = slack / (units.size - 1)
+                    var curX = hPadPx
+                    for (ul in layouts) {
+                        out.add(PositionedTextRun(ul, Offset(curX, y)))
+                        curX += ul.getLineRight(0) + gap
+                    }
+                }
+            }
+        } else {
+            out.add(PositionedTextRun(measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
+        }
+    }
+    return out
 }
 
 /**

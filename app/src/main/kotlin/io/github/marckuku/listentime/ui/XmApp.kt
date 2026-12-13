@@ -745,12 +745,13 @@ internal fun XmAppContent(
                 bookReaderClosing = false
                 bookOpenRect = null
             },
-        ) {
+        ) { openSettled ->
             BackHandler(enabled = !bookReaderClosing) { closeBookReader() }
             BookReaderScreen(
                 initialBook = readerBook,
                 startChapterIndex = readerRoute.chapterIndex,
                 bookManager = bookManager,
+                openSettled = openSettled,
                 isClosing = bookReaderClosing,
                 onBack = ::closeBookReader,
             )

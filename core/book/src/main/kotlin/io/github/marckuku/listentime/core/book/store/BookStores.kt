@@ -15,6 +15,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 private fun atomicWrite(target: File, text: String) {
     target.parentFile?.mkdirs()
@@ -120,6 +121,7 @@ class BookshelfStore(private val rootDir: File) {
     private val tocDir = File(rootDir, "toc")
     private val originsDir = File(rootDir, "origins")
     private val lock = Any()
+    private val diskWriter = Executors.newSingleThreadExecutor()
     private val tocMemory = LinkedHashMap<String, List<BookChapter>>(6, 0.75f, true)
     private val mutable = MutableStateFlow(read())
     val books: StateFlow<List<Book>> = mutable.asStateFlow()
@@ -135,8 +137,11 @@ class BookshelfStore(private val rootDir: File) {
     private fun writeLocked(list: List<Book>) {
         val sorted = list.sortedByDescending { maxOf(it.durChapterTime, it.addedAt) }
         mutable.value = sorted
-        runCatching {
-            atomicWrite(shelfFile, BookJson.encodeToString(ListSerializer(Book.serializer()), sorted))
+        // Persist sequentially on a background thread so page turns never block the UI thread on disk I/O.
+        diskWriter.execute {
+            runCatching {
+                atomicWrite(shelfFile, BookJson.encodeToString(ListSerializer(Book.serializer()), sorted))
+            }
         }
     }
 
