@@ -45,16 +45,12 @@ internal data class TranscriptionResult(
 internal class SherpaTranscriber {
     private val engineLock = Mutex()
     private var loadedPaths: SpeechModelPaths? = null
-    private var loadedSpeakerPaths: SpeakerModelPaths? = null
     private var recognizer: OfflineRecognizer? = null
     private var vad: Vad? = null
-    private var diarizer: SpeakerDiarizer? = null
     private var hotwordsFormatter: HotwordsFormatter? = null
 
     suspend fun transcribe(
         paths: SpeechModelPaths,
-        speakerPaths: SpeakerModelPaths? = null,
-        voiceTracker: AlbumVoiceTracker? = null,
         input: AudioPcmDecoder.Input,
         anchorPositionMs: Long,
         existingCues: List<TranscriptCue>,
@@ -65,28 +61,10 @@ internal class SherpaTranscriber {
         glossaryProvider: () -> List<GlossaryEntry>,
         onProgress: suspend (TranscriptionProgress) -> Unit,
     ): TranscriptionResult = engineLock.withLock {
-        val engine = ensureLoaded(paths, speakerPaths)
-        val activeDiarizer = if (voiceTracker != null) engine.diarizer else null
-        val cueClusters = HashMap<Long, Int>()
+        val engine = ensureLoaded(paths)
         var mergedCues = existingCues.sortedBy { it.startMs }
         var mergedRanges = TimeRanges.merge(existingRanges)
         var knownDurationMs = existingDurationMs
-
-        fun relabelList(list: List<TranscriptCue>): List<TranscriptCue> {
-            if (voiceTracker == null || cueClusters.isEmpty()) return list
-            var changed = false
-            val updated = list.map { cue ->
-                val clusterId = cueClusters[cue.startMs] ?: return@map cue
-                val (speakerId, tone) = voiceTracker.roleForCluster(clusterId)
-                if (cue.speakerId == speakerId && cue.voiceTone == tone) {
-                    cue
-                } else {
-                    changed = true
-                    cue.copy(speakerId = speakerId, voiceTone = tone)
-                }
-            }
-            return if (changed) updated else list
-        }
 
         // Cache the formatted hotwords string per glossary snapshot so live edits apply on the next segment.
         var lastEntries: List<GlossaryEntry>? = null
@@ -103,10 +81,6 @@ internal class SherpaTranscriber {
         if (!followBuffer) {
             return@withLock runOfflineFull(
                 engine = engine,
-                diarizer = activeDiarizer,
-                voiceTracker = voiceTracker,
-                cueClusters = cueClusters,
-                relabelList = ::relabelList,
                 input = input,
                 anchorPositionMs = anchorPositionMs,
                 initialCues = mergedCues,
@@ -162,56 +136,9 @@ internal class SherpaTranscriber {
                 }
             }
 
-            fun applyWindowAlignment(
-                replacedStarts: Set<Long>,
-                aligned: List<AlignedCue>,
-                narratorChanged: Boolean,
-                publishLive: Boolean,
-            ) {
-                if (aligned.isEmpty() && !narratorChanged) return
-                if (replacedStarts.isNotEmpty()) {
-                    passCues.removeAll { it.startMs in replacedStarts }
-                }
-                for (item in aligned) {
-                    if (item.clusterId != null) cueClusters[item.cue.startMs] = item.clusterId
-                    passCues += item.cue
-                }
-                passCues.sortBy { it.startMs }
-                if (narratorChanged) {
-                    mergedCues = relabelList(mergedCues)
-                    val relabeledPass = relabelList(passCues)
-                    passCues.clear()
-                    passCues.addAll(relabeledPass)
-                }
-                val latestEnd = aligned.maxOfOrNull { it.cue.endMs } ?: 0L
-                if (latestEnd > 0L) {
-                    passEmittedMs.accumulateAndGet(latestEnd, ::maxOf)
-                    passDecodedMs.accumulateAndGet(latestEnd, ::maxOf)
-                }
-                if (publishLive) {
-                    val pStart = passStartMs.get()
-                    val emittedEnd = passEmittedMs.get()
-                    val passRange = TimeRange(pStart, emittedEnd)
-                    val hasEmitted = passCues.isNotEmpty() && emittedEnd > pStart
-                    val liveRanges = if (hasEmitted) TimeRanges.merge(mergedRanges + passRange) else mergedRanges
-                    val liveCues = if (hasEmitted) TimeRanges.mergeCues(mergedCues, passCues.toList(), passRange) else mergedCues
-                    waitingCallback?.invoke(
-                        TranscriptionProgress(
-                            cues = liveCues,
-                            coveredRanges = liveRanges,
-                            durationMs = knownDurationMs,
-                            waitingForAudio = currentlyWaiting.get(),
-                            flushToDisk = false,
-                        ),
-                    )
-                }
-            }
-
             val outcome = runPass(
                 recognizer = engine.recognizer,
                 vad = engine.vad,
-                diarizer = activeDiarizer,
-                voiceTracker = voiceTracker,
                 input = input,
                 startMs = startMs,
                 minStartMs = minStartMs,
@@ -272,9 +199,6 @@ internal class SherpaTranscriber {
                         ),
                     )
                 },
-                onWindowAligned = { replacedStarts, aligned, narratorChanged, publishLive ->
-                    applyWindowAlignment(replacedStarts, aligned, narratorChanged, publishLive)
-                },
             )
 
             if (outcome.durationMs > 0L) knownDurationMs = outcome.durationMs
@@ -323,10 +247,6 @@ internal class SherpaTranscriber {
 
     private suspend fun runOfflineFull(
         engine: LoadedEngine,
-        diarizer: SpeakerDiarizer?,
-        voiceTracker: AlbumVoiceTracker?,
-        cueClusters: MutableMap<Long, Int>,
-        relabelList: (List<TranscriptCue>) -> List<TranscriptCue>,
         input: AudioPcmDecoder.Input,
         anchorPositionMs: Long,
         initialCues: List<TranscriptCue>,
@@ -348,8 +268,6 @@ internal class SherpaTranscriber {
             val outcome = runPass(
                 recognizer = engine.recognizer,
                 vad = engine.vad,
-                diarizer = diarizer,
-                voiceTracker = voiceTracker,
                 input = input,
                 startMs = startMs,
                 minStartMs = startMs,
@@ -374,39 +292,6 @@ internal class SherpaTranscriber {
                             flushToDisk = false,
                         ),
                     )
-                },
-                onWindowAligned = { replacedStarts, aligned, narratorChanged, publishLive ->
-                    if (aligned.isEmpty() && !narratorChanged) return@runPass
-                    if (replacedStarts.isNotEmpty()) {
-                        passCues.removeAll { it.startMs in replacedStarts }
-                    }
-                    for (item in aligned) {
-                        if (item.clusterId != null) cueClusters[item.cue.startMs] = item.clusterId
-                        passCues += item.cue
-                    }
-                    passCues.sortBy { it.startMs }
-                    if (narratorChanged) {
-                        mergedCues = relabelList(mergedCues)
-                        val relabeledPass = relabelList(passCues)
-                        passCues.clear()
-                        passCues.addAll(relabeledPass)
-                    }
-                    val latestEnd = aligned.maxOfOrNull { it.cue.endMs } ?: 0L
-                    if (latestEnd > passEmittedEnd) passEmittedEnd = latestEnd
-                    if (publishLive && passEmittedEnd > startMs) {
-                        val passRange = TimeRange(startMs, passEmittedEnd)
-                        val liveRanges = TimeRanges.merge(mergedRanges + passRange)
-                        val liveCues = TimeRanges.mergeCues(mergedCues, passCues.toList(), passRange)
-                        waitingCallback?.invoke(
-                            TranscriptionProgress(
-                                cues = liveCues,
-                                coveredRanges = liveRanges,
-                                durationMs = knownDurationMs,
-                                waitingForAudio = false,
-                                flushToDisk = false,
-                            ),
-                        )
-                    }
                 },
             )
             if (outcome.durationMs > 0L) knownDurationMs = outcome.durationMs
@@ -451,25 +336,19 @@ internal class SherpaTranscriber {
         releaseInternal()
     }
 
-    suspend fun releaseSpeaker() = engineLock.withLock {
-        releaseDiarizerInternal()
-    }
-
     private data class LoadedEngine(
         val recognizer: OfflineRecognizer,
         val vad: Vad,
         val hotwords: HotwordsFormatter,
-        val diarizer: SpeakerDiarizer?,
     )
 
-    private fun ensureLoaded(paths: SpeechModelPaths, speakerPaths: SpeakerModelPaths?): LoadedEngine {
+    private fun ensureLoaded(paths: SpeechModelPaths): LoadedEngine {
         val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         val existingRec = recognizer
         val existingVad = vad
         val existingHotwords = hotwordsFormatter
         if (existingRec != null && existingVad != null && existingHotwords != null && loadedPaths == paths) {
-            val activeDiarizer = ensureDiarizerLoaded(speakerPaths, threads)
-            return LoadedEngine(existingRec, existingVad, existingHotwords, activeDiarizer)
+            return LoadedEngine(existingRec, existingVad, existingHotwords)
         }
         releaseInternal()
         if (!paths.encoder.isFile || !paths.decoder.isFile || !paths.joiner.isFile || !paths.tokens.isFile || !paths.sileroVad.isFile) {
@@ -518,33 +397,10 @@ internal class SherpaTranscriber {
         vad = createdVad
         hotwordsFormatter = createdHotwords
         loadedPaths = paths
-        val activeDiarizer = ensureDiarizerLoaded(speakerPaths, threads)
-        return LoadedEngine(createdRec, createdVad, createdHotwords, activeDiarizer)
-    }
-
-    private fun ensureDiarizerLoaded(speakerPaths: SpeakerModelPaths?, threads: Int): SpeakerDiarizer? {
-        if (speakerPaths == null) {
-            releaseDiarizerInternal()
-            return null
-        }
-        val existing = diarizer
-        if (existing != null && loadedSpeakerPaths == speakerPaths) return existing
-        releaseDiarizerInternal()
-        // Never fail speech transcription if the optional speaker pack fails to load.
-        val created = runCatching { SpeakerDiarizer.load(speakerPaths, threads.coerceAtMost(2)) }.getOrNull()
-        diarizer = created
-        loadedSpeakerPaths = if (created != null) speakerPaths else null
-        return created
-    }
-
-    private fun releaseDiarizerInternal() {
-        runCatching { diarizer?.release() }
-        diarizer = null
-        loadedSpeakerPaths = null
+        return LoadedEngine(createdRec, createdVad, createdHotwords)
     }
 
     private fun releaseInternal() {
-        releaseDiarizerInternal()
         runCatching { vad?.release() }
         runCatching { recognizer?.release() }
         vad = null
@@ -556,8 +412,6 @@ internal class SherpaTranscriber {
     private suspend fun runPass(
         recognizer: OfflineRecognizer,
         vad: Vad,
-        diarizer: SpeakerDiarizer?,
-        voiceTracker: AlbumVoiceTracker?,
         input: AudioPcmDecoder.Input,
         startMs: Long,
         minStartMs: Long,
@@ -568,88 +422,12 @@ internal class SherpaTranscriber {
         onWaitingChanged: (Boolean) -> Unit,
         onDecodedPts: (Long) -> Unit,
         onCue: suspend (cue: TranscriptCue) -> Unit,
-        onWindowAligned: (
-            replacedStartMs: Set<Long>,
-            alignedCues: List<AlignedCue>,
-            narratorChanged: Boolean,
-            publishLive: Boolean,
-        ) -> Unit,
     ): AudioPcmDecoder.DecodeOutcome {
         vad.reset()
         var effectiveStartMs = startMs
         var passAnchorPtsMs = -1L
         val pending = FloatArray(VadWindowSize)
         var pendingLen = 0
-
-        val speakerActive = diarizer != null && voiceTracker != null
-        val pcmWindow = if (speakerActive) SlidingPcmWindow() else null
-        val pendingSegments = if (speakerActive) ArrayList<DecodedSegment>() else null
-        var prevOverlapSpans: List<LabeledSpeakerSpan> = emptyList()
-
-        fun flushDiarizationWindow(force: Boolean, publishLive: Boolean) {
-            if (diarizer == null || voiceTracker == null || pcmWindow == null || pendingSegments == null) {
-                return
-            }
-            if (pendingSegments.isEmpty()) {
-                if (pcmWindow.durationMs > DiarizationMaxWindowMs) {
-                    pcmWindow.trimBefore(pcmWindow.endMs - DiarizationOverlapMs)
-                }
-                return
-            }
-            val firstSegStartMs = pendingSegments.first().startMs
-            val cutMs = pendingSegments.last().endMs
-            val pendingSpanMs = cutMs - firstSegStartMs
-            val readyBySize = pendingSpanMs >= DiarizationTargetWindowMs || pcmWindow.durationMs >= DiarizationMaxWindowMs
-            if (!force && !readyBySize) return
-
-            val windowAudio = pcmWindow.toArray()
-            val windowStartMs = pcmWindow.startMs
-            val tracks = diarizer.diarizeWindow(windowAudio, windowStartMs)
-
-            var anyNarratorChanged = false
-            val labeledSpans = ArrayList<LabeledSpeakerSpan>()
-            for (track in tracks) {
-                val anchorCluster = SpeakerDiarizer.findOverlapAnchorCluster(track.spans, prevOverlapSpans)
-                val assignment = voiceTracker.assignWithAnchor(
-                    embedding = track.embedding,
-                    durationMs = track.totalDurationMs,
-                    pitchHz = track.pitchHz,
-                    anchoredClusterId = anchorCluster,
-                )
-                if (assignment.narratorChanged) anyNarratorChanged = true
-                val cid = assignment.clusterId ?: continue
-                for (span in track.spans) {
-                    labeledSpans += LabeledSpeakerSpan(
-                        startMs = span.startMs,
-                        endMs = span.endMs,
-                        clusterId = cid,
-                        speakerId = assignment.speakerId,
-                        voiceTone = assignment.voiceTone,
-                    )
-                }
-            }
-
-            // Re-evaluate roles after processing all tracks in the window in case narrator locked mid-window.
-            val refreshedSpans = if (anyNarratorChanged) {
-                labeledSpans.map { span ->
-                    val (sid, tone) = voiceTracker.roleForCluster(span.clusterId)
-                    span.copy(speakerId = sid, voiceTone = tone)
-                }
-            } else {
-                labeledSpans
-            }
-
-            val aligned = TokenSpeakerAligner.alignSegments(pendingSegments, refreshedSpans)
-            val replacedStarts = pendingSegments.mapTo(HashSet(pendingSegments.size)) { it.startMs }
-            pendingSegments.clear()
-
-            // Keep 4 s of left overlap before cutMs plus any trailing PCM still buffered inside Silero VAD.
-            val keepFromMs = (cutMs - DiarizationOverlapMs).coerceAtLeast(windowStartMs)
-            pcmWindow.trimBefore(keepFromMs)
-            prevOverlapSpans = refreshedSpans.filter { it.endMs > keepFromMs && it.startMs < cutMs }
-
-            onWindowAligned(replacedStarts, aligned, anyNarratorChanged, publishLive)
-        }
 
         suspend fun drainSegments() {
             while (!vad.empty()) {
@@ -662,21 +440,9 @@ internal class SherpaTranscriber {
                 val segmentStartMs = baseMs + (segment.start * 1000L) / AudioPcmDecoder.TargetSampleRate
                 val segmentDurationMs = (samples.size.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
                 val segmentEndMs = segmentStartMs + segmentDurationMs
-                val decoded = decodeSegmentWithTokens(
-                    recognizer = recognizer,
-                    samples = samples,
-                    segmentStartMs = segmentStartMs,
-                    segmentEndMs = segmentEndMs,
-                    hotwords = hotwordsProvider(),
-                ) ?: continue
-
-                // Stage 1: publish transcript immediately with zero diarization delay.
-                onCue(TranscriptCue(decoded.startMs, decoded.endMs, decoded.text))
-
-                // Stage 2: queue for long-window diarization & token-level speaker alignment at natural VAD boundaries.
-                if (pendingSegments != null) {
-                    pendingSegments += decoded
-                    flushDiarizationWindow(force = false, publishLive = true)
+                val text = decodeSegment(recognizer, samples, hotwordsProvider())
+                if (text.isNotEmpty()) {
+                    onCue(TranscriptCue(segmentStartMs, segmentEndMs, text))
                 }
             }
         }
@@ -691,18 +457,11 @@ internal class SherpaTranscriber {
                 effectiveStartMs = resolved
                 onEffectiveStart(resolved)
             },
-            onWaitingChanged = { waiting ->
-                if (waiting) {
-                    // Align any queued lines before pausing at the buffer frontier so colors appear right away.
-                    flushDiarizationWindow(force = true, publishLive = false)
-                }
-                onWaitingChanged(waiting)
-            },
+            onWaitingChanged = onWaitingChanged,
         ) { chunk, chunkPtsMs ->
             if (passAnchorPtsMs < 0L) passAnchorPtsMs = chunkPtsMs
             val chunkEndMs = chunkPtsMs + (chunk.size.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
             onDecodedPts(chunkEndMs)
-            pcmWindow?.append(chunk, chunkPtsMs)
             var offset = 0
             while (offset < chunk.size) {
                 coroutineContext.ensureActive()
@@ -723,101 +482,21 @@ internal class SherpaTranscriber {
         }
         vad.flush()
         drainSegments()
-        flushDiarizationWindow(force = true, publishLive = false)
         return outcome
     }
 
-    private fun decodeSegmentWithTokens(
+    private fun decodeSegment(
         recognizer: OfflineRecognizer,
         samples: FloatArray,
-        segmentStartMs: Long,
-        segmentEndMs: Long,
         hotwords: String,
-    ): DecodedSegment? {
+    ): String {
         val stream = if (hotwords.isNotEmpty()) recognizer.createStream(hotwords) else recognizer.createStream()
         return try {
             stream.acceptWaveform(samples, AudioPcmDecoder.TargetSampleRate)
             recognizer.decode(stream)
-            val result = recognizer.getResult(stream)
-            val text = cleanDecodedText(result.text)
-            if (text.isEmpty()) return null
-
-            val rawTokens = result.tokens
-            val rawTimestamps = result.timestamps
-            val rawDurations = result.durations
-            val timedTokens = if (rawTokens.isNotEmpty() && rawTimestamps.size == rawTokens.size) {
-                ArrayList<TimedToken>(rawTokens.size).apply {
-                    for (i in rawTokens.indices) {
-                        val tokStart = segmentStartMs + (rawTimestamps[i] * 1000f).toLong().coerceAtLeast(0L)
-                        val tokEnd = when {
-                            rawDurations.size > i && rawDurations[i] > 0f ->
-                                tokStart + (rawDurations[i] * 1000f).toLong().coerceAtLeast(40L)
-                            i + 1 < rawTimestamps.size ->
-                                maxOf(tokStart + 40L, segmentStartMs + (rawTimestamps[i + 1] * 1000f).toLong())
-                            else ->
-                                maxOf(tokStart + 80L, segmentEndMs)
-                        }
-                        add(TimedToken(rawTokens[i], tokStart, tokEnd))
-                    }
-                }
-            } else {
-                listOf(TimedToken(text, segmentStartMs, segmentEndMs))
-            }
-            DecodedSegment(
-                startMs = segmentStartMs,
-                endMs = segmentEndMs,
-                text = text,
-                tokens = timedTokens,
-            )
+            cleanDecodedText(recognizer.getResult(stream).text)
         } finally {
             stream.release()
-        }
-    }
-
-    /** Bounded sliding 16 kHz PCM accumulator keeping at most ~36 s (~2.3 MB) for windowed speaker diarization. */
-    private class SlidingPcmWindow {
-        private var buffer = FloatArray(AudioPcmDecoder.TargetSampleRate * 8)
-        private var size = 0
-
-        var startMs: Long = 0L
-            private set
-
-        val durationMs: Long
-            get() = (size.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
-
-        val endMs: Long
-            get() = startMs + durationMs
-
-        fun append(chunk: FloatArray, chunkPtsMs: Long) {
-            if (chunk.isEmpty()) return
-            if (size == 0) startMs = chunkPtsMs
-            val needed = size + chunk.size
-            if (needed > buffer.size) {
-                var nextCap = buffer.size.coerceAtLeast(AudioPcmDecoder.TargetSampleRate * 8)
-                while (nextCap < needed) nextCap *= 2
-                buffer = buffer.copyOf(nextCap)
-            }
-            chunk.copyInto(buffer, destinationOffset = size)
-            size = needed
-        }
-
-        fun toArray(): FloatArray = buffer.copyOf(size)
-
-        fun trimBefore(keepFromMs: Long) {
-            if (size == 0 || keepFromMs <= startMs) return
-            val dropSamples = (((keepFromMs - startMs) * AudioPcmDecoder.TargetSampleRate) / 1000L)
-                .toInt()
-                .coerceIn(0, size)
-            if (dropSamples <= 0) return
-            val remaining = size - dropSamples
-            if (remaining > 0) {
-                buffer.copyInto(buffer, destinationOffset = 0, startIndex = dropSamples, endIndex = size)
-                startMs += (dropSamples.toLong() * 1000L) / AudioPcmDecoder.TargetSampleRate
-                size = remaining
-            } else {
-                startMs = keepFromMs
-                size = 0
-            }
         }
     }
 
@@ -827,9 +506,6 @@ internal class SherpaTranscriber {
         private const val SeekCoverSlackMs = 5_000L
         private const val EndToleranceMs = 2_500L
         private const val IdlePollMs = 500L
-        private const val DiarizationTargetWindowMs = 22_000L
-        private const val DiarizationMaxWindowMs = 32_000L
-        private const val DiarizationOverlapMs = 4_000L
         private const val MinSpeechSamples = AudioPcmDecoder.TargetSampleRate / 5
         private val SpaceAroundCjkPunct = Regex("""\s*([，。！？：；、])\s*""") // ui-text: data
         private val MultiSpace = Regex("""\s{2,}""")
