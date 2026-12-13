@@ -114,7 +114,8 @@ internal class TransitionWakeLock(context: Context) {
     }
 }
 
-private const val EpisodeCacheFragmentBytes = 256L * 1024L
+// 64 KB keeps initial commits well below ExoPlayer's 50 s buffer even on 24–32 kbps speech streams.
+private const val EpisodeCacheFragmentBytes = 64L * 1024L
 
 /**
  * What episodes are read through: the disk first, then the network, with what is read written back. Without a cache it

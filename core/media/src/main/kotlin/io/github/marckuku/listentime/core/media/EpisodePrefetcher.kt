@@ -181,7 +181,7 @@ internal class EpisodePrefetcher(
         /** How long a prefetched link remains trusted before playback asks the server afresh. */
         const val PrefetchTtlMs = 30 * 60_000L
 
-        /** Two 256 KB cache fragments (30–60 s of speech audio) for instant playback and ASR start. */
+        /** Eight 64 KB cache fragments (30–60 s of speech audio) for instant playback and ASR start. */
         const val PrefetchHeadBytes = 512L * 1024L
 
         /** Upper bound for waiting on a cancelled prefetch writer before opening the next episode. */

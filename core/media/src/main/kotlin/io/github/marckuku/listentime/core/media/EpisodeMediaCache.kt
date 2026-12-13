@@ -13,6 +13,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.Dispatchers
@@ -83,17 +84,30 @@ class EpisodeMediaCache(context: Context) {
         private val shouldAbort: () -> Boolean,
         private val onWaitingChanged: (Boolean) -> Unit,
     ) : MediaDataSource() {
-        private val lock = ReentrantLock()
-        private val spanAvailable = lock.newCondition()
+        // Strict leaf lock: NEVER call SimpleCache methods, file I/O, or external callbacks while holding signalLock,
+        // because SimpleCache invokes spanListener.onSpanAdded while holding its own monitor lock.
+        private val signalLock = ReentrantLock()
+        private val spanAvailable = signalLock.newCondition()
+        private var spanVersion: Long = 0L
+
+        private val ioLock = Any()
         private var openSpan: CacheSpan? = null
         private var openFile: RandomAccessFile? = null
-        private var knownSize: Long = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
+
+        @Volatile
+        private var knownSize: Long = C.LENGTH_UNSET.toLong()
+
+        @Volatile
         private var closed = false
-        private var waiting = false
+        private val waiting = AtomicBoolean(false)
+        private val listenerRemoved = AtomicBoolean(false)
 
         private val spanListener = object : Cache.Listener {
             override fun onSpanAdded(cache: Cache, span: CacheSpan) {
-                lock.withLock { spanAvailable.signalAll() }
+                signalLock.withLock {
+                    spanVersion++
+                    spanAvailable.signalAll()
+                }
             }
 
             override fun onSpanRemoved(cache: Cache, span: CacheSpan) = Unit
@@ -107,113 +121,140 @@ class EpisodeMediaCache(context: Context) {
             }
         }
 
-        override fun getSize(): Long = lock.withLock {
+        override fun getSize(): Long {
             while (!closed && !shouldAbort()) {
-                val metaLen = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
+                val version = currentVersion()
+                val metaLen = readContentLength()
                 if (metaLen > 0L) {
                     knownSize = metaLen
-                    setWaitingLocked(false)
-                    return knownSize
+                    setWaiting(false)
+                    return metaLen
+                }
+                // If spans already exist without a Content-Length header, allow MediaExtractor to stream unknown-length audio.
+                if (hasAnyCommittedSpan()) {
+                    setWaiting(false)
+                    return -1L
                 }
                 if (!followBuffer) return -1L
-                setWaitingLocked(true)
-                try {
-                    spanAvailable.await(WaitSliceMs, TimeUnit.MILLISECONDS)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    setWaitingLocked(false)
+                setWaiting(true)
+                if (!awaitNextSpan(version)) {
+                    setWaiting(false)
                     return -1L
                 }
             }
-            setWaitingLocked(false)
-            -1L
+            setWaiting(false)
+            return -1L
         }
 
-        override fun readAt(pos: Long, buffer: ByteArray, offset: Int, size: Int): Int = lock.withLock {
+        override fun readAt(pos: Long, buffer: ByteArray, offset: Int, size: Int): Int {
             if (closed || pos < 0L) return -1
             if (size == 0) return 0
-            refreshKnownSizeLocked()
+            refreshKnownSize()
             val total = knownSize
             if (total > 0L && pos >= total) return -1
 
             while (!closed) {
                 if (shouldAbort()) {
-                    closeCurrentLocked()
-                    setWaitingLocked(false)
+                    closeCurrentFile()
+                    setWaiting(false)
                     return -1
                 }
-                refreshKnownSizeLocked()
+                val version = currentVersion()
+                refreshKnownSize()
                 val curTotal = knownSize
                 if (curTotal > 0L && pos >= curTotal) {
-                    setWaitingLocked(false)
+                    setWaiting(false)
                     return -1
                 }
 
-                val span = findSpanLocked(pos)
+                val span = findSpan(pos)
                 if (span != null) {
-                    val read = readFromSpanLocked(span, pos, buffer, offset, size, curTotal)
+                    val read = readFromSpan(span, pos, buffer, offset, size, curTotal)
                     if (read > 0) {
-                        setWaitingLocked(false)
+                        setWaiting(false)
                         return read
                     }
                     // Span file vanished (e.g. evicted mid-read); re-check cache on next pass.
-                    closeCurrentLocked()
+                    closeCurrentFile()
                     if (!followBuffer) return -1
                     continue
                 }
 
                 if (!followBuffer) {
-                    closeCurrentLocked()
+                    closeCurrentFile()
                     return -1
                 }
-                closeCurrentLocked()
-                setWaitingLocked(true)
-                try {
-                    spanAvailable.await(WaitSliceMs, TimeUnit.MILLISECONDS)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    setWaitingLocked(false)
+                closeCurrentFile()
+                setWaiting(true)
+                if (!awaitNextSpan(version)) {
+                    setWaiting(false)
                     return -1
                 }
             }
-            setWaitingLocked(false)
-            -1
+            setWaiting(false)
+            return -1
         }
 
         override fun close() {
-            lock.withLock {
-                if (closed) return
+            if (!closed) {
                 closed = true
-                setWaitingLocked(false)
-                closeCurrentLocked()
-                spanAvailable.signalAll()
+                signalLock.withLock { spanAvailable.signalAll() }
             }
-            if (followBuffer) {
+            setWaiting(false)
+            closeCurrentFile()
+            if (followBuffer && listenerRemoved.compareAndSet(false, true)) {
                 runCatching { cache.removeListener(cacheKey, spanListener) }
             }
         }
 
-        private fun refreshKnownSizeLocked() {
+        private fun currentVersion(): Long = signalLock.withLock { spanVersion }
+
+        private fun awaitNextSpan(observedVersion: Long): Boolean {
+            if (closed || shouldAbort()) return false
+            return signalLock.withLock {
+                if (closed) return@withLock false
+                if (spanVersion != observedVersion) return@withLock true
+                try {
+                    spanAvailable.await(WaitSliceMs, TimeUnit.MILLISECONDS)
+                    true
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    false
+                }
+            }
+        }
+
+        private fun readContentLength(): Long =
+            runCatching { ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey)) }
+                .getOrDefault(C.LENGTH_UNSET.toLong())
+
+        private fun hasAnyCommittedSpan(): Boolean =
+            runCatching { cache.getCachedSpans(cacheKey).any { it.isCached && it.file != null && it.length > 0L } }
+                .getOrDefault(false)
+
+        private fun refreshKnownSize() {
             if (knownSize <= 0L) {
-                val metaLen = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
+                val metaLen = readContentLength()
                 if (metaLen > 0L) knownSize = metaLen
             }
         }
 
-        private fun setWaitingLocked(next: Boolean) {
-            if (waiting == next) return
-            waiting = next
-            onWaitingChanged(next)
+        private fun setWaiting(next: Boolean) {
+            if (waiting.compareAndSet(!next, next)) {
+                onWaitingChanged(next)
+            }
         }
 
-        private fun findSpanLocked(pos: Long): CacheSpan? {
-            val current = openSpan
-            if (current != null &&
-                current.isCached &&
-                pos >= current.position &&
-                pos < current.position + current.length
-            ) {
-                return current
+        private fun findSpan(pos: Long): CacheSpan? {
+            synchronized(ioLock) {
+                val current = openSpan
+                if (current != null &&
+                    current.isCached &&
+                    pos >= current.position &&
+                    pos < current.position + current.length
+                ) {
+                    return current
+                }
             }
             val spans = runCatching { cache.getCachedSpans(cacheKey) }.getOrNull() ?: return null
             for (span in spans) {
@@ -224,7 +265,7 @@ class EpisodeMediaCache(context: Context) {
             return null
         }
 
-        private fun readFromSpanLocked(
+        private fun readFromSpan(
             span: CacheSpan,
             pos: Long,
             buffer: ByteArray,
@@ -240,24 +281,31 @@ class EpisodeMediaCache(context: Context) {
             val toRead = minOf(boundedByTotal, availableInSpan).toInt()
             if (toRead <= 0) return -1
 
-            return try {
-                val raf = if (openSpan === span && openFile != null) {
-                    openFile!!
-                } else {
-                    closeCurrentLocked()
-                    RandomAccessFile(file, "r").also {
-                        openSpan = span
-                        openFile = it
+            return synchronized(ioLock) {
+                if (closed) return@synchronized -1
+                try {
+                    val raf = if (openSpan === span && openFile != null) {
+                        openFile!!
+                    } else {
+                        closeCurrentFileLocked()
+                        RandomAccessFile(file, "r").also {
+                            openSpan = span
+                            openFile = it
+                        }
                     }
+                    raf.seek(offsetInSpan)
+                    raf.read(buffer, offset, toRead)
+                } catch (_: IOException) {
+                    -1
                 }
-                raf.seek(offsetInSpan)
-                raf.read(buffer, offset, toRead)
-            } catch (_: IOException) {
-                -1
             }
         }
 
-        private fun closeCurrentLocked() {
+        private fun closeCurrentFile() {
+            synchronized(ioLock) { closeCurrentFileLocked() }
+        }
+
+        private fun closeCurrentFileLocked() {
             val raf = openFile
             openFile = null
             openSpan = null
@@ -267,7 +315,7 @@ class EpisodeMediaCache(context: Context) {
         }
 
         private companion object {
-            const val WaitSliceMs = 250L
+            const val WaitSliceMs = 100L
         }
     }
 

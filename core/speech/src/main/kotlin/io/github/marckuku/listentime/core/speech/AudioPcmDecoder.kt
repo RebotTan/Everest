@@ -41,8 +41,8 @@ internal object AudioPcmDecoder {
      * Decodes audio within `[startMs, endMs)` (`endMs == null` means through EOF), invoking [onChunk] with
      * monotonically ordered 16 kHz mono float slices and the exact presentation timestamp of each chunk's first sample.
      *
-     * When backed by a cache-only [Input.DataSource], cancelling the coroutine immediately closes the data source so
-     * any blocking wait inside [MediaDataSource.readAt] wakes up without delay.
+     * When backed by a cache-only [Input.DataSource], cancelling the coroutine latches the abort flag immediately so
+     * [MediaDataSource.readAt] exits cleanly and the `finally` block releases the extractor before closing the source.
      */
     suspend fun decodeRange(
         input: Input,
@@ -78,7 +78,6 @@ internal object AudioPcmDecoder {
                     customSource = created
                     cancelHandle = currentCtx[Job]?.invokeOnCompletion {
                         abortLatched.set(true)
-                        runCatching { created.close() }
                     }
                     extractor.setDataSource(created)
                 }
