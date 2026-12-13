@@ -70,8 +70,28 @@ internal class AlbumVoiceTracker(initial: AlbumVoiceProfile) {
         embedding: FloatArray?,
         durationMs: Long,
         pitchHz: Float?,
+    ): VoiceAssignment = assignWithAnchor(embedding, durationMs, pitchHz, anchoredClusterId = null)
+
+    /**
+     * Assigns a window speaker track to an album-level voice cluster. When [anchoredClusterId] is supplied from the
+     * previous window's 4 s overlap region, matching that cluster uses a gentler threshold so recurring voices stay
+     * visually continuous across window seams.
+     */
+    fun assignWithAnchor(
+        embedding: FloatArray?,
+        durationMs: Long,
+        pitchHz: Float?,
+        anchoredClusterId: Int? = null,
     ): VoiceAssignment {
         if (embedding == null || embedding.isEmpty() || durationMs < MinClassifyDurationMs) {
+            if (anchoredClusterId != null) {
+                val anchored = clusters.firstOrNull { it.id == anchoredClusterId }
+                if (anchored != null) {
+                    anchored.totalDurationMs += durationMs.coerceAtLeast(0L)
+                    val (speakerId, tone) = roleForCluster(anchored.id)
+                    return VoiceAssignment(speakerId, tone, anchored.id, narratorChanged = false)
+                }
+            }
             return VoiceAssignment(speakerId = 0, voiceTone = VoiceTone.Narrator, clusterId = null, narratorChanged = false)
         }
         val normalized = normalize(embedding)
@@ -80,7 +100,7 @@ internal class AlbumVoiceTracker(initial: AlbumVoiceProfile) {
         }
 
         val previousNarrator = narratorClusterId
-        val matched = findBestCluster(normalized)
+        val matched = findBestCluster(normalized, anchoredClusterId)
         val activeCluster = if (matched != null) {
             updateCluster(matched, normalized, durationMs, pitchHz)
             matched
@@ -123,13 +143,17 @@ internal class AlbumVoiceTracker(initial: AlbumVoiceProfile) {
         updatedAtMs = nowMs,
     )
 
-    private fun findBestCluster(vector: FloatArray): MutableCluster? {
+    private fun findBestCluster(vector: FloatArray, anchoredClusterId: Int? = null): MutableCluster? {
         var bestCluster: MutableCluster? = null
         var bestScore = Float.NEGATIVE_INFINITY
         for (cluster in clusters) {
             if (cluster.centroid.size != vector.size) continue
             val sim = dot(vector, cluster.centroid)
-            val threshold = if (cluster.id == narratorClusterId) NarratorMatchThreshold else CharacterMatchThreshold
+            val threshold = when (cluster.id) {
+                anchoredClusterId -> AnchorMatchThreshold
+                narratorClusterId -> NarratorMatchThreshold
+                else -> CharacterMatchThreshold
+            }
             if (sim >= threshold && sim > bestScore) {
                 bestScore = sim
                 bestCluster = cluster
@@ -207,7 +231,8 @@ internal class AlbumVoiceTracker(initial: AlbumVoiceProfile) {
     }
 
     companion object {
-        const val MinClassifyDurationMs = 750L
+        const val MinClassifyDurationMs = 650L
+        private const val AnchorMatchThreshold = 0.40f
         private const val NarratorMatchThreshold = 0.46f
         private const val CharacterMatchThreshold = 0.50f
         private const val MaxCentroidWeight = 40

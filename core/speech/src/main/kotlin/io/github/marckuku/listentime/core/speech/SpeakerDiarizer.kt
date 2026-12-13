@@ -9,38 +9,74 @@ import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import java.io.IOException
 
-internal data class AudioTurn(
-    val startSample: Int,
-    val endSample: Int,
-) {
-    val sampleCount: Int get() = (endSample - startSample).coerceAtLeast(0)
-}
-
 internal data class RawDiarizationSpan(
     val startSec: Float,
     val endSec: Float,
     val localSpeaker: Int,
 )
 
+/** One local speaker aggregated across a 22–32 s diarization window, with a single stable long-audio embedding. */
+internal data class WindowSpeakerTrack(
+    val localSpeaker: Int,
+    val spans: List<TimeRange>,
+    val embedding: FloatArray?,
+    val pitchHz: Float?,
+    val totalDurationMs: Long,
+)
+
 /**
- * Wraps sherpa-onnx Pyannote segmentation 3.0 + 3D-Speaker CAM++ to:
- * 1. Detect seamless speaker turns inside longer VAD segments (`>= 1.8 s`) where narration and dialogue have no pause.
- * 2. Extract 16 kHz speaker embeddings for cross-episode narrator & voice clustering.
+ * Wraps sherpa-onnx Pyannote segmentation 3.0 + 3D-Speaker CAM++ to run long-window speaker diarization (22–32 s with
+ * 4 s left overlap):
+ * 1. Produces accurate, context-rich speaker timelines even across zero-silence narrator/dialogue transitions.
+ * 2. Concatenates each local speaker's activity within the window (up to 12 s) to extract a single rock-solid CAM++
+ *    voiceprint embedding and median pitch for album-level clustering.
  */
 internal class SpeakerDiarizer private constructor(
     private val diarization: OfflineSpeakerDiarization,
     private val extractor: SpeakerEmbeddingExtractor,
 ) {
-    fun splitBySpeakerTurns(samples: FloatArray): List<AudioTurn> {
-        if (samples.size < SplitMinSamples) {
-            return listOf(AudioTurn(0, samples.size))
+    /**
+     * Runs Pyannote diarization over [windowSamples] starting at [windowStartMs], merges tiny gaps, and extracts one
+     * consolidated CAM++ embedding + median pitch per local speaker in the window.
+     */
+    fun diarizeWindow(
+        windowSamples: FloatArray,
+        windowStartMs: Long,
+    ): List<WindowSpeakerTrack> {
+        if (windowSamples.size < MinWindowSamples) return emptyList()
+        val rawSegments = runCatching { diarization.process(windowSamples) }.getOrNull()
+        if (rawSegments == null || rawSegments.isEmpty()) return emptyList()
+
+        val rawSpans = rawSegments.map { RawDiarizationSpan(it.start, it.end, it.speaker) }
+        val cleaned = mergeWindowSpans(rawSpans, windowSamples.size, SampleRate)
+        if (cleaned.isEmpty()) return emptyList()
+
+        val bySpeaker = LinkedHashMap<Int, MutableList<RawDiarizationSpan>>()
+        for (span in cleaned) {
+            bySpeaker.getOrPut(span.localSpeaker) { ArrayList() } += span
         }
-        val rawSegments = runCatching { diarization.process(samples) }.getOrNull()
-        if (rawSegments == null || rawSegments.isEmpty()) {
-            return listOf(AudioTurn(0, samples.size))
+
+        val tracks = ArrayList<WindowSpeakerTrack>(bySpeaker.size)
+        for ((localSpeaker, speakerSpans) in bySpeaker) {
+            val absRanges = speakerSpans.map { s ->
+                TimeRange(
+                    startMs = windowStartMs + (s.startSec * 1000f).toLong(),
+                    endMs = windowStartMs + (s.endSec * 1000f).toLong(),
+                )
+            }
+            val totalDurMs = absRanges.sumOf { (it.endMs - it.startMs).coerceAtLeast(0L) }
+            val pooled = collectSpeakerSamples(windowSamples, speakerSpans, MaxEmbeddingSamples)
+            val embedding = if (pooled.size >= MinEmbeddingSamples) extractEmbedding(pooled) else null
+            val pitchHz = if (pooled.size >= MinEmbeddingSamples) PitchEstimator.estimateMedianHz(pooled) else null
+            tracks += WindowSpeakerTrack(
+                localSpeaker = localSpeaker,
+                spans = absRanges,
+                embedding = embedding,
+                pitchHz = pitchHz,
+                totalDurationMs = totalDurMs,
+            )
         }
-        val spans = rawSegments.map { RawDiarizationSpan(it.start, it.end, it.speaker) }
-        return mergeDiarizationTurns(spans, samples.size, AudioPcmDecoder.TargetSampleRate)
+        return tracks
     }
 
     fun extractEmbedding(samples: FloatArray): FloatArray? {
@@ -64,11 +100,13 @@ internal class SpeakerDiarizer private constructor(
 
     companion object {
         private const val SampleRate = AudioPcmDecoder.TargetSampleRate
-        private const val SplitMinSamples = (SampleRate * 1.8f).toInt() // 1.8 s
-        private const val MinEmbeddingSamples = (SampleRate * 0.65f).toInt() // 650 ms
-        private const val SameSpeakerMergeGapSec = 0.45f
-        private const val MinTurnDurationSec = 0.35f
-        private const val TurnPaddingSec = 0.06f
+        private const val MinWindowSamples = (SampleRate * 1.2f).toInt()
+        private const val MinEmbeddingSamples = (SampleRate * 0.65f).toInt()
+        private const val MaxEmbeddingSamples = SampleRate * 12 // 12 s pooled per speaker per window
+        private const val SameSpeakerMergeGapSec = 0.35f
+        private const val MinSpanDurationSec = 0.25f
+        private const val MinOverlapAnchorMs = 700L
+        private const val MinOverlapAnchorShare = 0.60f
 
         fun load(paths: SpeakerModelPaths, threads: Int): SpeakerDiarizer {
             if (!paths.segmentation.isFile || !paths.embedding.isFile) {
@@ -95,8 +133,8 @@ internal class SpeakerDiarizer private constructor(
                     threshold = 0.55f,
                     computeConfidence = false,
                 ),
-                minDurationOn = 0.35f,
-                minDurationOff = 0.30f,
+                minDurationOn = 0.25f,
+                minDurationOff = 0.25f,
             )
             val createdDiar = OfflineSpeakerDiarization(assetManager = null, config = diarConfig)
             val createdEmb = try {
@@ -109,23 +147,25 @@ internal class SpeakerDiarizer private constructor(
         }
 
         /**
-         * Merges raw diarization spans into clean ASR-ready audio turns.
-         * Returns the whole [totalSamples] intact when only one speaker is detected so narration never gets chopped.
+         * Cleans and merges raw Pyannote spans inside a long window: merges adjacent fragments from the same local
+         * speaker and drops sub-250 ms transient bursts.
          */
-        internal fun mergeDiarizationTurns(
+        internal fun mergeWindowSpans(
             spans: List<RawDiarizationSpan>,
             totalSamples: Int,
             sampleRate: Int,
-        ): List<AudioTurn> {
-            if (totalSamples <= 0 || spans.isEmpty()) {
-                return if (totalSamples > 0) listOf(AudioTurn(0, totalSamples)) else emptyList()
-            }
+        ): List<RawDiarizationSpan> {
+            if (totalSamples <= 0 || spans.isEmpty()) return emptyList()
+            val maxSec = totalSamples.toFloat() / sampleRate.toFloat()
             val sorted = spans
-                .filter { it.endSec > it.startSec }
+                .mapNotNull { s ->
+                    val start = s.startSec.coerceIn(0f, maxSec)
+                    val end = s.endSec.coerceIn(start, maxSec)
+                    if (end > start) RawDiarizationSpan(start, end, s.localSpeaker) else null
+                }
                 .sortedBy { it.startSec }
-            if (sorted.isEmpty()) return listOf(AudioTurn(0, totalSamples))
+            if (sorted.isEmpty()) return emptyList()
 
-            // Merge adjacent fragments from the same local speaker.
             val merged = ArrayList<RawDiarizationSpan>(sorted.size)
             for (span in sorted) {
                 val prev = merged.lastOrNull()
@@ -139,40 +179,92 @@ internal class SpeakerDiarizer private constructor(
                 }
             }
 
-            // Drop very short transient bursts and re-merge neighbours if a burst sat between identical speakers.
             val cleaned = ArrayList<RawDiarizationSpan>(merged.size)
             for (span in merged) {
-                if (span.endSec - span.startSec < MinTurnDurationSec) continue
+                if (span.endSec - span.startSec < MinSpanDurationSec) continue
                 val prev = cleaned.lastOrNull()
-                if (prev != null && prev.localSpeaker == span.localSpeaker) {
+                if (prev != null &&
+                    prev.localSpeaker == span.localSpeaker &&
+                    span.startSec - prev.endSec <= SameSpeakerMergeGapSec
+                ) {
                     cleaned[cleaned.lastIndex] = prev.copy(endSec = maxOf(prev.endSec, span.endSec))
                 } else {
                     cleaned += span
                 }
             }
+            return cleaned
+        }
 
-            val distinctSpeakers = cleaned.mapTo(HashSet()) { it.localSpeaker }
-            if (cleaned.size <= 1 || distinctSpeakers.size <= 1) {
-                return listOf(AudioTurn(0, totalSamples))
+        /**
+         * Matches a new window's [trackSpans] against the previous window's tail [prevOverlapSpans] (from the 4 s
+         * left overlap region). Returns the previous album cluster ID if one cluster strongly dominates the overlap.
+         */
+        internal fun findOverlapAnchorCluster(
+            trackSpans: List<TimeRange>,
+            prevOverlapSpans: List<LabeledSpeakerSpan>,
+        ): Int? {
+            if (trackSpans.isEmpty() || prevOverlapSpans.isEmpty()) return null
+            val overlapStart = prevOverlapSpans.minOf { it.startMs }
+            val overlapEnd = prevOverlapSpans.maxOf { it.endMs }
+            if (overlapEnd <= overlapStart) return null
+
+            var trackOverlapTotal = 0L
+            for (span in trackSpans) {
+                val ov = (minOf(span.endMs, overlapEnd) - maxOf(span.startMs, overlapStart)).coerceAtLeast(0L)
+                trackOverlapTotal += ov
             }
+            if (trackOverlapTotal < MinOverlapAnchorMs) return null
 
-            // Convert to sample intervals with small boundary padding while covering lead/tail speech.
-            val padSamples = (TurnPaddingSec * sampleRate).toInt()
-            return cleaned.mapIndexed { index, span ->
-                val rawStart = (span.startSec * sampleRate).toInt()
-                val rawEnd = (span.endSec * sampleRate).toInt()
-                val startSample = if (index == 0) {
-                    0
-                } else {
-                    (rawStart - padSamples).coerceIn(0, totalSamples)
+            val overlapByCluster = HashMap<Int, Long>()
+            for (span in trackSpans) {
+                for (prev in prevOverlapSpans) {
+                    val ov = (minOf(span.endMs, prev.endMs) - maxOf(span.startMs, prev.startMs)).coerceAtLeast(0L)
+                    if (ov > 0L) {
+                        overlapByCluster[prev.clusterId] = (overlapByCluster[prev.clusterId] ?: 0L) + ov
+                    }
                 }
-                val endSample = if (index == cleaned.lastIndex) {
-                    totalSamples
-                } else {
-                    (rawEnd + padSamples).coerceIn(startSample, totalSamples)
+            }
+            var bestCluster = -1
+            var bestMs = 0L
+            for ((cid, ms) in overlapByCluster) {
+                if (ms > bestMs) {
+                    bestMs = ms
+                    bestCluster = cid
                 }
-                AudioTurn(startSample, endSample)
-            }.filter { it.sampleCount > 0 }.ifEmpty { listOf(AudioTurn(0, totalSamples)) }
+            }
+            if (bestCluster < 0 || bestMs < MinOverlapAnchorMs) return null
+            return if (bestMs.toFloat() / trackOverlapTotal.toFloat() >= MinOverlapAnchorShare) bestCluster else null
+        }
+
+        private fun collectSpeakerSamples(
+            windowSamples: FloatArray,
+            spans: List<RawDiarizationSpan>,
+            maxSamples: Int,
+        ): FloatArray {
+            var total = 0
+            for (s in spans) {
+                val a = (s.startSec * SampleRate).toInt().coerceIn(0, windowSamples.size)
+                val b = (s.endSec * SampleRate).toInt().coerceIn(a, windowSamples.size)
+                total += (b - a)
+                if (total >= maxSamples) {
+                    total = maxSamples
+                    break
+                }
+            }
+            if (total <= 0) return FloatArray(0)
+            val out = FloatArray(total)
+            var cursor = 0
+            for (s in spans) {
+                if (cursor >= total) break
+                val a = (s.startSec * SampleRate).toInt().coerceIn(0, windowSamples.size)
+                val b = (s.endSec * SampleRate).toInt().coerceIn(a, windowSamples.size)
+                val take = minOf(b - a, total - cursor)
+                if (take > 0) {
+                    windowSamples.copyInto(out, destinationOffset = cursor, startIndex = a, endIndex = a + take)
+                    cursor += take
+                }
+            }
+            return if (cursor == out.size) out else out.copyOf(cursor)
         }
     }
 }
