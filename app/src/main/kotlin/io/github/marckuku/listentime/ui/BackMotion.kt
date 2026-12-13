@@ -2,12 +2,19 @@ package io.github.marckuku.listentime.ui
 
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 
 /*
  * A page opens by sliding in from the end side while the one below drifts a third of the way out. Back is exactly that
@@ -15,6 +22,31 @@ import androidx.compose.ui.unit.IntOffset
  * off toward the end side it came from and the page below comes back from the start side. A swipe moves it with the
  * finger; a press plays the same slide.
  */
+
+/**
+ * Adapts [MaterialTheme.motionScheme]'s default spatial spring for full-screen pixel slides.
+ *
+ * Generic [SpringSpec] instances omit `visibilityThreshold` (defaulting to `0.01f`), which keeps `NavDisplay`'s
+ * `SeekableTransitionState` settling in invisible sub-pixel oscillation (< 0.3 px) for ~350 ms after the slide looks
+ * finished. Returning during that tail interrupts `openTransform` instead of playing `backTransform` / predictive back.
+ * Setting a `1.dp` pixel threshold keeps the exact same expressive curve while settling as soon as motion is done.
+ */
+@Composable
+internal fun rememberPageSlideSpec(): FiniteAnimationSpec<IntOffset> {
+    val raw = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val thresholdPx = with(LocalDensity.current) { 1.dp.roundToPx().coerceAtLeast(1) }
+    return remember(raw, thresholdPx) {
+        if (raw is SpringSpec<IntOffset>) {
+            spring(
+                dampingRatio = raw.dampingRatio,
+                stiffness = raw.stiffness,
+                visibilityThreshold = IntOffset(thresholdPx, thresholdPx),
+            )
+        } else {
+            raw
+        }
+    }
+}
 
 /** [direction] is +1 when pages open from the right, as they do left to right, and -1 right to left. */
 internal fun openTransform(direction: Int, spatial: FiniteAnimationSpec<IntOffset>, effects: FiniteAnimationSpec<Float>): ContentTransform =

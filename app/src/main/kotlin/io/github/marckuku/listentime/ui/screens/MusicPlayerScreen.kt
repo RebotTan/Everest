@@ -168,7 +168,7 @@ class MusicPlayerDeps(
 )
 
 /** The music player's pages, in the order they swipe. 评论 is left out when the song's plugin has no comments. */
-private enum class MusicPage(@StringRes val label: Int) {
+internal enum class MusicPage(@StringRes val label: Int) {
     Playing(R.string.player_page_playing),
     Lyrics(R.string.player_page_lyrics),
     Comments(R.string.player_page_comments),
@@ -181,6 +181,8 @@ internal fun MusicPlayerSheet(
     onDismiss: () -> Unit,
     onOpenMusic: (MusicDetailKind, PluginMedia) -> Unit,
     onLookup: (MusicDetailKind, MusicItem, String) -> Unit = { _, _, _ -> },
+    initialPage: MusicPage = MusicPage.Playing,
+    onPageChange: (MusicPage) -> Unit = {},
 ) {
     val music = deps.playback
     val state by music.state.collectAsStateWithLifecycle()
@@ -220,7 +222,9 @@ internal fun MusicPlayerSheet(
         val lyric = rememberSongLyric(song, deps.lyrics)
         val pages = if (deps.lyrics.supportsComments(song.platform)) MusicPage.entries
         else listOf(MusicPage.Playing, MusicPage.Lyrics)
-        val pager = rememberPagerState { pages.size }
+        val pager = rememberPagerState(initialPage = pages.indexOf(initialPage).coerceAtLeast(0)) { pages.size }
+        val currentMusicPage = pages[pager.currentPage.coerceIn(pages.indices)]
+        LaunchedEffect(currentMusicPage) { onPageChange(currentMusicPage) }
         var showQueue by remember { mutableStateOf(false) }
         var showQuality by remember { mutableStateOf(false) }
         var showSleep by remember { mutableStateOf(false) }

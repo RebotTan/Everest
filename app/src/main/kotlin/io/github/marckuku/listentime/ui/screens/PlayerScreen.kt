@@ -140,6 +140,8 @@ internal fun PlayerSheet(
     libraryActions: LibraryActions? = null,
     comments: CommentActions? = null,
     downloads: DownloadActions? = null,
+    initialPage: PlayerPage = PlayerPage.Playing,
+    onPageChange: (PlayerPage) -> Unit = {},
 ) {
     val state by playback.state.collectAsStateWithLifecycle()
     val queue by playback.queue.collectAsStateWithLifecycle()
@@ -204,8 +206,9 @@ internal fun PlayerSheet(
         }
         val episodeDownload = episode?.let { current -> downloadTasks.firstOrNull { it.trackId == current.track.id } }
         // 播放, 文稿 and 评论 are three pages a finger can swipe between; the headings follow the swipe.
-        val pager = rememberPagerState { PlayerPage.entries.size }
+        val pager = rememberPagerState(initialPage = initialPage.ordinal) { PlayerPage.entries.size }
         val currentPagerPage = PlayerPage.entries[pager.currentPage]
+        LaunchedEffect(currentPagerPage) { onPageChange(currentPagerPage) }
         LaunchedEffect(currentPagerPage, episode?.track?.id, transcriptCoordinator) {
             transcriptCoordinator?.setTranscriptPageVisible(episode != null && currentPagerPage == PlayerPage.Transcript)
         }
@@ -376,7 +379,7 @@ internal fun PlayerSheet(
 }
 
 /** The player's pages, in the order they swipe. */
-private enum class PlayerPage(@StringRes val label: Int) {
+internal enum class PlayerPage(@StringRes val label: Int) {
     Playing(R.string.player_page_playing),
     Transcript(R.string.player_page_transcript),
     Comments(R.string.player_page_comments),

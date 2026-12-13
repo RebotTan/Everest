@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -342,7 +341,7 @@ internal fun XmAppContent(
         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val spatial = rememberPageSlideSpec()
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val routeDecorator = remember(onRoutePopped) { NavEntryDecorator<NavKey>(onPop = onRoutePopped) { it.Content() } }
@@ -650,6 +649,9 @@ internal fun XmAppContent(
     }
     // What the player opens on is what the mini player shows, so the two can never disagree.
     val songActive = playingSong != null
+    // Remember which tab each player was left on so reopening returns to 文稿 / 歌词 / 评论 instead of resetting to 播放.
+    var listenPlayerPage by rememberSaveable { mutableStateOf(PlayerPage.Playing) }
+    var musicPlayerPage by rememberSaveable { mutableStateOf(MusicPage.Playing) }
     // The players cover everything, so their messages show in the player itself.
     val playerSnackbar = remember { SnackbarHostState() }
     if (isPlayer && musicPlayer != null && songActive) {
@@ -658,6 +660,8 @@ internal fun XmAppContent(
             onDismiss = { stack.remove(AppRoute.Player) },
             onOpenMusic = ::openMusic,
             onLookup = ::openLookup,
+            initialPage = musicPlayerPage,
+            onPageChange = { musicPlayerPage = it },
         ) }
     } else if (isPlayer && playback != null) {
         CompositionLocalProvider(io.github.marckuku.listentime.ui.components.LocalAppSnackbar provides playerSnackbar) { PlayerSheet(
@@ -672,6 +676,8 @@ internal fun XmAppContent(
             libraryActions = libraryActions,
             comments = comments,
             downloads = downloadActions,
+            initialPage = listenPlayerPage,
+            onPageChange = { listenPlayerPage = it },
         ) }
     }
     // 应用更新 shows wherever the listener is: the automatic check may have found a release while 关于 was closed.
