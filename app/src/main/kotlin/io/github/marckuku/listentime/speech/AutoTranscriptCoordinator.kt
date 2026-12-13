@@ -131,6 +131,31 @@ class AutoTranscriptCoordinator(
     }
 
     /**
+     * Single entry point for user-initiated transcription or re-transcription of an episode, sharing the exact same
+     * audio-source selection and zero-extra-traffic cache stream wiring as automatic transcription.
+     */
+    fun startManual(
+        albumId: String,
+        trackId: String,
+        anchorPositionMs: Long,
+        resetExisting: Boolean = false,
+    ) {
+        val audio = playback.transcriptAudioSource(albumId, trackId, episodeCache)
+        if (audio == null) {
+            speech.reportAudioUnavailable(trackId)
+            return
+        }
+        launchForAudio(
+            albumId = albumId,
+            trackId = trackId,
+            audio = audio,
+            anchorPositionMs = anchorPositionMs,
+            manual = true,
+            resetExisting = resetExisting,
+        )
+    }
+
+    /**
      * Fetches the official manuscript for [trackId] and caches successful lookups (including `null` for episodes
      * without an official manuscript) so the coordinator and Transcript UI share one request.
      */
@@ -221,29 +246,46 @@ class AutoTranscriptCoordinator(
         if (speech.isRunning(trackId) || speech.isAutoSuppressed(trackId)) return
 
         val freshAudio = playback.transcriptAudioSource(albumId, trackId, episodeCache) ?: audio
-        val anchorMs = latestState.positionMs
-        when (freshAudio) {
+        launchForAudio(
+            albumId = albumId,
+            trackId = trackId,
+            audio = freshAudio,
+            anchorPositionMs = latestState.positionMs,
+            manual = false,
+            resetExisting = false,
+        )
+    }
+
+    private fun launchForAudio(
+        albumId: String,
+        trackId: String,
+        audio: EpisodeAudioSource,
+        anchorPositionMs: Long,
+        manual: Boolean,
+        resetExisting: Boolean,
+    ) {
+        when (audio) {
             is EpisodeAudioSource.LocalFile -> speech.transcribeFile(
                 albumId = albumId,
                 trackId = trackId,
-                file = freshAudio.file,
-                anchorPositionMs = anchorMs,
-                manual = false,
-                resetExisting = false,
+                file = audio.file,
+                anchorPositionMs = anchorPositionMs,
+                manual = manual,
+                resetExisting = resetExisting,
             )
             is EpisodeAudioSource.CachedStream -> {
-                val followBuffer = !freshAudio.fullyCached
+                val followBuffer = !audio.fullyCached
                 speech.transcribeCacheStream(
                     albumId = albumId,
                     trackId = trackId,
-                    anchorPositionMs = anchorMs,
+                    anchorPositionMs = anchorPositionMs,
                     followBuffer = followBuffer,
                     playbackPositionProvider = { playback.state.value.positionMs },
-                    manual = false,
-                    resetExisting = false,
+                    manual = manual,
+                    resetExisting = resetExisting,
                 ) { shouldAbort, onWaitingChanged ->
                     episodeCache.openCacheOnlyDataSource(
-                        cacheKey = freshAudio.cacheKey,
+                        cacheKey = audio.cacheKey,
                         followBuffer = followBuffer,
                         shouldAbort = shouldAbort,
                         onWaitingChanged = onWaitingChanged,
