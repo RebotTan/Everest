@@ -5,9 +5,14 @@ import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarization
 import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationPyannoteModelConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiser
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserGtcrnModelConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserModelConfig
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import java.io.IOException
+import kotlin.math.abs
 
 internal data class RawDiarizationSpan(
     val startSec: Float,
@@ -34,21 +39,24 @@ internal data class WindowSpeakerTrack(
 internal class SpeakerDiarizer private constructor(
     private val diarization: OfflineSpeakerDiarization,
     private val extractor: SpeakerEmbeddingExtractor,
+    private val denoiser: OfflineSpeechDenoiser?,
 ) {
     /**
-     * Runs Pyannote diarization over [windowSamples] starting at [windowStartMs], merges tiny gaps, and extracts one
-     * consolidated CAM++ embedding + median pitch per local speaker in the window.
+     * Runs optional GTCRN speech enhancement (BGM/SFX suppression) followed by Pyannote diarization over
+     * [windowSamples] starting at [windowStartMs], merges tiny gaps, and extracts one consolidated CAM++ embedding +
+     * median pitch per local speaker in the window.
      */
     fun diarizeWindow(
         windowSamples: FloatArray,
         windowStartMs: Long,
     ): List<WindowSpeakerTrack> {
         if (windowSamples.size < MinWindowSamples) return emptyList()
-        val rawSegments = runCatching { diarization.process(windowSamples) }.getOrNull()
+        val speechSamples = suppressBackgroundMusic(windowSamples)
+        val rawSegments = runCatching { diarization.process(speechSamples) }.getOrNull()
         if (rawSegments == null || rawSegments.isEmpty()) return emptyList()
 
         val rawSpans = rawSegments.map { RawDiarizationSpan(it.start, it.end, it.speaker) }
-        val cleaned = mergeWindowSpans(rawSpans, windowSamples.size, SampleRate)
+        val cleaned = mergeWindowSpans(rawSpans, speechSamples.size, SampleRate)
         if (cleaned.isEmpty()) return emptyList()
 
         val bySpeaker = LinkedHashMap<Int, MutableList<RawDiarizationSpan>>()
@@ -65,7 +73,7 @@ internal class SpeakerDiarizer private constructor(
                 )
             }
             val totalDurMs = absRanges.sumOf { (it.endMs - it.startMs).coerceAtLeast(0L) }
-            val pooled = collectSpeakerSamples(windowSamples, speakerSpans, MaxEmbeddingSamples)
+            val pooled = collectSpeakerSamples(speechSamples, speakerSpans, MaxEmbeddingSamples)
             val embedding = if (pooled.size >= MinEmbeddingSamples) extractEmbedding(pooled) else null
             val pitchHz = if (pooled.size >= MinEmbeddingSamples) PitchEstimator.estimateMedianHz(pooled) else null
             tracks += WindowSpeakerTrack(
@@ -77,6 +85,16 @@ internal class SpeakerDiarizer private constructor(
             )
         }
         return tracks
+    }
+
+    private fun suppressBackgroundMusic(samples: FloatArray): FloatArray {
+        val activeDenoiser = denoiser ?: return samples
+        val result = runCatching { activeDenoiser.run(samples, SampleRate) }.getOrNull() ?: return samples
+        val cleaned = result.samples
+        if (result.sampleRate != SampleRate || cleaned.isEmpty()) return samples
+        // Ensure sample-length parity with the input window so segment timestamps stay perfectly aligned.
+        if (abs(cleaned.size - samples.size) > MaxDenoiserDriftSamples) return samples
+        return cleaned
     }
 
     fun extractEmbedding(samples: FloatArray): FloatArray? {
@@ -94,6 +112,7 @@ internal class SpeakerDiarizer private constructor(
     }
 
     fun release() {
+        runCatching { denoiser?.release() }
         runCatching { diarization.release() }
         runCatching { extractor.release() }
     }
@@ -103,6 +122,7 @@ internal class SpeakerDiarizer private constructor(
         private const val MinWindowSamples = (SampleRate * 1.2f).toInt()
         private const val MinEmbeddingSamples = (SampleRate * 0.65f).toInt()
         private const val MaxEmbeddingSamples = SampleRate * 12 // 12 s pooled per speaker per window
+        private const val MaxDenoiserDriftSamples = SampleRate / 2 // <= 0.5 s tolerance
         private const val SameSpeakerMergeGapSec = 0.35f
         private const val MinSpanDurationSec = 0.25f
         private const val MinOverlapAnchorMs = 700L
@@ -130,11 +150,13 @@ internal class SpeakerDiarizer private constructor(
                 embedding = embConfig,
                 clustering = FastClusteringConfig(
                     numClusters = -1,
-                    threshold = 0.55f,
+                    // Tighter cosine-distance cutoff (0.42 vs 0.55) prevents distinct audiobook voice actors from
+                    // collapsing into a single cluster when speaking in the same studio/BGM environment.
+                    threshold = 0.42f,
                     computeConfidence = false,
                 ),
-                minDurationOn = 0.25f,
-                minDurationOff = 0.25f,
+                minDurationOn = 0.20f,
+                minDurationOff = 0.20f,
             )
             val createdDiar = OfflineSpeakerDiarization(assetManager = null, config = diarConfig)
             val createdEmb = try {
@@ -143,7 +165,22 @@ internal class SpeakerDiarizer private constructor(
                 runCatching { createdDiar.release() }
                 throw error
             }
-            return SpeakerDiarizer(createdDiar, createdEmb)
+            val createdDenoiser = paths.denoiser?.takeIf(java.io.File::isFile)?.let { file ->
+                runCatching {
+                    OfflineSpeechDenoiser(
+                        assetManager = null,
+                        config = OfflineSpeechDenoiserConfig(
+                            model = OfflineSpeechDenoiserModelConfig(
+                                gtcrn = OfflineSpeechDenoiserGtcrnModelConfig(model = file.absolutePath),
+                                numThreads = 1,
+                                debug = false,
+                                provider = "cpu",
+                            ),
+                        ),
+                    )
+                }.getOrNull()
+            }
+            return SpeakerDiarizer(createdDiar, createdEmb, createdDenoiser)
         }
 
         /**

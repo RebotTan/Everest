@@ -73,6 +73,12 @@ class TranscriptManager(
     private val mutableStates = MutableStateFlow<Map<String, EpisodeTranscriptionState>>(emptyMap())
     val states: StateFlow<Map<String, EpisodeTranscriptionState>> = mutableStates.asStateFlow()
 
+    init {
+        if (mutableSpeakerSeparation.value) {
+            speakerModels.ensureDenoiserIfOptedIn()
+        }
+    }
+
     fun setAutoTranscribe(enabled: Boolean) {
         if (mutableAutoTranscribe.value == enabled) return
         mutableAutoTranscribe.value = enabled
@@ -308,7 +314,12 @@ class TranscriptManager(
             val seedCues = previous?.cues.orEmpty()
             val seedRanges = previous?.coveredRanges.orEmpty()
             val seedDuration = previous?.durationMs ?: 0L
-            val speakerPaths = if (mutableSpeakerSeparation.value) speakerModels.modelPaths() else null
+            val speakerPaths = if (mutableSpeakerSeparation.value) {
+                speakerModels.ensureDenoiserIfOptedIn()
+                speakerModels.modelPaths()
+            } else {
+                null
+            }
             val voiceTracker = if (speakerPaths != null) AlbumVoiceTracker(voiceProfiles.read(albumId)) else null
             activeTrack = trackId
             activeAlbumId = albumId

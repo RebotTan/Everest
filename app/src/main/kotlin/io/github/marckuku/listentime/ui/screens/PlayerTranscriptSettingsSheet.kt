@@ -465,7 +465,7 @@ internal fun SpeakerSeparationRow(
         }
     }
 
-    val effectiveChecked = enabled && speakerState is ModelDownloadState.Ready
+    val effectiveChecked = enabled && (speakerState is ModelDownloadState.Ready || speech.speakerModels.hasCoreModels())
     SettingsRow(
         title = stringResource(R.string.settings_speech_speaker_separation),
         icon = XmIcons.Outlined.Person,

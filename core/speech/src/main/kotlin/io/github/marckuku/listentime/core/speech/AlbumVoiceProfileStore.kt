@@ -99,7 +99,7 @@ internal class AlbumVoiceTracker(initial: AlbumVoiceProfile) {
             return VoiceAssignment(speakerId = 0, voiceTone = VoiceTone.Narrator, clusterId = null, narratorChanged = false)
         }
 
-        val previousNarrator = narratorClusterId
+        val previousNarrator = effectiveNarratorClusterId()
         val matched = findBestCluster(normalized, anchoredClusterId)
         val activeCluster = if (matched != null) {
             updateCluster(matched, normalized, durationMs, pitchHz)
@@ -109,7 +109,7 @@ internal class AlbumVoiceTracker(initial: AlbumVoiceProfile) {
         }
 
         updateNarratorLock()
-        val narratorChanged = narratorClusterId != previousNarrator
+        val narratorChanged = effectiveNarratorClusterId() != previousNarrator
         val (speakerId, tone) = roleForCluster(activeCluster.id)
         return VoiceAssignment(
             speakerId = speakerId,
@@ -121,10 +121,22 @@ internal class AlbumVoiceTracker(initial: AlbumVoiceProfile) {
 
     fun roleForCluster(clusterId: Int?): Pair<Int, VoiceTone> {
         if (clusterId == null) return 0 to VoiceTone.Narrator
-        val lockedNarrator = narratorClusterId ?: return 0 to VoiceTone.Narrator
-        if (clusterId == lockedNarrator) return 0 to VoiceTone.Narrator
+        val activeNarrator = effectiveNarratorClusterId() ?: return 0 to VoiceTone.Narrator
+        if (clusterId == activeNarrator) return 0 to VoiceTone.Narrator
         val cluster = clusters.firstOrNull { it.id == clusterId } ?: return 0 to VoiceTone.Narrator
         return cluster.id to PitchEstimator.classifyTone(cluster.pitchSamples)
+    }
+
+    /**
+     * Returns the locked album narrator when established, or provisionally uses the longest-speaking cluster as soon
+     * as >= 2 distinct voices exist so dialogue-heavy episodes immediately render speaker bars without suppressing
+     * single-narrator solo books.
+     */
+    private fun effectiveNarratorClusterId(): Int? {
+        val locked = narratorClusterId
+        if (locked != null && clusters.any { it.id == locked }) return locked
+        if (clusters.size < 2) return null
+        return clusters.maxByOrNull { it.totalDurationMs }?.id
     }
 
     fun snapshot(nowMs: Long = System.currentTimeMillis()): AlbumVoiceProfile = AlbumVoiceProfile(
@@ -232,18 +244,18 @@ internal class AlbumVoiceTracker(initial: AlbumVoiceProfile) {
 
     companion object {
         const val MinClassifyDurationMs = 650L
-        private const val AnchorMatchThreshold = 0.40f
-        private const val NarratorMatchThreshold = 0.46f
-        private const val CharacterMatchThreshold = 0.50f
+        private const val AnchorMatchThreshold = 0.46f
+        private const val NarratorMatchThreshold = 0.56f
+        private const val CharacterMatchThreshold = 0.54f
         private const val MaxCentroidWeight = 40
         private const val MaxPitchSamples = 16
         private const val MaxClustersPerAlbum = 16
-        private const val NarratorMinTotalMs = 10_000L
-        private const val NarratorMinClusterMs = 6_000L
-        private const val NarratorMinShare = 0.45f
-        private const val NarratorLeadRatio = 1.35f
-        private const val NarratorOverrideMinMs = 20_000L
-        private const val NarratorOverrideRatio = 1.6f
+        private const val NarratorMinTotalMs = 8_000L
+        private const val NarratorMinClusterMs = 4_000L
+        private const val NarratorMinShare = 0.38f
+        private const val NarratorLeadRatio = 1.20f
+        private const val NarratorOverrideMinMs = 16_000L
+        private const val NarratorOverrideRatio = 1.50f
 
         internal fun normalize(raw: FloatArray): FloatArray {
             var sumSq = 0.0
