@@ -702,20 +702,20 @@ internal fun <T> BookChoiceTiles(
     ) {
         for (option in options) {
             val active = option == selected
-            val foreground = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+            val foreground = if (active) colors.onPrimary else colors.onSurface
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(if (active) colors.primaryContainer else colors.surfaceContainer)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (active) colors.primary else colors.surfaceContainerHigh)
                     .selectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
-                    .heightIn(min = 50.dp)
+                    .heightIn(min = 48.dp)
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             ) {
                 if (icon != null) {
-                    Icon(icon(option), contentDescription = null, modifier = Modifier.size(20.dp), tint = foreground)
+                    Icon(icon(option), contentDescription = null, modifier = Modifier.size(18.dp), tint = foreground)
                 }
                 Text(
                     text = label(option),

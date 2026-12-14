@@ -828,7 +828,6 @@
     <string name="book_settings_page_anim">翻页方式</string>
     <string name="book_settings_volume_turn">音量键翻页</string>
     <string name="book_settings_immersive">全屏隐藏状态栏</string>
-    <string name="book_settings_show_header">显示顶部章节名</string>
     <string name="book_settings_show_footer">显示底部页码与进度</string>
     <string name="book_settings_cache_title">章节缓存</string>
     <string name="book_settings_cache_clear">清理缓存</string>

@@ -4,15 +4,16 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -73,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -103,6 +106,7 @@ import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -174,56 +178,63 @@ internal fun BookReaderSettingsSheet(
                     .padding(horizontal = 18.dp),
             ) {
                 CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                    Row(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(4.dp)
-                            .selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            .padding(4.dp),
                     ) {
-                        tabLabels.forEachIndexed { idx, labelRes ->
-                            val selected = pagerState.currentPage == idx
-                            val pillColor by animateColorAsState(
-                                targetValue = if (selected) raisedSurface else Color.Transparent,
-                                animationSpec = if (animations) motion.fastEffectsSpec() else snap(),
-                                label = "readerSettingsTab",
-                            )
-                            Surface(
-                                color = pillColor,
-                                shape = CircleShape,
-                                shadowElevation = if (selected) 1.dp else 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(CircleShape)
-                                    .selectable(
-                                        selected = selected,
-                                        role = Role.Tab,
-                                        onClick = {
-                                            pagerScope.launch {
-                                                if (animations) {
-                                                    pagerState.animateScrollToPage(idx)
-                                                } else {
-                                                    pagerState.scrollToPage(idx)
-                                                }
-                                            }
-                                        },
-                                    ),
-                            ) {
+                        val tabCount = tabLabels.size
+                        val tabWidth = maxWidth / tabCount
+                        val rawPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, (tabCount - 1).toFloat())
+                        val tabHeight = 36.dp
+                        Surface(
+                            color = raisedSurface,
+                            shape = CircleShape,
+                            shadowElevation = 1.dp,
+                            modifier = Modifier
+                                .offset(x = tabWidth * rawPage)
+                                .width(tabWidth)
+                                .height(tabHeight),
+                        ) {}
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectableGroup(),
+                        ) {
+                            val selectedColor = MaterialTheme.colorScheme.onSurface
+                            val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            tabLabels.forEachIndexed { idx, labelRes ->
+                                val selected = pagerState.currentPage == idx
+                                val activeFraction = (1f - abs(rawPage - idx)).coerceIn(0f, 1f)
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp),
+                                        .weight(1f)
+                                        .height(tabHeight)
+                                        .clip(CircleShape)
+                                        .selectable(
+                                            selected = selected,
+                                            role = Role.Tab,
+                                            onClick = {
+                                                pagerScope.launch {
+                                                    if (animations) {
+                                                        pagerState.animateScrollToPage(
+                                                            idx,
+                                                            animationSpec = tween(260, easing = EaseOutCubic),
+                                                        )
+                                                    } else {
+                                                        pagerState.scrollToPage(idx)
+                                                    }
+                                                }
+                                            },
+                                        ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = stringResource(labelRes),
                                         style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
+                                        fontWeight = if (activeFraction > 0.5f) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = lerp(unselectedColor, selectedColor, activeFraction),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -237,8 +248,9 @@ internal fun BookReaderSettingsSheet(
             SettlingPager(
                 state = pagerState,
                 verticalAlignment = Alignment.Top,
+                beyondViewportPageCount = tabLabels.size - 1,
                 modifier = if (animations) {
-                    Modifier.fillMaxWidth().animateContentSize(motion.fastSpatialSpec())
+                    Modifier.fillMaxWidth().animateContentSize(motion.defaultEffectsSpec())
                 } else {
                     Modifier.fillMaxWidth()
                 },
@@ -764,11 +776,6 @@ private fun ReaderMoreTab(
             label = stringResource(R.string.book_settings_immersive),
             checked = settings.immersiveStatusBar,
             onCheckedChange = { checked -> onUpdate { it.copy(immersiveStatusBar = checked) } },
-        )
-        ReaderSwitchRow(
-            label = stringResource(R.string.book_settings_show_header),
-            checked = settings.showHeaderInfo,
-            onCheckedChange = { checked -> onUpdate { it.copy(showHeaderInfo = checked) } },
         )
         ReaderSwitchRow(
             label = stringResource(R.string.book_settings_show_footer),

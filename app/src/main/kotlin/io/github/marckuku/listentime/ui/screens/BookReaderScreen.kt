@@ -789,15 +789,6 @@ fun BookReaderScreen(
                     showChrome = false
                     showExport = true
                 },
-                onOpenTtsManager = if (readAloud != null) {
-                    {
-                        showTopOverflow = false
-                        showChrome = false
-                        showTtsManager = true
-                    }
-                } else {
-                    null
-                },
                 onRefresh = {
                     reloadNonce++
                     showChrome = false
@@ -1143,7 +1134,7 @@ private fun PagedChapterSurface(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val hPad = settings.horizontalPaddingDp.dp
-        val topBarH = if (settings.showHeaderInfo) 26.dp else 0.dp
+        val topBarH = 0.dp
         val footerH = if (settings.showFooterInfo) 26.dp else 0.dp
         val topPad = settings.topPaddingDp.dp
         val bottomPad = settings.bottomPaddingDp.dp
@@ -1650,25 +1641,7 @@ private fun PagedChapterSurface(
                             }
                         }
 
-                        // Per-page header & footer move naturally with the page during Cover/Slide turns!
-                        if (settings.showHeaderInfo) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .fillMaxWidth()
-                                    .padding(top = statusTopDp, start = hPad, end = hPad)
-                                    .height(topBarH),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                Text(
-                                    text = renderTitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.muted.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                        // Per-page footer moves naturally with the page during Cover/Slide turns!
                         if (settings.showFooterInfo) {
                             val pagePct = formatReadingProgress(renderChapterIndex, renderPageIdx, renderPageCount, totalChapters)
                             ReaderStatusFooter(
@@ -1870,7 +1843,7 @@ private fun ScrollChapterSurface(
             contentPadding = PaddingValues(
                 start = hPad,
                 end = hPad,
-                top = statusTopDp + settings.topPaddingDp.dp + if (settings.showHeaderInfo) 26.dp else 0.dp,
+                top = statusTopDp + settings.topPaddingDp.dp,
                 bottom = navBottomDp + settings.bottomPaddingDp.dp + if (settings.showFooterInfo) 32.dp else 16.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp),
@@ -1945,26 +1918,6 @@ private fun ScrollChapterSurface(
                         Text(stringResource(R.string.book_reader_next_chapter))
                     }
                 }
-            }
-        }
-
-        if (settings.showHeaderInfo) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .background(palette.background.copy(alpha = if (palette.bgImagePath != null) 0f else 0.9f))
-                    .padding(top = statusTopDp, start = hPad, end = hPad)
-                    .height(26.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.muted.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
 
@@ -2070,7 +2023,6 @@ private fun ReaderTopMenuBar(
     onBack: () -> Unit,
     onOpenCache: () -> Unit,
     onOpenExport: () -> Unit,
-    onOpenTtsManager: (() -> Unit)?,
     onRefresh: () -> Unit,
     onSwitchSource: () -> Unit,
     onToggleShelf: () -> Unit,
@@ -2143,31 +2095,20 @@ private fun ReaderTopMenuBar(
                         expanded = overflowExpanded,
                         onDismissRequest = { onOverflowExpandedChange(false) },
                     ) {
-                        val itemCount = if (onOpenTtsManager != null) 3 else 2
-                        var idx = 0
                         XmMenuItem(
                             text = stringResource(R.string.book_export_title),
                             icon = XmIcons.Outlined.Description,
-                            index = idx++,
-                            count = itemCount,
+                            index = 0,
+                            count = 2,
                             onClick = onOpenExport,
                         )
-                        if (onOpenTtsManager != null) {
-                            XmMenuItem(
-                                text = stringResource(R.string.book_tts_settings_title),
-                                icon = XmIcons.Outlined.RecordVoiceOver,
-                                index = idx++,
-                                count = itemCount,
-                                onClick = onOpenTtsManager,
-                            )
-                        }
                         XmMenuItem(
                             text = stringResource(
                                 if (onShelf) R.string.book_detail_remove_shelf else R.string.book_detail_add_shelf,
                             ),
                             icon = if (onShelf) XmIcons.Outlined.Delete else XmIcons.Outlined.CollectionsBookmark,
-                            index = idx,
-                            count = itemCount,
+                            index = 1,
+                            count = 2,
                             onClick = onToggleShelf,
                         )
                     }
@@ -2238,9 +2179,9 @@ private fun ReaderBottomBar(
     val borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val cardBorder = BorderStroke(0.5.dp, borderColor)
     val cardShape = RoundedCornerShape(26.dp)
-    val glassTop = palette.chromeBackground.copy(alpha = if (palette.isDark) 0.88f else 0.92f)
+    val glassTop = palette.chromeBackground.copy(alpha = if (palette.isDark) 0.94f else 0.96f)
     val glassBottom = lerp(palette.chromeBackground, palette.background, 0.24f)
-        .copy(alpha = if (palette.isDark) 0.94f else 0.95f)
+        .copy(alpha = if (palette.isDark) 0.97f else 0.98f)
     val specularColor = Color.White.copy(alpha = if (palette.isDark) 0.15f else 0.65f)
 
     Column(
@@ -2362,17 +2303,17 @@ private fun ReaderBottomBar(
                         onClick = onOpenToc,
                     )
                     ReaderBarAction(
+                        icon = if (isDark) XmIcons.Outlined.LightMode else XmIcons.Outlined.DarkMode,
+                        label = stringResource(if (isDark) R.string.book_reader_day else R.string.book_reader_night),
+                        palette = palette,
+                        onClick = onToggleQuickTheme,
+                    )
+                    ReaderBarAction(
                         icon = if (readAloudActive) XmIcons.Outlined.GraphicEq else XmIcons.Outlined.VolumeUp,
                         label = stringResource(R.string.book_reader_read_aloud),
                         palette = palette,
                         active = readAloudActive,
                         onClick = onReadAloud,
-                    )
-                    ReaderBarAction(
-                        icon = if (isDark) XmIcons.Outlined.LightMode else XmIcons.Outlined.DarkMode,
-                        label = stringResource(if (isDark) R.string.book_reader_day else R.string.book_reader_night),
-                        palette = palette,
-                        onClick = onToggleQuickTheme,
                     )
                     ReaderBarAction(
                         icon = XmIcons.Outlined.Tune,
