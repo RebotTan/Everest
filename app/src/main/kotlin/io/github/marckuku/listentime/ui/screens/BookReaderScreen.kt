@@ -2029,7 +2029,7 @@ private fun ReaderTopMenuBar(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     Surface(
-        color = palette.chromeBackground.copy(alpha = 0.90f),
+        color = palette.chromeBackground.copy(alpha = if (palette.isDark) 0.94f else 0.96f),
         shadowElevation = 3.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -2073,13 +2073,6 @@ private fun ReaderTopMenuBar(
                     Icon(
                         XmIcons.Outlined.Refresh,
                         contentDescription = stringResource(R.string.action_retry),
-                        tint = palette.text,
-                    )
-                }
-                IconButton(onClick = onSwitchSource) {
-                    Icon(
-                        XmIcons.Outlined.ChangeCircle,
-                        contentDescription = stringResource(R.string.book_switch_source),
                         tint = palette.text,
                     )
                 }
