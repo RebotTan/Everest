@@ -56,6 +56,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import io.github.marckuku.listentime.core.book.ProcessedChapter
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.isActive
@@ -86,6 +89,7 @@ private data class ChapterItem(
 ) : PlaybackItem
 
 data class ReadAloudState(
+    val processed: ProcessedChapter? = null,
     val paragraphs: List<String> = emptyList(),
     val textLength: Int = 0,
     val phase: ReadAloudPhase = ReadAloudPhase.Idle,
@@ -172,7 +176,6 @@ class BookReadAloudController(
     private val generation = AtomicLong(0L)
     private var playJob: Job? = null
     private var historyJob: Job? = null
-    private var locator: String? = null
     private val timerPrefs = appContext.getSharedPreferences("narration-timer", Context.MODE_PRIVATE)
     val sleepTimer = SleepTimerController(
         readMinutes = { timerPrefs.getInt("minutes", 30) },
@@ -237,15 +240,16 @@ class BookReadAloudController(
     }
 
     private fun chapterItem(book: Book, index: Int) =
-        ChapterItem("tts:$bookKey:$index", currentChapters[index].title, book.name, book.coverUrl)
+        ChapterItem("tts:$bookKey:$index", state.value.processed?.takeIf { it.index == index }?.title ?: currentChapters[index].title, book.name, book.coverUrl)
 
     private fun recordPosition(st: ReadAloudState, position: Long) {
         val book = currentBook ?: return
         if (st.phase != ReadAloudPhase.Speaking || st !== state.value) return
-        val saved = locator ?: Json.encodeToString(NarrationBookmark.serializer(), NarrationBookmark(
+        val saved = Json.encodeToString(NarrationBookmark.serializer(), NarrationBookmark(
             book.copy(intro = null, variableJson = null), st.chapterIndex,
             currentChapters[st.chapterIndex].url, st.textLength,
-        )).also { locator = it }
+            st.processed?.originalOffset(st.timeline.offsetAt(position)), currentChapters[st.chapterIndex].title,
+        ))
         history.observeNarration(bookKey, book.author, chapterItem(book, st.chapterIndex), saved,
             position, st.timeline.durationMs)
     }
@@ -257,7 +261,7 @@ class BookReadAloudController(
         recordPosition(st, position)
         history.flush()
         if (st.phase == ReadAloudPhase.Speaking && st.paraIndex >= 0) {
-            session.edit().putInt("offset", st.timeline.offsetAt(position)).apply()
+            session.edit().putInt("offset", sourceOffset(st.timeline.offsetAt(position))).apply()
         }
     }
 
@@ -316,6 +320,31 @@ class BookReadAloudController(
     }
 
     init {
+        mainScope.launch {
+            bookManager.replaceRules.state.drop(1).collectLatest { config ->
+                val book = currentBook ?: return@collectLatest
+                val previous = state.value.processed ?: return@collectLatest
+                val chapter = currentChapters.getOrNull(previous.index) ?: return@collectLatest
+                val next = bookManager.contentProcessor.process(book, chapter, previous.original, config)
+                val st = state.value
+                if (st.processed !== previous || currentBook !== book || !st.isActive) return@collectLatest
+                if (previous.text == next.text && previous.title == next.title) {
+                    _state.value = st.copy(processed = next)
+                    return@collectLatest
+                }
+                val offset = previous.originalOffset(st.timeline.offsetAt(st.positionMs()))
+                val play = st.isSpeaking
+                if (play) pause(keepFocus = true)
+                clearPrefetch()
+                setText(next)
+                if (st.paraIndex < 0) activeUtteranceIndex = 0 else selectOffset(next.displayOffset(offset))
+                if (play) beginSpeakingCurrentUtterance() else {
+                    publishPosition()
+                    persistProgress(book, next.index, next.title, state.value.charOffset)
+                    if (st.chapterFinished) _state.value = state.value.copy(chapterFinished = true)
+                }
+            }
+        }
         // Restore only local data. A missing chapter is fetched on an explicit play request.
         val saved = session.getString("book", null)
         if (saved != null) mainScope.launch {
@@ -337,8 +366,10 @@ class BookReadAloudController(
                 totalChapters = chapters.size, charOffset = offset, engineLabel = resolvedEngineLabel(),
                 engineType = resolvedEngineType())
             if (body != null) {
-                setText(chapter.title, body)
-                selectOffset(offset)
+                val content = processCurrent(book, chapter, body)
+                if (generation.get() != gen || !session.contains("book")) return@launch
+                setText(content)
+                selectOffset(content.displayOffset(offset))
                 publishPosition()
             }
         }
@@ -350,8 +381,19 @@ class BookReadAloudController(
         }
     }
 
-    private fun setText(title: String, body: String) {
-        locator = null
+    fun sourceOffset(display: Int): Int = state.value.processed?.originalOffset(display) ?: display
+
+    private suspend fun processCurrent(book: Book, chapter: BookChapter, body: String): ProcessedChapter {
+        while (true) {
+            val config = bookManager.replaceRules.state.value
+            val processed = bookManager.contentProcessor.process(book, chapter, body, config)
+            if (config == bookManager.replaceRules.state.value) return processed
+        }
+    }
+
+    private fun setText(content: ProcessedChapter) {
+        val title = content.title
+        val body = content.text
         seekChunk = null
         utterances = ReadAloudTextSplitter.splitChapter(title, body)
         val paragraphs = body.replace("\r\n", "\n")
@@ -360,7 +402,7 @@ class BookReadAloudController(
             .filter { it.isNotEmpty() }
             .toList()
         _state.value = state.value.copy(
-            paragraphs = paragraphs, textLength = (paragraphs.sumOf { it.length + 1 } - 1).coerceAtLeast(0),
+            processed = content, chapterTitle = title, paragraphs = paragraphs, textLength = (paragraphs.sumOf { it.length + 1 } - 1).coerceAtLeast(0),
             speechRate = bookManager.readerSettings.value.ttsSpeechRate, pausedPositionMs = null, chapterFinished = false,
         )
     }
@@ -472,8 +514,7 @@ class BookReadAloudController(
         book: Book,
         chapters: List<BookChapter>,
         chapterIndex: Int,
-        chapterTitle: String,
-        chapterBody: String,
+        content: ProcessedChapter,
         startParaIndex: Int = -1,
         startCharOffset: Int = -1,
     ) {
@@ -481,14 +522,14 @@ class BookReadAloudController(
             if (chapterIndex !in chapters.indices || chapters[chapterIndex].isVolume) return@launch
             openSession(book, chapters)
             activeChapterIndex = chapterIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
-            setText(chapterTitle, chapterBody)
+            setText(content)
             if (utterances.isEmpty()) {
                 _state.value = ReadAloudState(
                     phase = ReadAloudPhase.Error,
                     bookUrl = book.bookUrl,
                     bookName = book.name,
                     chapterIndex = activeChapterIndex,
-                    chapterTitle = chapterTitle,
+                    chapterTitle = content.title,
                     totalChapters = chapters.size,
                     engineType = resolvedEngineType(),
                     engineLabel = resolvedEngineLabel(),
@@ -617,39 +658,6 @@ class BookReadAloudController(
             if (!_state.value.isActive || currentChapters.isEmpty()) return@launch
             val next = findReadableNeighborIndex(activeChapterIndex, 1) ?: return@launch
             loadAndSpeakChapter(next)
-        }
-    }
-
-    /** Called when reader switches chapter manually while read-aloud is active for this book. */
-    fun syncManualChapter(chapterIndex: Int, chapterTitle: String, chapterBody: String, startParaIndex: Int = -1) {
-        mainScope.launch {
-            val book = currentBook ?: return@launch
-            if (!_state.value.isReadingBook(book.bookUrl)) return@launch
-            val wasSpeaking = _state.value.isSpeaking
-            activeChapterIndex = chapterIndex.coerceIn(0, (currentChapters.size - 1).coerceAtLeast(0))
-            clearPrefetch()
-            setText(chapterTitle, chapterBody)
-            activeUtteranceIndex = if (startParaIndex < 0) {
-                0
-            } else {
-                utterances.indexOfFirst { it.paraIndex >= startParaIndex }.takeIf { it >= 0 } ?: 0
-            }
-            if (wasSpeaking) {
-                beginSpeakingCurrentUtterance()
-            } else {
-                val u = utterances.getOrNull(activeUtteranceIndex)
-                persistProgress(book, activeChapterIndex, chapterTitle, u?.charOffset ?: 0)
-                _state.value = _state.value.copy(
-                    followPosition = true,
-                    chapterIndex = activeChapterIndex,
-                    chapterTitle = chapterTitle,
-                    utteranceIndex = activeUtteranceIndex,
-                    totalUtterances = utterances.size,
-                    paraIndex = u?.paraIndex ?: -1,
-                    charOffset = u?.charOffset ?: 0,
-                    spokenText = u?.text.orEmpty(),
-                )
-            }
         }
     }
 
@@ -828,7 +836,7 @@ class BookReadAloudController(
 
         val engineType = resolvedEngineType()
         val label = resolvedEngineLabel()
-        val chTitle = currentChapters.getOrNull(activeChapterIndex)?.title ?: _state.value.chapterTitle
+        val chTitle = _state.value.chapterTitle
 
         _state.value = _state.value.copy(
             phase = ReadAloudPhase.Loading, pausedPositionMs = null, chapterFinished = false,
@@ -1177,7 +1185,7 @@ class BookReadAloudController(
         _state.value = _state.value.copy(
             phase = ReadAloudPhase.Loading, pausedPositionMs = null, chapterFinished = false,
             chapterIndex = targetChapterIndex,
-            paragraphs = emptyList(), textLength = 0, spokenText = "", utteranceIndex = 0, totalUtterances = 0,
+            processed = null, paragraphs = emptyList(), textLength = 0, spokenText = "", utteranceIndex = 0, totalUtterances = 0,
             chapterTitle = chapter.title,
             paraIndex = -1,
             charOffset = offset,
@@ -1193,11 +1201,13 @@ class BookReadAloudController(
             }
             if (generation.get() != gen) return@launch
             bodyResult.onSuccess { text ->
-                setText(chapter.title, text)
+                val content = processCurrent(book, chapter, text)
+                if (generation.get() != gen) return@launch
+                setText(content)
                 if (utterances.isEmpty()) {
                     onChapterFinished()
                 } else {
-                    if (offset <= 0) activeUtteranceIndex = 0 else selectOffset(offset)
+                    if (offset <= 0) activeUtteranceIndex = 0 else selectOffset(content.displayOffset(offset))
                     beginSpeakingCurrentUtterance()
                 }
             }.onFailure { err ->
@@ -1219,11 +1229,12 @@ class BookReadAloudController(
     }
 
     private fun persistProgress(book: Book, chapterIdx: Int, chapterTitle: String, charOffset: Int) {
-        session.edit().putInt("chapter", chapterIdx).putInt("offset", charOffset).apply()
+        val original = sourceOffset(charOffset)
+        session.edit().putInt("chapter", chapterIdx).putInt("offset", original).apply()
         bookManager.updateReadingProgress(
             bookUrl = book.bookUrl,
             chapterIndex = chapterIdx,
-            chapterPos = charOffset,
+            chapterPos = original,
             chapterTitle = chapterTitle,
             totalChapters = currentChapters.size,
         )
@@ -1248,7 +1259,6 @@ class BookReadAloudController(
         historyJob?.cancel()
         historyJob = null
         savePosition()
-        locator = null
         generation.incrementAndGet()
         playJob?.cancel()
         playJob = null

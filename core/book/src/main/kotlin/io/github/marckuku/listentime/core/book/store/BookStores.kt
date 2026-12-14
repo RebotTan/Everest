@@ -18,7 +18,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-private fun atomicWrite(target: File, text: String) {
+internal fun atomicWrite(target: File, text: String) {
     target.parentFile?.mkdirs()
     val tmp = File(target.parentFile, "${target.name}.tmp")
     tmp.writeText(text, Charsets.UTF_8)

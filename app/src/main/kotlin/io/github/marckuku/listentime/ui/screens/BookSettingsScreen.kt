@@ -88,6 +88,9 @@ internal fun BookSettingsPage(
     val sources by bookManager.sources.collectAsStateWithLifecycle()
     val httpTtsSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
+    val purification by bookManager.replaceRules.state.collectAsStateWithLifecycle()
+    var showPurification by rememberSaveable { mutableStateOf(false) }
+    if (showPurification) PurificationSheet(bookManager) { showPurification = false }
     val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
 
     var cacheBytes by remember { mutableLongStateOf(0L) }
@@ -122,6 +125,18 @@ internal fun BookSettingsPage(
                         },
                         showChevron = true,
                         onClick = onOpenSources,
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.purify_title),
+                        icon = XmIcons.Outlined.AutoAwesome,
+                        tone = SettingsTone.Book,
+                        supporting = stringResource(R.string.purify_summary,
+                            purification.rules.count { it.isEnabled }, purification.rules.size),
+                        showChevron = true,
+                        onClick = { showPurification = true },
                     )
                 }
                 item { shape ->

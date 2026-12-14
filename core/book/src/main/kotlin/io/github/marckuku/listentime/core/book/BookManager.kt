@@ -64,6 +64,8 @@ class BookManager(rootDir: File) {
     val sourceStore = BookSourceStore(bookDir)
     val shelfStore = BookshelfStore(bookDir)
     val chapterCache = ChapterCache(bookDir)
+    val replaceRules = io.github.marckuku.listentime.core.book.store.ReplaceRuleStore(bookDir)
+    val contentProcessor = BookContentProcessor(replaceRules)
     val readerSettingsStore = ReaderSettingsStore(bookDir)
     val httpTtsStore = HttpTtsStore(bookDir)
     val cacheDownloader = BookCacheDownloader(

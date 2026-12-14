@@ -103,7 +103,7 @@ internal fun NarrationPlayer(
                 val read = {
                     close {
                         val current = controller.state.value
-                        onRead(book.copy(durChapterIndex = current.chapterIndex, durChapterPos = current.charOffset))
+                        onRead(book.copy(durChapterIndex = current.chapterIndex, durChapterPos = controller.sourceOffset(current.charOffset)))
                     }
                 }
                 SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
@@ -168,7 +168,11 @@ internal fun NarrationPlayer(
                 onOff = timer::cancel, onDismiss = dismiss, onAddMinutes = { timer.extend(it) },
                 endPreset = R.string.book_tts_sleep_chapter, endStatus = R.string.narration_chapter_end,
             )
-            NarrationTool.Reading -> NarrationToolSheet(manager, controller, { tool = NarrationTool.Manager }, dismiss)
+            NarrationTool.Reading -> NarrationToolSheet(manager, controller,
+                { tool = NarrationTool.Manager }, { tool = NarrationTool.Purify }, dismiss)
+            NarrationTool.Purify -> PurificationSheet(
+                manager, controller.currentBook, controller.currentChapters.getOrNull(state.chapterIndex), state.processed,
+            ) { tool = NarrationTool.Reading }
         }
     }
 }
@@ -314,7 +318,7 @@ internal fun NarrationQueue(controller: BookReadAloudController, manager: BookMa
     val settings by manager.readerSettings.collectAsStateWithLifecycle()
     val emphasis = settings.narrationEmphasis()
     val state by controller.state.collectAsStateWithLifecycle()
-    val chapters = controller.currentChapters
+    val chapters = rememberDisplayChapters(manager, controller.currentBook, controller.currentChapters)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = state.chapterIndex)
     val scope = rememberCoroutineScope()
     QueuePanel(onDismiss, list, header = {

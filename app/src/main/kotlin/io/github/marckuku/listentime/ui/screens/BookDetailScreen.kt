@@ -148,8 +148,9 @@ fun BookDetailScreen(
         refresh(force = false)
     }
 
-    val shownChapters = remember(chapters, reversed) {
-        if (reversed) chapters.asReversed() else chapters
+    val displayChapters = rememberDisplayChapters(bookManager, displayBook, chapters)
+    val shownChapters = remember(displayChapters, reversed) {
+        if (reversed) displayChapters.asReversed() else displayChapters
     }
     val cachedIndices = remember(displayBook.bookUrl, chapters, cacheVersion) {
         bookManager.cachedChapterIndices(displayBook.bookUrl, chapters)

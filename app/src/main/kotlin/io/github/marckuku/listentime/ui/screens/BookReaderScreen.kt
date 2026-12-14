@@ -170,6 +170,13 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.produceState
+import io.github.marckuku.listentime.core.book.ProcessedChapter
+import io.github.marckuku.listentime.core.book.store.Purification
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -250,11 +257,16 @@ private data class ReaderPageSlice(
     val isTitlePage: Boolean = false,
 )
 
-private data class LoadedChapter(
-    val index: Int,
-    val title: String,
-    val text: String,
-)
+@Composable
+private fun adjacentChapter(
+    manager: BookManager, book: Book, chapter: BookChapter?, config: Purification, cacheVersion: Int,
+): ProcessedChapter? = key(book.bookUrl, chapter, config) {
+    produceState<ProcessedChapter?>(null, cacheVersion) {
+        val ch = chapter ?: return@produceState
+        val raw = withContext(Dispatchers.IO) { manager.readCachedChapterContent(book.bookUrl, ch) }
+        value = raw?.let { manager.contentProcessor.process(book, ch, it, config) }
+    }.value
+}
 
 private fun findReadableNeighbor(chapters: List<BookChapter>, fromIndex: Int, delta: Int): BookChapter? {
     var cursor = fromIndex + delta
@@ -333,11 +345,13 @@ fun BookReaderScreen(
     }
     var jumpToLastPage by remember { mutableStateOf(false) }
 
-    val initialLoaded = remember(book.bookUrl) {
-        val ch = chapters.getOrNull(chapterIndex)
-        val cached = ch?.let { bookManager.readCachedChapterContent(book.bookUrl, it) }
-        if (ch != null && cached != null) LoadedChapter(ch.index, ch.title, cached) else null
+    val config by bookManager.replaceRules.state.collectAsStateWithLifecycle()
+    val displayChapters = rememberDisplayChapters(bookManager, book, chapters)
+    var purifySelection by remember(book.bookUrl) { mutableStateOf<String?>(null) }
+    fun peek(ch: BookChapter): ProcessedChapter? = bookManager.peekChapterContent(book.bookUrl, ch)?.let {
+        bookManager.contentProcessor.peek(book, ch, it, config)
     }
+    val initialLoaded = remember(book.bookUrl) { chapters.getOrNull(chapterIndex)?.let(::peek) }
     var loadedChapter by remember(book.bookUrl) { mutableStateOf(initialLoaded) }
     var loading by remember(book.bookUrl) { mutableStateOf(initialLoaded == null) }
     var chapterSwitching by remember(book.bookUrl) { mutableStateOf(false) }
@@ -480,35 +494,21 @@ fun BookReaderScreen(
         }
     }
 
-    LaunchedEffect(book.bookUrl, chapters.size, chapterIndex, reloadNonce) {
+    var lastRefresh by remember(book.bookUrl) { mutableIntStateOf(0) }
+    LaunchedEffect(book.bookUrl, chapters.getOrNull(chapterIndex), reloadNonce, config) {
         val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
-        val force = reloadNonce > 0
-        if (!force) {
-            val cached = bookManager.readCachedChapterContent(book.bookUrl, ch)
-            if (cached != null) {
-                loadedChapter = LoadedChapter(ch.index, ch.title, cached)
-                loading = false
-                chapterSwitching = false
-                loadError = false
-                bookManager.triggerPrefetch(book, ch.index, chapters)
-                if (openSettled && !isReadingThisBook) {
-                    bookManager.updateReadingProgress(
-                        bookUrl = book.bookUrl,
-                        chapterIndex = ch.index,
-                        chapterPos = targetCharPos,
-                        chapterTitle = ch.title,
-                        totalChapters = chapters.size,
-                    )
-                }
-                return@LaunchedEffect
-            }
-        }
-        loading = true
-        chapterSwitching = true
+        val force = reloadNonce > 0 && reloadNonce != lastRefresh
+        lastRefresh = reloadNonce
+        loading = loadedChapter == null
+        chapterSwitching = loadedChapter?.index != ch.index
         loadError = false
         val res = bookManager.loadChapterContent(book, ch, chapters, forceRefresh = force)
         res.onSuccess { text ->
-            loadedChapter = LoadedChapter(ch.index, ch.title, text)
+            val result = bookManager.contentProcessor.process(book, ch, text, config)
+            loadedChapter = result
+            if (result.failed.isNotEmpty()) scope.launch {
+                snackbar?.showSnackbar(resources.getString(R.string.purify_failed, result.failed.size))
+            }
             loading = false
             chapterSwitching = false
             if (openSettled && !isReadingThisBook) {
@@ -516,7 +516,7 @@ fun BookReaderScreen(
                     bookUrl = book.bookUrl,
                     chapterIndex = ch.index,
                     chapterPos = targetCharPos,
-                    chapterTitle = ch.title,
+                    chapterTitle = loadedChapter?.title ?: ch.title,
                     totalChapters = chapters.size,
                 )
             }
@@ -535,12 +535,12 @@ fun BookReaderScreen(
     LaunchedEffect(openSettled, book.bookUrl, chapters.size, chapterIndex) {
         if (!openSettled || isReadingThisBook) return@LaunchedEffect
         val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
-        if (loadedChapter != null) {
+        if (loadedChapter?.index == ch.index) {
             bookManager.updateReadingProgress(
                 bookUrl = book.bookUrl,
                 chapterIndex = ch.index,
                 chapterPos = targetCharPos,
-                chapterTitle = ch.title,
+                chapterTitle = loadedChapter?.title ?: ch.title,
                 totalChapters = chapters.size,
             )
         }
@@ -567,9 +567,9 @@ fun BookReaderScreen(
             targetCharPos = 0
             reloadNonce = 0
             val targetCh = chapters[targetIdx]
-            val cached = bookManager.readCachedChapterContent(book.bookUrl, targetCh)
+            val cached = peek(targetCh)
             if (cached != null) {
-                loadedChapter = LoadedChapter(targetIdx, targetCh.title, cached)
+                loadedChapter = cached
                 loading = false
                 chapterSwitching = false
                 loadError = false
@@ -597,9 +597,9 @@ fun BookReaderScreen(
             targetCharPos = 0
             reloadNonce = 0
             val targetCh = chapters[targetIdx]
-            val cached = bookManager.readCachedChapterContent(book.bookUrl, targetCh)
+            val cached = peek(targetCh)
             if (cached != null) {
-                loadedChapter = LoadedChapter(targetIdx, targetCh.title, cached)
+                loadedChapter = cached
                 loading = false
                 chapterSwitching = false
                 loadError = false
@@ -641,9 +641,9 @@ fun BookReaderScreen(
             readAloud?.detachFollow()
         }
         val targetCh = chapters[resolved]
-        val cached = bookManager.readCachedChapterContent(book.bookUrl, targetCh)
+        val cached = peek(targetCh)
         if (cached != null) {
-            loadedChapter = LoadedChapter(resolved, targetCh.title, cached)
+            loadedChapter = cached
             loading = false
             chapterSwitching = false
             loadError = false
@@ -664,12 +664,8 @@ fun BookReaderScreen(
     val nextNeighbor = remember(chapters, displayed?.index) {
         displayed?.let { findReadableNeighbor(chapters, it.index, 1) }
     }
-    val prevNeighborText = remember(book.bookUrl, prevNeighbor?.index, prevNeighbor?.url, cacheVersion) {
-        prevNeighbor?.let { bookManager.readCachedChapterContent(book.bookUrl, it) }
-    }
-    val nextNeighborText = remember(book.bookUrl, nextNeighbor?.index, nextNeighbor?.url, cacheVersion) {
-        nextNeighbor?.let { bookManager.readCachedChapterContent(book.bookUrl, it) }
-    }
+    val prevContent = adjacentChapter(bookManager, book, prevNeighbor, config, cacheVersion)
+    val nextContent = adjacentChapter(bookManager, book, nextNeighbor, config, cacheVersion)
 
     Box(modifier = Modifier.fillMaxSize()) {
         ReaderPageBackground(palette = palette, modifier = Modifier.fillMaxSize())
@@ -741,6 +737,13 @@ fun BookReaderScreen(
                 }
                 if (settings.pageAnim == PageAnimMode.Scroll) {
                     ScrollChapterSurface(
+                        initialCharPos = displayed.displayOffset(targetCharPos),
+                        onPosition = { offset ->
+                            targetCharPos = displayed.originalOffset(offset)
+                            if (openSettled && !isReadingThisBook && !chapterSwitching) {
+                                bookManager.updateReadingProgress(book.bookUrl, displayed.index, targetCharPos, displayed.title, chapters.size)
+                            }
+                        },
                         bookName = book.name,
                         title = displayed.title,
                         body = displayed.text,
@@ -755,6 +758,7 @@ fun BookReaderScreen(
                         followSpeaking = isReadingThisBook && settings.ttsFollowPage && readAloudState.followPosition,
                         pendingReturnToSpeaking = pendingReturnToSpeaking,
                         onReturnToSpeakingConsumed = { pendingReturnToSpeaking = false },
+                        onPurify = { purifySelection = it },
                         onVisiblePositionChanged = { para, ttsOffset ->
                             visibleStartParaIndex = para
                             visibleStartCharOffset = ttsOffset
@@ -790,17 +794,17 @@ fun BookReaderScreen(
                         title = displayed.title,
                         body = displayed.text,
                         prevChapterIndex = prevNeighbor?.index ?: -1,
-                        prevChapterTitle = prevNeighbor?.title,
-                        prevChapterBody = prevNeighborText,
+                        prevChapterTitle = prevContent?.title ?: prevNeighbor?.title,
+                        prevChapterBody = prevContent?.text,
                         nextChapterIndex = nextNeighbor?.index ?: -1,
-                        nextChapterTitle = nextNeighbor?.title,
-                        nextChapterBody = nextNeighborText,
+                        nextChapterTitle = nextContent?.title ?: nextNeighbor?.title,
+                        nextChapterBody = nextContent?.text,
                         settings = settings,
                         palette = palette,
                         clockText = clockText,
                         chapterIndex = displayed.index,
                         totalChapters = chapters.size,
-                        initialCharPos = targetCharPos,
+                        initialCharPos = displayed.displayOffset(targetCharPos),
                         startAtLastPage = jumpToLastPage,
                         chapterLoading = chapterSwitching || loading,
                         chromeVisible = showChrome,
@@ -809,6 +813,7 @@ fun BookReaderScreen(
                         followSpeaking = isReadingThisBook && settings.ttsFollowPage && readAloudState.followPosition,
                         pendingReturnToSpeaking = pendingReturnToSpeaking,
                         onReturnToSpeakingConsumed = { pendingReturnToSpeaking = false },
+                        onPurify = { purifySelection = it },
                         onVisiblePositionChanged = { para, ttsOffset ->
                             visibleStartParaIndex = para
                             visibleStartCharOffset = ttsOffset
@@ -830,13 +835,13 @@ fun BookReaderScreen(
                             volumeTurnNext = next
                         },
                         onPageChanged = { charOffset ->
-                            targetCharPos = charOffset
+                            targetCharPos = displayed.originalOffset(charOffset)
                             jumpToLastPage = false
                             if (openSettled && !isReadingThisBook) {
                                 bookManager.updateReadingProgress(
                                     bookUrl = book.bookUrl,
                                     chapterIndex = displayed.index,
-                                    chapterPos = charOffset,
+                                    chapterPos = targetCharPos,
                                     chapterTitle = displayed.title,
                                     totalChapters = chapters.size,
                                 )
@@ -880,6 +885,11 @@ fun BookReaderScreen(
                     showTopOverflow = false
                     showChrome = false
                     showCache = true
+                },
+                onOpenPurify = {
+                    showTopOverflow = false
+                    showChrome = false
+                    purifySelection = ""
                 },
                 onOpenExport = {
                     showTopOverflow = false
@@ -935,7 +945,7 @@ fun BookReaderScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             ReaderBottomBar(
-                chapters = chapters,
+                chapters = displayChapters,
                 chapterIndex = chapterIndex,
                 palette = palette,
                 isDark = palette.isDark,
@@ -957,8 +967,7 @@ fun BookReaderScreen(
                                 book = book,
                                 chapters = chapters,
                                 chapterIndex = cur.index,
-                                chapterTitle = cur.title,
-                                chapterBody = cur.text,
+                                content = cur,
                                 startParaIndex = visibleStartParaIndex,
                                 startCharOffset = visibleStartCharOffset,
                             )
@@ -1039,8 +1048,7 @@ fun BookReaderScreen(
                                     book = book,
                                     chapters = chapters,
                                     chapterIndex = cur.index,
-                                    chapterTitle = cur.title,
-                                    chapterBody = cur.text,
+                                    content = cur,
                                     startParaIndex = visibleStartParaIndex,
                                     startCharOffset = visibleStartCharOffset,
                                 )
@@ -1115,7 +1123,7 @@ fun BookReaderScreen(
         ) {
             ReaderTocDrawer(
                 bookName = book.name,
-                chapters = chapters,
+                chapters = displayChapters,
                 currentIndex = chapterIndex,
                 cachedIndices = cachedChapterIndices,
                 isCaching = cacheTasks[book.bookUrl]?.isActive == true,
@@ -1152,6 +1160,11 @@ fun BookReaderScreen(
         )
     }
 
+    purifySelection?.let { selected ->
+        PurificationSheet(bookManager, book, chapters.getOrNull(displayed?.index ?: chapterIndex), displayed, selected) {
+            purifySelection = null
+        }
+    }
     if (showSettings) {
         BookReaderSettingsSheet(
             settings = settings,
@@ -1169,7 +1182,7 @@ fun BookReaderScreen(
             onSelect = { candidate ->
                 switchingSource = true
                 scope.launch {
-                    val res = bookManager.switchSource(book, candidate, chapterTitle)
+                    val res = bookManager.switchSource(book, candidate, currentChapter?.title ?: chapterTitle)
                     switchingSource = false
                     showSwitchSource = false
                     showChrome = false
@@ -1246,6 +1259,7 @@ private fun PagedChapterSurface(
     followSpeaking: Boolean,
     pendingReturnToSpeaking: Boolean,
     onReturnToSpeakingConsumed: () -> Unit,
+    onPurify: (String) -> Unit,
     onVisiblePositionChanged: (Int, Int) -> Unit,
     onSpeakingPositionChanged: (Boolean) -> Unit,
     onUserNavigatedAway: () -> Unit,
@@ -1432,7 +1446,7 @@ private fun PagedChapterSurface(
 
         // Key PagerState on chapterIndex so crossing a chapter sentinel swaps directly onto frame 0 of the
         // pixel-identical target page (first page of next chapter or last page of previous chapter) with zero flash.
-        key(chapterIndex) {
+        key(chapterIndex, body, title) {
         val pagerState = rememberPagerState(
             initialPage = (targetRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0)),
             pageCount = { totalPagerPages.coerceAtLeast(1) },
@@ -1924,6 +1938,11 @@ private fun PagedChapterSurface(
                     safeBottomPx = navBottomPx,
                     showSelectPage = true,
                     onSelectionChange = { selection = it },
+                    onPurify = {
+                        onPurify(extractSelectedText(selectionCharBoxes, activeSel))
+                        selection = null
+                        selectionCharBoxes = emptyList()
+                    },
                     onCopy = {
                         val picked = extractSelectedText(selectionCharBoxes, activeSel)
                         if (picked.isNotEmpty()) {
@@ -1975,6 +1994,8 @@ private fun PagedChapterSurface(
 
 @Composable
 private fun ScrollChapterSurface(
+    initialCharPos: Int,
+    onPosition: (Int) -> Unit,
     bookName: String,
     title: String,
     body: String,
@@ -1989,6 +2010,7 @@ private fun ScrollChapterSurface(
     followSpeaking: Boolean,
     pendingReturnToSpeaking: Boolean,
     onReturnToSpeakingConsumed: () -> Unit,
+    onPurify: (String) -> Unit,
     onVisiblePositionChanged: (Int, Int) -> Unit,
     onSpeakingPositionChanged: (Boolean) -> Unit,
     onUserNavigatedAway: () -> Unit,
@@ -2026,10 +2048,15 @@ private fun ScrollChapterSurface(
     val latestOnUserNavigatedAway by rememberUpdatedState(onUserNavigatedAway)
     val latestOnUserReturnedToSpeaking by rememberUpdatedState(onUserReturnedToSpeaking)
     val latestOnReturnConsumed by rememberUpdatedState(onReturnToSpeakingConsumed)
-    LaunchedEffect(chapterIndex, title) {
+    LaunchedEffect(chapterIndex, title, body) {
         if (!(followSpeaking || pendingReturnToSpeaking) || speakingParaIndex == null) {
-            listState.scrollToItem(0)
+            val target = if (initialCharPos == 0) 0 else ttsParaOffsets.indexOfLast { it <= initialCharPos } + 1
+            listState.scrollToItem(target)
         }
+    }
+    LaunchedEffect(listState.firstVisibleItemIndex, chapterIndex, body) {
+        delay(250)
+        onPosition(ttsParaOffsets.getOrNull(listState.firstVisibleItemIndex - 1) ?: 0)
     }
     LaunchedEffect(dragged, speakingParaIndex) {
         if (dragged && speakingParaIndex != null) latestOnUserNavigatedAway()
@@ -2250,6 +2277,11 @@ private fun ScrollChapterSurface(
                 ReaderSelectionToolbar(
                     palette = palette,
                     showSelectPage = false,
+                    onPurify = {
+                        onPurify(extractSelectedText(selectedParaBoxes, activeScrollRange))
+                        selectedParaIdx = null
+                        selectedRange = null
+                    },
                     onCopy = {
                         val picked = extractSelectedText(selectedParaBoxes, activeScrollRange)
                         if (picked.isNotEmpty()) {
@@ -2358,6 +2390,7 @@ private fun ReaderTopMenuBar(
     onOverflowExpandedChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onOpenCache: () -> Unit,
+    onOpenPurify: () -> Unit,
     onOpenExport: () -> Unit,
     onRefresh: () -> Unit,
     onSwitchSource: () -> Unit,
@@ -2489,23 +2522,30 @@ private fun ReaderTopMenuBar(
                                 text = stringResource(R.string.book_cache_title),
                                 icon = if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
                                 index = 0,
-                                count = 3,
+                                count = 4,
                                 onClick = onOpenCache,
                             )
                             XmMenuItem(
                                 text = stringResource(R.string.book_export_title),
                                 icon = XmIcons.Outlined.Description,
                                 index = 1,
-                                count = 3,
+                                count = 4,
                                 onClick = onOpenExport,
+                            )
+                            XmMenuItem(
+                                text = stringResource(R.string.purify_title),
+                                icon = XmIcons.Outlined.AutoAwesome,
+                                index = 2,
+                                count = 4,
+                                onClick = onOpenPurify,
                             )
                             XmMenuItem(
                                 text = stringResource(
                                     if (onShelf) R.string.book_detail_remove_shelf else R.string.book_detail_add_shelf,
                                 ),
                                 icon = if (onShelf) XmIcons.Outlined.Delete else XmIcons.Outlined.CollectionsBookmark,
-                                index = 2,
-                                count = 3,
+                                index = 3,
+                                count = 4,
                                 onClick = onToggleShelf,
                             )
                         }
@@ -3217,7 +3257,6 @@ private fun paginateChapter(
         curPageStartOffset = nextStartOffset
     }
 
-    var runningOffset = 0
     var runningTtsOffset = 0
     for ((paraIdx, para) in rawParagraphs.withIndex()) {
         val cleanParaLen = (para.length - prefixLen).coerceAtLeast(0)
@@ -3234,7 +3273,7 @@ private fun paginateChapter(
 
             if (curY + gapBefore + singleBodyH > heightPx && curLines.isNotEmpty()) {
                 val sliceStart = layout.getLineStart(lineIdx)
-                flushPage(runningOffset + sliceStart)
+                flushPage(runningTtsOffset + (sliceStart - prefixLen).coerceAtLeast(0))
             } else {
                 curY += gapBefore
             }
@@ -3259,7 +3298,6 @@ private fun paginateChapter(
             }
             curY += bodyStep
         }
-        runningOffset += para.length + 1
         runningTtsOffset += cleanParaLen + 1
     }
 
@@ -3455,6 +3493,7 @@ private fun ReaderSelectionOverlay(
     showSelectPage: Boolean,
     onSelectionChange: (IntRange) -> Unit,
     onCopy: () -> Unit,
+    onPurify: () -> Unit,
     onSelectParagraph: () -> Unit,
     onSelectPage: () -> Unit,
     onShare: () -> Unit,
@@ -3578,6 +3617,7 @@ private fun ReaderSelectionOverlay(
                 palette = palette,
                 showSelectPage = showSelectPage,
                 onCopy = onCopy,
+                onPurify = onPurify,
                 onSelectParagraph = onSelectParagraph,
                 onSelectPage = onSelectPage,
                 onShare = onShare,
@@ -3591,6 +3631,7 @@ private fun ReaderSelectionToolbar(
     palette: ReaderPalette,
     showSelectPage: Boolean,
     onCopy: () -> Unit,
+    onPurify: () -> Unit,
     onSelectParagraph: () -> Unit,
     onSelectPage: () -> Unit,
     onShare: () -> Unit,
@@ -3603,7 +3644,7 @@ private fun ReaderSelectionToolbar(
         border = BorderStroke(0.5.dp, palette.muted.copy(alpha = 0.22f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SelectionToolbarAction(stringResource(R.string.book_selection_copy), palette.text, onCopy)
@@ -3613,6 +3654,8 @@ private fun ReaderSelectionToolbar(
                 SelectionToolbarDivider(palette.muted)
                 SelectionToolbarAction(stringResource(R.string.book_selection_page), palette.text, onSelectPage)
             }
+            SelectionToolbarDivider(palette.muted)
+            SelectionToolbarAction(stringResource(R.string.purify_short), palette.text, onPurify)
             SelectionToolbarDivider(palette.muted)
             SelectionToolbarAction(stringResource(R.string.book_selection_share), palette.text, onShare)
         }
