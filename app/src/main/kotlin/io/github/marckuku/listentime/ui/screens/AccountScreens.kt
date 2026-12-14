@@ -27,9 +27,11 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.account.*
 import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.BrowsePage
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsAvatarBadge
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SettingsToneBadge
 import io.github.marckuku.listentime.ui.components.XmSwitch
@@ -40,7 +42,6 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun AccountScaffold(title: Int, onBack: () -> Unit, content: @Composable () -> Unit) {
@@ -115,12 +116,25 @@ internal fun AccountsContent(
             }, onDismiss = { rewardPrompt = null })
     }
     val target = accounts.firstOrNull { it.identity == removing }
-    if (target != null) XmAlertDialog(onDismissRequest = { removing = null },
+    if (target != null) XmAlertDialog(
+        onDismissRequest = { removing = null },
         title = { Text(stringResource(R.string.account_remove_title)) },
         text = { Text(stringResource(R.string.account_remove_detail, accountName(target))) },
-        confirmButton = { TextButton(onClick = { removing = null; onRemove(target.identity) }, enabled = !busy) {
-            Text(stringResource(R.string.account_remove), color = MaterialTheme.colorScheme.error)
-        } }, dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.action_cancel)) } })
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.account_remove),
+                danger = true,
+                enabled = !busy,
+                onClick = { removing = null; onRemove(target.identity) },
+            )
+        },
+        dismissButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = { removing = null },
+            )
+        },
+    )
 }
 
 @Composable
@@ -159,26 +173,20 @@ private fun AccountRow(account: AccountSummary, avatar: String?, busy: Boolean, 
     if (actions) AccountActions(account, onDismiss = { actions = false }, onPrimary, onRefresh, onImport, onClaim, onResume, onRemove)
 }
 
-/** The per-account actions, as a bottom sheet: a short list reads better there than in a small popup menu. */
+/** The per-account actions, as a floating v4.0 sheet matching other settings/player sheets. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccountActions(account: AccountSummary, onDismiss: () -> Unit, onPrimary: () -> Unit, onRefresh: () -> Unit,
     onImport: () -> Unit, onClaim: () -> Unit, onResume: () -> Unit, onRemove: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState()
-    val scope = rememberCoroutineScope()
-    // Slide the sheet away first so the chosen action does not start under a half-closed sheet.
-    fun choose(action: () -> Unit) {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss(); action() }
-    }
-    XmSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Text(accountName(account), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
-        if (!account.primary) AccountAction(XmIcons.Outlined.Star, R.string.account_make_primary) { choose(onPrimary) }
-        AccountAction(XmIcons.Outlined.Refresh, R.string.account_refresh) { choose(onRefresh) }
-        if (account.rewardPaused) AccountAction(XmIcons.Outlined.PlayArrow, R.string.reward_resume) { choose(onResume) }
-        else AccountAction(XmIcons.Outlined.Redeem, R.string.reward_claim) { choose(onClaim) }
-        AccountAction(XmIcons.Outlined.Key, R.string.account_reimport) { choose(onImport) }
-        AccountAction(XmIcons.Outlined.Delete, R.string.account_remove, destructive = true) { choose(onRemove) }
-        Spacer(Modifier.height(16.dp))
+    FloatingSheet(onDismiss = onDismiss, verticalSpacing = 4.dp) { dismiss ->
+        FloatingSheetHeader(title = accountName(account), onDismiss = dismiss)
+        Spacer(Modifier.height(4.dp))
+        if (!account.primary) AccountAction(XmIcons.Outlined.Star, R.string.account_make_primary) { dismiss(); onPrimary() }
+        AccountAction(XmIcons.Outlined.Refresh, R.string.account_refresh) { dismiss(); onRefresh() }
+        if (account.rewardPaused) AccountAction(XmIcons.Outlined.PlayArrow, R.string.reward_resume) { dismiss(); onResume() }
+        else AccountAction(XmIcons.Outlined.Redeem, R.string.reward_claim) { dismiss(); onClaim() }
+        AccountAction(XmIcons.Outlined.Key, R.string.account_reimport) { dismiss(); onImport() }
+        AccountAction(XmIcons.Outlined.Delete, R.string.account_remove, destructive = true) { dismiss(); onRemove() }
     }
 }
 
@@ -189,7 +197,7 @@ private fun AccountAction(icon: ImageVector, @StringRes label: Int, destructive:
         modifier = Modifier
             .fillMaxWidth()
             .quietClickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -247,9 +255,24 @@ private fun RewardConfirmation(prompt: RewardPrompt, uid: String, onConfirm: () 
         RewardPrompt.Resume -> Triple(R.string.reward_resume_title, stringResource(R.string.reward_resume_detail, uid), R.string.reward_resume_confirm)
         RewardPrompt.AutoClaim -> Triple(R.string.reward_auto_title, stringResource(R.string.reward_auto_detail), R.string.reward_auto_enable)
     }
-    XmAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(title)) }, text = { Text(detail) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(action)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = { Text(detail) },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(action),
+                primary = true,
+                onClick = onConfirm,
+            )
+        },
+        dismissButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @Composable

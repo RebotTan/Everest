@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,10 +36,12 @@ import io.github.marckuku.listentime.backup.BackupPreview
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.BrowsePage
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.time.Instant
 import java.time.LocalDate
@@ -213,17 +215,20 @@ internal fun BackupPage(
             title = { Text(stringResource(R.string.backup_export_logins_title)) },
             text = { Text(stringResource(R.string.backup_export_logins_body)) },
             dismissButton = {
-                TextButton(onClick = { confirmExportLogins = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { confirmExportLogins = false },
+                )
             },
             confirmButton = {
-                Button(onClick = {
-                    confirmExportLogins = false
-                    launchExport()
-                }) {
-                    Text(stringResource(R.string.backup_export_confirm))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.backup_export_confirm),
+                    primary = true,
+                    onClick = {
+                        confirmExportLogins = false
+                        launchExport()
+                    },
+                )
             },
         )
     }
@@ -297,16 +302,28 @@ private fun BackupPreviewDialog(
         )
     }
 
+    val palette = rememberSettingsSplicedPalette()
     XmAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.backup_preview_title)) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                lines.forEach { line ->
-                    Text(line, style = MaterialTheme.typography.bodyMedium)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.cardSurface,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        lines.forEach { line ->
+                            Text(line, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
                 if (preview.remapsDownloadFolder) {
                     Text(
@@ -323,14 +340,17 @@ private fun BackupPreviewDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
         },
         confirmButton = {
-            Button(onClick = onConfirm) {
-                Text(stringResource(R.string.backup_restore_confirm))
-            }
+            SettingsPillButton(
+                label = stringResource(R.string.backup_restore_confirm),
+                primary = true,
+                onClick = onConfirm,
+            )
         },
     )
 }

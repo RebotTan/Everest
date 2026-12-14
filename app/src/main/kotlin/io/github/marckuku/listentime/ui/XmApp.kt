@@ -823,7 +823,7 @@ internal fun XmAppContent(
             onDismiss = { stack.remove(AppRoute.Player) },
             onRead = { book ->
                 stack.remove(AppRoute.Player)
-                readAloud.restoreFollow()
+                readAloud.restoreFollow(explicitReturn = true)
                 if (activeBookReader?.let { decodeBookRoute(it.bookJson)?.bookUrl } != book.bookUrl) {
                     stack.removeAll { it is AppRoute.BookReader }
                     bookManager.warmCacheSync(book, book.durChapterIndex)

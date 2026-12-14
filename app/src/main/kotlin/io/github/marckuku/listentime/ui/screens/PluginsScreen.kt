@@ -15,6 +15,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmSheet
+import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
+import io.github.marckuku.listentime.ui.components.SettingsChoiceOption
 import io.github.marckuku.listentime.ui.components.XmSwap
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.alpha
@@ -639,27 +641,18 @@ private fun VariablesDialog(plugin: InstalledPlugin, onDismiss: () -> Unit, onSa
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AlternativeSheet(plugin: InstalledPlugin, candidates: List<InstalledPlugin>, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
-    XmSheet(onDismissRequest = onDismiss) {
-        Box(Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)) {
-            SheetHeader(stringResource(R.string.plugin_alternative))
-        }
-        Column(Modifier.selectableGroup()) {
-            (listOf<String?>(null) + candidates.map { it.platform }).forEach { name ->
-                val selected = plugin.meta.alternative == name
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected, role = Role.RadioButton) { onPick(name) }.padding(horizontal = XmLayout.PagePadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(name ?: stringResource(R.string.plugin_alternative_none), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    RadioButton(selected = selected, onClick = null)
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-    }
+    val noneLabel = stringResource(R.string.plugin_alternative_none)
+    SettingsChoiceDialog(
+        title = stringResource(R.string.plugin_alternative),
+        options = (listOf<String?>(null) + candidates.map { it.platform }).map { name ->
+            SettingsChoiceOption(value = name, label = name ?: noneLabel)
+        },
+        selected = plugin.meta.alternative,
+        onSelect = onPick,
+        onDismiss = onDismiss,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

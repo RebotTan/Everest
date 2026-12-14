@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -57,12 +56,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheetTextScale
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /** The smallest a settings row may be; it grows for a second line of text. */
@@ -685,129 +682,214 @@ internal fun StorageUsageSplicedCard(
     }
 
     if (open) {
-        Dialog(
-            onDismissRequest = { open = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+        SettingsChoiceDialog(
+            title = dialogTitle,
+            supporting = if (knownUsage) {
+                stringResource(R.string.settings_cache_limit_dialog_hint, usedText)
+            } else {
+                stringResource(R.string.settings_cache_limit_dialog_hint_unknown)
+            },
+            options = limits.map { option ->
+                SettingsChoiceOption(value = option, label = formatSize(option))
+            },
+            selected = limitBytes,
+            onSelect = onSelectLimit,
+            onDismiss = { open = false },
+            tabular = true,
+            dismissOnSelect = false,
+            dismissButton = {
+                SettingsPillButton(
+                    label = stringResource(R.string.settings_action_clear_cache),
+                    danger = true,
+                    enabled = usedBytes != 0L,
+                    onClick = {
+                        onClear()
+                        open = false
+                    },
+                )
+            },
+            confirmButton = {
+                SettingsPillButton(
+                    label = stringResource(R.string.settings_action_done),
+                    primary = true,
+                    onClick = { open = false },
+                )
+            },
+        )
+    }
+}
+
+/** One option inside [SettingsChoiceDialog]. */
+internal data class SettingsChoiceOption<T>(
+    val value: T,
+    val label: String,
+    val supporting: String? = null,
+    val icon: ImageVector? = null,
+)
+
+/** Clean 18dp circular radio indicator matching UI v4.0 single-choice dialogs without Material ripple chrome. */
+@Composable
+internal fun SettingsRadioDot(
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .border(
+                width = 2.dp,
+                color = if (selected) scheme.primary else scheme.outline,
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primary),
+            )
+        }
+    }
+}
+
+/**
+ * Single rounded choice row used in unified v4.0 selection dialogs & pickers (cache limits, page animations,
+ * prefetch count, language, TTS engine/voice).
+ */
+@Composable
+internal fun SettingsChoiceRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    icon: ImageVector? = null,
+    tabular: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    val rowBg = if (selected) {
+        scheme.primaryContainer.copy(alpha = 0.55f)
+    } else {
+        palette.cardSurface
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(rowBg)
+            .quietSelectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            XmSheetTextScale {
-                Surface(
+            Text(
+                text = label,
+                fontSize = 14.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) scheme.primary else scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = if (tabular) TextStyle(fontFeatureSettings = "tnum") else TextStyle.Default,
+            )
+            if (!supporting.isNullOrBlank()) {
+                Text(
+                    text = supporting,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        SettingsRadioDot(selected = selected)
+    }
+}
+
+/**
+ * Unified v4.0 single-choice floating card dialog shared across all settings pages (book layout/cache options,
+ * app language, cache capacity, TTS engine selection, etc.).
+ */
+@Composable
+internal fun <T> SettingsChoiceDialog(
+    title: String,
+    options: List<SettingsChoiceOption<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+    supporting: String? = null,
+    tabular: Boolean = false,
+    dismissOnSelect: Boolean = true,
+    dismissButton: (@Composable () -> Unit)? = null,
+    confirmButton: @Composable () -> Unit = {
+        SettingsPillButton(
+            label = stringResource(R.string.action_cancel),
+            onClick = onDismiss,
+        )
+    },
+) {
+    val scheme = MaterialTheme.colorScheme
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!supporting.isNullOrBlank()) {
+                    Text(
+                        text = supporting,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                Column(
                     modifier = Modifier
-                        .padding(horizontal = 24.dp)
-                        .widthIn(max = 360.dp)
-                        .fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    color = palette.raisedSurface,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 16.dp,
+                        .fillMaxWidth()
+                        .selectableGroup()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = dialogTitle,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = if (knownUsage) {
-                                stringResource(R.string.settings_cache_limit_dialog_hint, usedText)
-                            } else {
-                                stringResource(R.string.settings_cache_limit_dialog_hint_unknown)
+                    options.forEach { option ->
+                        SettingsChoiceRow(
+                            label = option.label,
+                            supporting = option.supporting,
+                            icon = option.icon,
+                            selected = option.value == selected,
+                            tabular = tabular,
+                            onClick = {
+                                onSelect(option.value)
+                                if (dismissOnSelect) onDismiss()
                             },
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            color = scheme.onSurfaceVariant,
                         )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectableGroup()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            limits.forEach { option ->
-                                val selected = option == limitBytes
-                                val rowBg = if (selected) {
-                                    scheme.primaryContainer.copy(alpha = 0.55f)
-                                } else {
-                                    palette.cardSurface
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(rowBg)
-                                        .quietSelectable(
-                                            selected = selected,
-                                            role = Role.RadioButton,
-                                            onClick = { onSelectLimit(option) },
-                                        )
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = formatSize(option),
-                                        fontSize = 14.5.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (selected) scheme.primary else scheme.onSurface,
-                                        style = TextStyle(fontFeatureSettings = "tnum"),
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .clip(CircleShape)
-                                            .border(
-                                                width = 2.dp,
-                                                color = if (selected) scheme.primary else scheme.outline,
-                                                shape = CircleShape,
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (selected) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(9.dp)
-                                                    .clip(CircleShape)
-                                                    .background(scheme.primary),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SettingsPillButton(
-                                label = stringResource(R.string.settings_action_clear_cache),
-                                danger = true,
-                                enabled = usedBytes != 0L,
-                                onClick = {
-                                    onClear()
-                                    open = false
-                                },
-                            )
-                            SettingsPillButton(
-                                label = stringResource(R.string.settings_action_done),
-                                primary = true,
-                                onClick = { open = false },
-                            )
-                        }
                     }
                 }
             }
-        }
-    }
+        },
+        dismissButton = dismissButton,
+        confirmButton = confirmButton,
+    )
 }
 
 /**

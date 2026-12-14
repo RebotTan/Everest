@@ -2,26 +2,17 @@ package io.github.marckuku.listentime.ui.screens
 
 import android.text.format.Formatter
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,13 +44,14 @@ import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
+import io.github.marckuku.listentime.ui.components.SettingsChoiceOption
 import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.quietClickable
-import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
@@ -327,12 +319,15 @@ internal fun BookSettingsPage(
             title = { Text(stringResource(R.string.book_settings_cache_clear_title)) },
             text = { Text(stringResource(R.string.book_settings_cache_clear_body, sizeText)) },
             dismissButton = {
-                TextButton(onClick = { showClearCacheDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showClearCacheDialog = false },
+                )
             },
             confirmButton = {
-                TextButton(
+                SettingsPillButton(
+                    label = stringResource(R.string.action_clear),
+                    danger = true,
                     onClick = {
                         showClearCacheDialog = false
                         scope.launch {
@@ -340,131 +335,63 @@ internal fun BookSettingsPage(
                             cacheBytes = 0L
                         }
                     },
-                ) {
-                    Text(stringResource(R.string.action_clear), color = MaterialTheme.colorScheme.error)
-                }
+                )
             },
         )
     }
 
     if (showAnimDialog) {
-        XmAlertDialog(
-            onDismissRequest = { showAnimDialog = false },
-            title = { Text(stringResource(R.string.book_settings_page_anim)) },
-            text = {
-                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                    PageAnimMode.entries.forEach { option ->
-                        val selected = settings.pageAnim == option
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .quietSelectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        bookManager.updateReaderSettings { it.withPageMode(option) }
-                                        showAnimDialog = false
-                                    },
-                                )
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(option.icon(), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.width(16.dp))
-                            Text(stringResource(option.labelRes()), Modifier.weight(1f))
-                            RadioButton(selected = selected, onClick = null)
-                        }
-                    }
-                }
+        SettingsChoiceDialog(
+            title = stringResource(R.string.book_settings_page_anim),
+            options = PageAnimMode.entries.map { option ->
+                SettingsChoiceOption(
+                    value = option,
+                    label = stringResource(option.labelRes()),
+                    icon = option.icon(),
+                )
             },
-            confirmButton = {
-                TextButton(onClick = { showAnimDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            selected = settings.pageAnim,
+            onSelect = { option -> bookManager.updateReaderSettings { it.withPageMode(option) } },
+            onDismiss = { showAnimDialog = false },
         )
     }
 
     if (showPrefetchDialog) {
         val options = listOf(0, 1, 3, 5, 10, 20)
-        XmAlertDialog(
-            onDismissRequest = { showPrefetchDialog = false },
-            title = { Text(stringResource(R.string.book_settings_prefetch)) },
-            text = {
-                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                    options.forEach { count ->
-                        val selected = settings.prefetchChapterCount == count
-                        val label = if (count == 0) {
-                            stringResource(R.string.book_settings_prefetch_off)
-                        } else {
-                            stringResource(R.string.book_settings_prefetch_count, count)
-                        }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .quietSelectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        bookManager.updateReaderSettings { it.copy(prefetchChapterCount = count) }
-                                        showPrefetchDialog = false
-                                    },
-                                )
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(label, Modifier.weight(1f))
-                            RadioButton(selected = selected, onClick = null)
-                        }
-                    }
+        SettingsChoiceDialog(
+            title = stringResource(R.string.book_settings_prefetch),
+            supporting = stringResource(R.string.book_settings_prefetch_hint),
+            options = options.map { count ->
+                val label = if (count == 0) {
+                    stringResource(R.string.book_settings_prefetch_off)
+                } else {
+                    stringResource(R.string.book_settings_prefetch_count, count)
                 }
+                SettingsChoiceOption(value = count, label = label)
             },
-            confirmButton = {
-                TextButton(onClick = { showPrefetchDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            selected = settings.prefetchChapterCount,
+            tabular = true,
+            onSelect = { count -> bookManager.updateReaderSettings { it.copy(prefetchChapterCount = count) } },
+            onDismiss = { showPrefetchDialog = false },
         )
     }
 
     if (showConcurrencyDialog) {
         val options = listOf(1, 2, 4, 6, 8)
         val current = settings.cacheConcurrency.coerceIn(1, 8)
-        XmAlertDialog(
-            onDismissRequest = { showConcurrencyDialog = false },
-            title = { Text(stringResource(R.string.book_settings_cache_concurrency)) },
-            text = {
-                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                    options.forEach { count ->
-                        val selected = current == count
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .quietSelectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        bookManager.updateReaderSettings { it.copy(cacheConcurrency = count) }
-                                        showConcurrencyDialog = false
-                                    },
-                                )
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                stringResource(R.string.book_settings_cache_concurrency_value, count),
-                                Modifier.weight(1f),
-                            )
-                            RadioButton(selected = selected, onClick = null)
-                        }
-                    }
-                }
+        SettingsChoiceDialog(
+            title = stringResource(R.string.book_settings_cache_concurrency),
+            supporting = stringResource(R.string.book_settings_concurrency_hint),
+            options = options.map { count ->
+                SettingsChoiceOption(
+                    value = count,
+                    label = stringResource(R.string.book_settings_cache_concurrency_value, count),
+                )
             },
-            confirmButton = {
-                TextButton(onClick = { showConcurrencyDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            selected = current,
+            tabular = true,
+            onSelect = { count -> bookManager.updateReaderSettings { it.copy(cacheConcurrency = count) } },
+            onDismiss = { showConcurrencyDialog = false },
         )
     }
 }
@@ -510,17 +437,20 @@ private fun ReaderLayoutPreviewCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(readerPalette.background)
                     .border(
                         width = 1.dp,
                         color = scheme.outlineVariant.copy(alpha = 0.25f),
                         shape = RoundedCornerShape(14.dp),
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    ),
             ) {
+                ReaderPageBackground(
+                    palette = readerPalette,
+                    modifier = Modifier.matchParentSize(),
+                )
                 val previewSize = settings.fontSizeSp.coerceIn(12f, 24f)
                 Text(
                     text = stringResource(R.string.book_settings_preview_sample),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     color = readerPalette.text,
                     fontSize = previewSize.sp,
                     lineHeight = (previewSize * settings.lineHeightMultiplier).sp,

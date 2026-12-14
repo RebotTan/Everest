@@ -6,23 +6,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,17 +44,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.speech.AlbumGlossary
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.EmptyState
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SettingsToneBadge
-import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.ui.components.XmSwitch
@@ -175,19 +170,22 @@ internal fun SpeechSettingsSection(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { showClearCache = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showClearCache = false },
+                )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    speech.clearAllTranscripts()
-                    cacheBytes = 0L
-                    cacheCount = 0
-                    showClearCache = false
-                }) {
-                    Text(stringResource(R.string.action_clear))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_clear),
+                    danger = true,
+                    onClick = {
+                        speech.clearAllTranscripts()
+                        cacheBytes = 0L
+                        cacheCount = 0
+                        showClearCache = false
+                    },
+                )
             },
         )
     }
@@ -410,34 +408,24 @@ internal fun SpeechGlossariesPage(
         val title = selectedAlbum.albumTitle.ifBlank {
             stringResource(R.string.settings_speech_glossary_album_fallback, selectedAlbum.albumId)
         }
-        XmSheet(
-            onDismissRequest = { editingAlbumId = null },
+        FloatingSheet(
+            onDismiss = { editingAlbumId = null },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentWindowInsets = { WindowInsets.safeDrawing },
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = XmLayout.PagePadding)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            scrollable = true,
+        ) { dismiss ->
+            FloatingSheetHeader(title = title, onDismiss = dismiss)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                SheetHeader(title)
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    AlbumGlossaryEditor(
-                        albumId = selectedAlbum.albumId,
-                        albumTitle = selectedAlbum.albumTitle,
-                        entries = selectedAlbum.entries,
-                        store = speech.glossaries,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                AlbumGlossaryEditor(
+                    albumId = selectedAlbum.albumId,
+                    albumTitle = selectedAlbum.albumTitle,
+                    entries = selectedAlbum.entries,
+                    store = speech.glossaries,
+                    modifier = Modifier.padding(16.dp),
+                )
             }
         }
     } else if (selectedId != null) {

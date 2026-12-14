@@ -38,7 +38,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -75,10 +74,14 @@ import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettingsCard
+import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
+import io.github.marckuku.listentime.ui.components.SettingsChoiceOption
+import io.github.marckuku.listentime.ui.components.SettingsChoiceRow
 import io.github.marckuku.listentime.ui.components.SettingsDivider
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
+import io.github.marckuku.listentime.ui.components.SettingsRadioDot
 import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.ui.components.quietClickable
-import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -255,7 +258,7 @@ private fun BookTtsManagerBody(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = isSystemActive, onClick = null)
+                    SettingsRadioDot(selected = isSystemActive)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -389,8 +392,8 @@ private fun BookTtsManagerBody(
                             .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Spacer(Modifier.width(8.dp))
+                        SettingsRadioDot(selected = selected)
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = source.name,
@@ -499,46 +502,27 @@ private fun BookTtsManagerBody(
 
     // System Engine picker dialog
     if (showEnginePicker) {
-        XmAlertDialog(
-            onDismissRequest = { showEnginePicker = false },
-            title = { Text(stringResource(R.string.book_tts_system_engine)) },
-            text = {
-                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                    val options = listOf(SystemTtsEngineInfo("", stringResource(R.string.book_tts_system_default))) + systemEngines
-                    options.forEach { eng ->
-                        val selected = settings.ttsSystemEnginePkg == eng.packageName
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .quietSelectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        bookManager.updateReaderSettings {
-                                            it.copy(
-                                                ttsEngineType = TtsEngineType.System,
-                                                ttsSystemEnginePkg = eng.packageName,
-                                                ttsSystemVoiceName = "",
-                                            )
-                                        }
-                                        readAloud.applySettingsChanged(requeueAudio = true)
-                                        showEnginePicker = false
-                                    },
-                                )
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(eng.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            RadioButton(selected = selected, onClick = null)
-                        }
-                    }
-                }
+        val options = listOf(SystemTtsEngineInfo("", stringResource(R.string.book_tts_system_default))) + systemEngines
+        SettingsChoiceDialog(
+            title = stringResource(R.string.book_tts_system_engine),
+            options = options.map { eng ->
+                SettingsChoiceOption(
+                    value = eng.packageName,
+                    label = eng.label,
+                )
             },
-            confirmButton = {
-                TextButton(onClick = { showEnginePicker = false }) {
-                    Text(stringResource(R.string.action_cancel))
+            selected = settings.ttsSystemEnginePkg,
+            onSelect = { pkg ->
+                bookManager.updateReaderSettings {
+                    it.copy(
+                        ttsEngineType = TtsEngineType.System,
+                        ttsSystemEnginePkg = pkg,
+                        ttsSystemVoiceName = "",
+                    )
                 }
+                readAloud.applySettingsChanged(requeueAudio = true)
             },
+            onDismiss = { showEnginePicker = false },
         )
     }
 
@@ -578,27 +562,17 @@ private fun BookTtsManagerBody(
             ) {
                 item(key = "default_voice") {
                     val isDefault = settings.ttsSystemVoiceName.isBlank()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .quietClickable {
-                                bookManager.updateReaderSettings {
-                                    it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = "")
-                                }
-                                readAloud.applySettingsChanged(requeueAudio = true)
-                                showVoicePicker = false
+                    SettingsChoiceRow(
+                        label = stringResource(R.string.book_tts_system_voice_default),
+                        selected = isDefault,
+                        onClick = {
+                            bookManager.updateReaderSettings {
+                                it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = "")
                             }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.book_tts_system_voice_default),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RadioButton(selected = isDefault, onClick = null)
-                    }
+                            readAloud.applySettingsChanged(requeueAudio = true)
+                            showVoicePicker = false
+                        },
+                    )
                 }
                 if (filtered.isEmpty()) {
                     item(key = "no_voices") {
@@ -612,37 +586,18 @@ private fun BookTtsManagerBody(
                 } else {
                     items(filtered, key = { it.name }) { voice ->
                         val selected = settings.ttsSystemVoiceName == voice.name
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .quietClickable {
-                                    bookManager.updateReaderSettings {
-                                        it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = voice.name)
-                                    }
-                                    readAloud.applySettingsChanged(requeueAudio = true)
-                                    showVoicePicker = false
+                        SettingsChoiceRow(
+                            label = voice.displayName,
+                            supporting = voice.localeTag.takeIf { it.isNotBlank() },
+                            selected = selected,
+                            onClick = {
+                                bookManager.updateReaderSettings {
+                                    it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = voice.name)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = voice.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (voice.localeTag.isNotBlank()) {
-                                    Text(
-                                        text = voice.localeTag,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            RadioButton(selected = selected, onClick = null)
-                        }
+                                readAloud.applySettingsChanged(requeueAudio = true)
+                                showVoicePicker = false
+                            },
+                        )
                     }
                 }
             }
@@ -671,7 +626,9 @@ private fun BookTtsManagerBody(
                 )
             },
             confirmButton = {
-                TextButton(
+                SettingsPillButton(
+                    label = stringResource(R.string.book_tts_import),
+                    primary = true,
                     enabled = urlState.text.isNotBlank(),
                     onClick = {
                         val url = urlState.text.toString().trim()
@@ -692,14 +649,13 @@ private fun BookTtsManagerBody(
                             }
                         }
                     },
-                ) {
-                    Text(stringResource(R.string.book_tts_import))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showUrlImport = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showUrlImport = false },
+                )
             },
         )
     }
@@ -726,7 +682,9 @@ private fun BookTtsManagerBody(
                 )
             },
             confirmButton = {
-                TextButton(
+                SettingsPillButton(
+                    label = stringResource(R.string.book_tts_import),
+                    primary = true,
                     enabled = pasteState.text.isNotBlank(),
                     onClick = {
                         val raw = pasteState.text.toString()
@@ -745,14 +703,13 @@ private fun BookTtsManagerBody(
                             }
                         }
                     },
-                ) {
-                    Text(stringResource(R.string.book_tts_import))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showPasteImport = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showPasteImport = false },
+                )
             },
         )
     }
@@ -796,20 +753,21 @@ private fun BookTtsManagerBody(
             title = { Text(stringResource(R.string.book_sources_delete)) },
             text = { Text(stringResource(R.string.book_tts_http_delete_confirm, target.name)) },
             confirmButton = {
-                TextButton(
+                SettingsPillButton(
+                    label = stringResource(R.string.book_sources_delete),
+                    danger = true,
                     onClick = {
                         bookManager.removeHttpTts(target.id)
                         readAloud.applySettingsChanged(requeueAudio = true)
                         deleteTarget = null
                     },
-                ) {
-                    Text(stringResource(R.string.book_sources_delete), color = colors.error)
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { deleteTarget = null },
+                )
             },
         )
     }

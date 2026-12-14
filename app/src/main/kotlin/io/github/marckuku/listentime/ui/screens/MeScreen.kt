@@ -3,7 +3,6 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -13,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -24,7 +22,8 @@ import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.ui.Destination
-import io.github.marckuku.listentime.ui.components.quietSelectable
+import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
+import io.github.marckuku.listentime.ui.components.SettingsChoiceOption
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 @Composable
@@ -110,30 +109,20 @@ internal fun languageLabel(language: AppLanguage): String = stringResource(when 
     AppLanguage.English -> R.string.language_en
 })
 
-/** 语言: the three choices in a radio dialog, applied as one is picked. */
+/** 语言: the three choices in the shared v4.0 single-choice dialog, applied as one is picked. */
 @Composable
 internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Unit, onDismiss: () -> Unit) {
-    XmAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.setting_language)) },
-        text = {
-            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                AppLanguage.entries.forEach { option ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .quietSelectable(option == selected, role = Role.RadioButton, onClick = { onSelect(option) })
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = option == selected, onClick = null)
-                        Spacer(Modifier.width(16.dp))
-                        Text(languageLabel(option))
-                    }
-                }
-            }
+    SettingsChoiceDialog(
+        title = stringResource(R.string.setting_language),
+        options = AppLanguage.entries.map { option ->
+            SettingsChoiceOption(
+                value = option,
+                label = languageLabel(option),
+            )
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        selected = selected,
+        onSelect = onSelect,
+        onDismiss = onDismiss,
     )
 }
 

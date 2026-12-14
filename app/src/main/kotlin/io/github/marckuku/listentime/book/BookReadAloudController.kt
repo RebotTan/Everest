@@ -107,6 +107,7 @@ data class ReadAloudState(
     val pausedPositionMs: Long? = null,
     val chapterFinished: Boolean = false,
     val followPosition: Boolean = true,
+    val followRestoreNonce: Int = 0,
 ) {
     internal val timeline = NarrationTimeline(textLength, speechRate)
     val progress get() = if (timeline.durationMs > 0) positionMs().toFloat() / timeline.durationMs else 0f
@@ -371,10 +372,14 @@ class BookReadAloudController(
         }
     }
 
-    fun restoreFollow() {
+    fun restoreFollow(explicitReturn: Boolean = false) {
         val st = _state.value
-        if (st.isActive && !st.followPosition) {
-            _state.value = st.copy(followPosition = true)
+        if (!st.isActive) return
+        if (!st.followPosition || explicitReturn) {
+            _state.value = st.copy(
+                followPosition = true,
+                followRestoreNonce = if (explicitReturn) st.followRestoreNonce + 1 else st.followRestoreNonce,
+            )
         }
     }
 

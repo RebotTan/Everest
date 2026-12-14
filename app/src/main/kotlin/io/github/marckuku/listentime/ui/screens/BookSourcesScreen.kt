@@ -79,7 +79,9 @@ import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.XmMenu
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.quietToggleable
@@ -383,14 +385,18 @@ fun BookSourcesScreen(
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             },
             confirmButton = {
-                TextButton(enabled = urlInput.isNotBlank() && !importing, onClick = ::submitUrl) {
-                    Text(stringResource(R.string.book_import_sources))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.book_import_sources),
+                    primary = true,
+                    enabled = urlInput.isNotBlank() && !importing,
+                    onClick = ::submitUrl,
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showUrlDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showUrlDialog = false },
+                )
             },
         )
     }
@@ -415,7 +421,9 @@ fun BookSourcesScreen(
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             },
             confirmButton = {
-                TextButton(
+                SettingsPillButton(
+                    label = stringResource(R.string.book_import_sources),
+                    primary = true,
                     enabled = textInput.isNotBlank() && !importing,
                     onClick = {
                         val raw = textInput
@@ -431,14 +439,13 @@ fun BookSourcesScreen(
                             }
                         }
                     },
-                ) {
-                    Text(stringResource(R.string.book_import_sources))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showPasteDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showPasteDialog = false },
+                )
             },
         )
     }
@@ -449,19 +456,20 @@ fun BookSourcesScreen(
             title = { Text(stringResource(R.string.book_sources_delete)) },
             text = { Text(stringResource(R.string.book_sources_delete_confirm, target.bookSourceName)) },
             confirmButton = {
-                TextButton(
+                SettingsPillButton(
+                    label = stringResource(R.string.book_sources_delete),
+                    danger = true,
                     onClick = {
                         bookManager.removeSource(target.bookSourceUrl)
                         deleteCandidate = null
                     },
-                ) {
-                    Text(stringResource(R.string.book_sources_delete), color = MaterialTheme.colorScheme.error)
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { deleteCandidate = null },
+                )
             },
         )
     }

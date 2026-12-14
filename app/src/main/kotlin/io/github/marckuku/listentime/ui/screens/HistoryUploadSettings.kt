@@ -2,7 +2,6 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,11 +46,18 @@ internal fun SplicedGroupScope.historyUploadItems(uploader: HistoryUploader) {
                 title = { Text(stringResource(R.string.history_upload_confirm_title)) },
                 text = { Text(stringResource(R.string.history_upload_confirm_body)) },
                 confirmButton = {
-                    TextButton(onClick = { confirm = false; uploader.setEnabled(true) }) {
-                        Text(stringResource(R.string.history_upload_enable))
-                    }
+                    SettingsPillButton(
+                        label = stringResource(R.string.history_upload_enable),
+                        primary = true,
+                        onClick = { confirm = false; uploader.setEnabled(true) },
+                    )
                 },
-                dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.action_cancel)) } },
+                dismissButton = {
+                    SettingsPillButton(
+                        label = stringResource(R.string.action_cancel),
+                        onClick = { confirm = false },
+                    )
+                },
             )
         }
     }
