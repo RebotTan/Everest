@@ -121,19 +121,21 @@ object ReadAloudTextSplitter {
             val chunks = splitLongParagraph(para)
             var innerOffset = 0
             for (chunk in chunks) {
+                // A split may have trimmed spaces. Keep offsets in the original paragraph for time seeks.
+                val start = para.indexOf(chunk, innerOffset).takeIf { it >= 0 } ?: innerOffset
                 if (hasSpeakableContent(chunk)) {
                     out.add(
                         ReadAloudUtterance(
                             index = seq++,
                             paraIndex = paraIdx,
-                            charOffset = runningOffset + innerOffset,
+                            charOffset = runningOffset + start,
                             text = chunk,
                         ),
                     )
                 }
-                innerOffset += chunk.length
+                innerOffset = start + chunk.length
             }
-            // Account for default 2-space indent + newline in BookReaderScreen's runningOffset calculation
+            // One separator between normalized paragraphs.
             runningOffset += para.length + 1
         }
         return out
@@ -170,6 +172,7 @@ object ReadAloudTextSplitter {
                 }
             }
             if (cut < 0) cut = limit
+            if (para[cut].isLowSurrogate() && para[cut - 1].isHighSurrogate()) cut--
             val piece = para.substring(start, cut).trim()
             if (piece.isNotEmpty()) result.add(piece)
             start = cut

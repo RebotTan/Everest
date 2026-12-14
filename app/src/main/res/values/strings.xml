@@ -45,8 +45,8 @@
     <string name="player_download">Download</string>
     <string name="player_speed_reset">Reset to 1×</string>
     <string name="player_speed_scope_tag">Album only</string>
-    <string name="player_speed_step_down" translatable="false">−0.05</string>
-    <string name="player_speed_step_up" translatable="false">+0.05</string>
+    <string name="player_speed_step_down" translatable="false">−%1$s</string>
+    <string name="player_speed_step_up" translatable="false">+%1$s</string>
     <string name="player_speed_scope">Remembered for this album only. Other albums keep their own speed, and one you haven\u2019t adjusted plays at 1×.</string>
     <string name="player_volume">Volume</string>
     <string name="player_volume_value">%1$d%%</string>
@@ -999,15 +999,16 @@
 
     <!-- Novel Read-Aloud / TTS -->
     <string name="book_reader_read_aloud">Listen</string>
+    <string name="narration_chapter_short">Chapter</string>
+    <string name="narration_chapter_end">Pause at the end of this chapter</string>
+    <string name="narration_network_voice">Network voice</string>
+    <string name="narration_paragraph">Paragraph %1$d of %2$d</string>
     <string name="narration_text">Text</string>
     <string name="narration_voice">Voice</string>
     <string name="narration_read">Read</string>
-    <string name="narration_timer">Timer</string>
     <string name="narration_expand">Expand read-aloud controls</string>
     <string name="narration_locate">Current paragraph</string>
-    <string name="narration_percent">%1$d%%</string>
     <string name="narration_options">Reading options</string>
-    <string name="narration_paragraph">Paragraph %1$d of %2$d</string>
     <string name="book_tts_title">Read aloud</string>
     <string name="book_tts_settings_title">Read aloud &amp; HTTP TTS</string>
     <string name="book_tts_engine_system">System voice</string>

@@ -129,20 +129,25 @@ private class SessionPlayer(
         return builder.build()
     }
 
-    // Expose one chapter, never the HTTP engine's individual clips or a made-up seekable timeline.
+    // Both TTS engines expose one estimated chapter timeline. Never expose an individual HTTP clip.
     private fun narrationState(now: NowPlaying, item: io.github.marckuku.listentime.core.model.PlaybackItem): State {
         val commands = Player.Commands.Builder()
             .addAll(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP, Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
                 Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_AUDIO_ATTRIBUTES)
+        if (now.canSeek) commands.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         if (now.previous != null) commands.addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
         if (now.next != null) commands.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         val metadata = MediaMetadata.Builder().setTitle(item.title).setArtist(item.subtitle)
             .setArtworkUri(item.coverUrl?.let(android.net.Uri::parse)).build()
         val media = MediaItem.Builder().setMediaId(item.key).setMediaMetadata(metadata).build()
-        val chapter = MediaItemData.Builder(item.key).setMediaItem(media).setMediaMetadata(metadata).build()
+        val chapter = MediaItemData.Builder(item.key).setMediaItem(media).setMediaMetadata(metadata)
+            .setIsSeekable(now.canSeek)
+            .apply { if (now.durationMs > 0) setDurationUs(now.durationMs * 1000) }
+            .build()
         return State.Builder().setAvailableCommands(commands.build())
             .setAudioAttributes(SpeechAttributes)
             .setPlaylist(listOf(chapter)).setCurrentMediaItemIndex(0)
+            .setContentPositionMs(now.positionMs)
             .setPlayWhenReady(now.wantsToPlay, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(if (now.phase == PlaybackPhase.Preparing) Player.STATE_BUFFERING else Player.STATE_READY)
             .build()
@@ -161,7 +166,12 @@ private class SessionPlayer(
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> arbiter.next()
             // Like a player's previous key: restart an episode that is under way, go back from its beginning.
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> arbiter.previous()
-            else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+            else -> {
+                if (arbiter.nowPlaying.value.holder != PlaybackHolder.Narration) {
+                    return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+                }
+                if (seekCommand == Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) arbiter.seekNarration(positionMs)
+            }
         }
         return Futures.immediateVoidFuture()
     }

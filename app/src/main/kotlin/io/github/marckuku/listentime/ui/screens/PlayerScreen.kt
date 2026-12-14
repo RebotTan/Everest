@@ -544,13 +544,13 @@ private fun PlayerControls(
     onAccounts: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        EpisodeHeading(episode, onOpenAlbum)
+        PlayerHeading(episode.title, episode.subtitle, R.string.player_view_album, onOpenAlbum)
         EpisodeActions(library, download, onOpenBookmarks, state.canSeek, onMore, Modifier.padding(top = 4.dp))
         SeekBar(state, playback::seekTo, Modifier.padding(top = 4.dp))
         TransportControls(state, queue, playback, Modifier.padding(top = 8.dp))
         PlaybackErrors(state, queue, onAccounts)
         ListeningTools(
-            queue = queue,
+            hasQueue = queue.items.isNotEmpty(),
             speed = speed,
             sleep = sleep,
             onOpenQueue = onOpenQueue,
@@ -561,23 +561,23 @@ private fun PlayerControls(
     }
 }
 
-/** The episode title, then the album name, which opens the album. */
+/** Left-aligned title and linked parent title shared by episodes and narrated chapters. */
 @Composable
-private fun EpisodeHeading(episode: PlaybackSelection, onOpenAlbum: () -> Unit) {
+internal fun PlayerHeading(title: String, subtitle: String, @StringRes action: Int, onOpen: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         Text(
-            episode.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+            title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        if (episode.subtitle.isNotBlank() && episode.subtitle != episode.title) {
+        if (subtitle.isNotBlank() && subtitle != title) {
             Row(
                 Modifier.heightIn(min = 40.dp).clip(MaterialTheme.shapes.small)
-                    .clickable(onClickLabel = stringResource(R.string.player_view_album), onClick = onOpenAlbum),
+                    .clickable(onClickLabel = stringResource(action), onClick = onOpen),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    episode.subtitle, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
+                    subtitle, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
@@ -599,20 +599,20 @@ private fun EpisodeActions(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier.fillMaxWidth()) {
-        EpisodeAction(
+        PlayerAction(
             if (library.favorite == true) XmIcons.Filled.Favorite else XmIcons.Outlined.FavoriteBorder,
             R.string.player_favorite, library.onFavorite, enabled = library.available && library.favorite != null,
         )
-        EpisodeAction(XmIcons.Outlined.BookmarkAdd, R.string.player_bookmarks, onOpenBookmarks, enabled = bookmarksAvailable)
+        PlayerAction(XmIcons.Outlined.BookmarkAdd, R.string.player_bookmarks, onOpenBookmarks, enabled = bookmarksAvailable)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             DownloadButton(download.task, download.onDownload, download.onPause, download.onResume)
         }
-        EpisodeAction(XmIcons.Outlined.MoreHoriz, R.string.player_more, onMore)
+        PlayerAction(XmIcons.Outlined.MoreHoriz, R.string.player_more, onMore)
     }
 }
 
 @Composable
-private fun RowScope.EpisodeAction(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit, enabled: Boolean = true) {
+internal fun RowScope.PlayerAction(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit, enabled: Boolean = true) {
     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
         IconButton(
             onClick = onClick,
@@ -641,7 +641,6 @@ internal fun PlayerSeekBar(
     trackId: Any?,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    progressLabel: (@Composable (Float) -> String)? = null,
 ) {
     val duration = durationMs.coerceAtLeast(0L)
     var dragging by remember(trackId, enabled) { mutableStateOf<Float?>(null) }
@@ -650,7 +649,7 @@ internal fun PlayerSeekBar(
     val played = if (duration > 0) positionMs.toFloat() / duration else 0f
     val fraction = (dragging ?: played).coerceIn(0f, 1f)
     val shownMs = dragging?.let { (it * duration).toLong() } ?: positionMs
-    val time = progressLabel?.invoke(fraction) ?: "${formatDuration(shownMs / 1000.0)} / ${formatDuration(duration / 1000.0)}"
+    val time = "${formatDuration(shownMs / 1000.0)} / ${formatDuration(duration / 1000.0)}"
     val seek by rememberUpdatedState(onSeek)
     val total by rememberUpdatedState(duration)
     // The pill's centre travels the bar, so it never hangs over either end.
@@ -737,9 +736,9 @@ private fun TransportControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SeekButton(forward = false, enabled = state.canSeek, onClick = playback::skipBack)
-        EpisodeButton(forward = false, enabled = canChange, onClick = playback::previousEpisode)
+        PlayerSkipButton(forward = false, enabled = canChange, onClick = playback::previousEpisode)
         MainPlaybackButton(state, queue.isLoading, playback::toggle)
-        EpisodeButton(forward = true, enabled = canChange && queue.hasNext, onClick = playback::nextEpisode)
+        PlayerSkipButton(forward = true, enabled = canChange && queue.hasNext, onClick = playback::nextEpisode)
         SeekButton(forward = true, enabled = state.canSeek, onClick = playback::skipForward)
     }
 }
@@ -769,23 +768,26 @@ private fun PlaybackErrors(state: PlaybackState, queue: PlaybackQueueState, onAc
  * Queue, speed and sleep timer, each an icon over its label. Non-default speed and active timers are highlighted.
  */
 @Composable
-private fun ListeningTools(
-    queue: PlaybackQueueState,
+internal fun ListeningTools(
+    hasQueue: Boolean,
     speed: Float,
     sleep: SleepTimerState,
     onOpenQueue: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenSleep: () -> Unit,
     modifier: Modifier = Modifier,
+    @StringRes queueLabel: Int = R.string.player_queue,
+    @StringRes speedLabelRes: Int = R.string.player_speed,
+    @StringRes endLabel: Int = R.string.player_sleep_episode_end_short,
+    queueIcon: ImageVector = XmIcons.Outlined.QueueMusic,
 ) {
-    val hasQueue = queue.items.isNotEmpty()
     val sleepLabel = sleep.remainingMs?.let { formatDuration(it / 1000.0) }
-        ?: stringResource(if (sleep.atEpisodeEnd) R.string.player_sleep_episode_end_short else R.string.player_sleep)
+        ?: stringResource(if (sleep.atEpisodeEnd) endLabel else R.string.player_sleep)
     Row(modifier.fillMaxWidth()) {
-        ToolButton(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue), onOpenQueue, enabled = hasQueue)
+        ToolButton(queueIcon, stringResource(queueLabel), onOpenQueue, enabled = hasQueue)
         ToolButton(
             XmIcons.Outlined.Speed,
-            if (speed == 1f) stringResource(R.string.player_speed)
+            if (speed == 1f) stringResource(speedLabelRes)
             else stringResource(R.string.player_speed_value, speedLabel(speed)),
             onOpenSpeed,
             highlighted = speed != 1f,
@@ -800,7 +802,7 @@ private fun ListeningTools(
 }
 
 @Composable
-internal fun RowScope.ToolButton(
+private fun RowScope.ToolButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
@@ -832,11 +834,14 @@ internal fun RowScope.ToolButton(
 }
 
 @Composable
-private fun EpisodeButton(forward: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun PlayerSkipButton(
+    forward: Boolean, enabled: Boolean, onClick: () -> Unit,
+    @StringRes label: Int = if (forward) R.string.player_next_episode else R.string.player_previous_episode,
+) {
     IconButton(onClick, Modifier.size(48.dp), enabled = enabled) {
         Icon(
             if (forward) XmIcons.Filled.SkipNext else XmIcons.Filled.SkipPrevious,
-            stringResource(if (forward) R.string.player_next_episode else R.string.player_previous_episode),
+            stringResource(label),
             Modifier.size(36.dp),
         )
     }
@@ -854,6 +859,34 @@ private fun PlayerActionsSheet(
     onOpenVolume: () -> Unit,
     canGoToStart: Boolean,
     onGoToStart: () -> Unit,
+) {
+    PlayerMoreSheet(onDismiss) { choose ->
+        MoreRow(XmIcons.Outlined.Album, R.string.player_view_album, { choose(onOpenAlbum) })
+        MoreRow(XmIcons.Outlined.Person, R.string.player_view_anchor, { choose(onOpenAnchor) })
+        MoreRow(
+            XmIcons.Outlined.ContentCut, R.string.player_skip_title, { choose(onOpenSkip) },
+            supporting = if (skip.isOff) stringResource(R.string.player_skip_off)
+            else stringResource(R.string.player_skip_value, skip.introSeconds, skip.outroSeconds),
+            highlighted = !skip.isOff,
+        )
+        MoreRow(
+            if (muted) XmIcons.Outlined.VolumeOff else XmIcons.Outlined.VolumeUp,
+            R.string.player_volume, { choose(onOpenVolume) },
+            supporting = if (muted) stringResource(R.string.player_volume_muted)
+            else stringResource(R.string.player_volume_value, volumePercent(volume)),
+            highlighted = muted || volume != 1f,
+        )
+        MoreRow(
+            XmIcons.Filled.Replay, R.string.player_go_to_start, { choose(onGoToStart) },
+            enabled = canGoToStart, chevron = false,
+        )
+    }
+}
+
+@Composable
+internal fun PlayerMoreSheet(
+    onDismiss: () -> Unit,
+    content: @Composable (choose: (() -> Unit) -> Unit) -> Unit,
 ) {
     val sheet = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -894,25 +927,7 @@ private fun PlayerActionsSheet(
                 Modifier.padding(horizontal = 8.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
-            MoreRow(XmIcons.Outlined.Album, R.string.player_view_album, { select(onOpenAlbum) })
-            MoreRow(XmIcons.Outlined.Person, R.string.player_view_anchor, { select(onOpenAnchor) })
-            MoreRow(
-                XmIcons.Outlined.ContentCut, R.string.player_skip_title, { select(onOpenSkip) },
-                supporting = if (skip.isOff) stringResource(R.string.player_skip_off)
-                else stringResource(R.string.player_skip_value, skip.introSeconds, skip.outroSeconds),
-                highlighted = !skip.isOff,
-            )
-            MoreRow(
-                if (muted) XmIcons.Outlined.VolumeOff else XmIcons.Outlined.VolumeUp,
-                R.string.player_volume, { select(onOpenVolume) },
-                supporting = if (muted) stringResource(R.string.player_volume_muted)
-                else stringResource(R.string.player_volume_value, volumePercent(volume)),
-                highlighted = muted || volume != 1f,
-            )
-            MoreRow(
-                XmIcons.Filled.Replay, R.string.player_go_to_start, { select(onGoToStart) },
-                enabled = canGoToStart, chevron = false,
-            )
+            content(::select)
         }
 
     }
@@ -1056,10 +1071,10 @@ internal val PlayerPagePadding = 24.dp
 private val MinCover = 160.dp
 private val MaxCover = 400.dp
 private val CoverGap = 16.dp
-private val CoverElevation = 12.dp
+internal val CoverElevation = 12.dp
 // The transport keeps clear of the bottom edge; the sheet already adds the navigation bar inset.
 internal val PlayerBottomPadding = 48.dp
-private const val PausedCoverScale = 0.9f
+internal const val PausedCoverScale = 0.9f
 
 private val SeekBarHeight = 40.dp
 private val SeekTrackHeight = 3.dp

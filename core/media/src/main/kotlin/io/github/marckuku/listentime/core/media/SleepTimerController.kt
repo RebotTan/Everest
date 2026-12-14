@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 /**
  * Owns audiobook sleep-timer countdowns and "pause at episode end" state independently from the player state machine.
  */
-internal class SleepTimerController(
+class SleepTimerController(
     private val readMinutes: () -> Int,
     private val saveMinutes: (Int) -> Unit,
     private val scope: CoroutineScope,

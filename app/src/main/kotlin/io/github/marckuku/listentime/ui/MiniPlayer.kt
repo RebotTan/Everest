@@ -59,6 +59,7 @@ import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.media.NowPlaying
+import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.ui.components.Cover
@@ -298,7 +299,7 @@ fun MiniPlayer(
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                 } else if (active) IconButton(onClick = onQueue) {
-                    if (now.textProgress != null) Icon(XmIcons.Outlined.MenuBook, stringResource(R.string.book_reader_toc))
+                    if (now.holder == PlaybackHolder.Narration) Icon(XmIcons.Outlined.Toc, stringResource(R.string.book_reader_toc))
                     else Icon(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue))
                 }
             }

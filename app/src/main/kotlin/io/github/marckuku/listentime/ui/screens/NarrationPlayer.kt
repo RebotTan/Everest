@@ -7,7 +7,13 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.marckuku.listentime.ui.components.SettlingPager
+import io.github.marckuku.listentime.ui.components.PlayingMarkSize
+import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.core.designsystem.XmLayout
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,23 +25,24 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.book.*
+import io.github.marckuku.listentime.book.BookReadAloudController
+import io.github.marckuku.listentime.book.ReadAloudPhase
+import io.github.marckuku.listentime.book.ReadAloudState
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.NowPlaying
+import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.ui.components.DetailArtworkBackdrop
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
 internal fun NarrationPlayer(
@@ -50,6 +57,8 @@ internal fun NarrationPlayer(
     val state by controller.state.collectAsStateWithLifecycle()
     val settings by manager.readerSettings.collectAsStateWithLifecycle()
     val book = controller.currentBook ?: return
+    val timer = controller.sleepTimer
+    val sleep by timer.state.collectAsStateWithLifecycle()
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
@@ -79,36 +88,46 @@ internal fun NarrationPlayer(
                     label = { stringResource(if (it == 0) R.string.player_page_playing else R.string.narration_text) },
                     onMinimize = { close() },
                     onPage = { scope.launch { if (animated) pager.animateScrollToPage(it) else pager.scrollToPage(it) } },
-                    trailing = {
+                    trailing = if (pager.currentPage == 1) ({
                         IconButton(onClick = { tool = NarrationTool.Reading }) {
-                            Icon(XmIcons.Outlined.MoreHoriz, stringResource(R.string.player_more))
+                            Icon(XmIcons.Outlined.Tune, stringResource(R.string.narration_options))
                         }
-                    },
+                    }) else null,
                 )
                 val controls: @Composable () -> Unit = {
-                    NarrationControls(state, now, settings.ttsSpeechRate, controller, { tool = it }) {
+                    NarrationControls(state, now, settings.ttsSpeechRate, sleep, controller, { tool = it }) {
                         close {
                             val current = controller.state.value
                             onRead(book.copy(durChapterIndex = current.chapterIndex, durChapterPos = current.charOffset))
                         }
                     }
                 }
-                HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+                SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                     if (page == 0) {
                         PlayerLayout(
                             cover = {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    BookCover(book.name, book.coverUrl, Modifier.fillMaxHeight().aspectRatio(.75f),
-                                        cornerRadius = 16.dp, elevation = 6.dp, author = book.author)
+                                    val scale by animateFloatAsState(
+                                        if (now.wantsToPlay) 1f else PausedCoverScale,
+                                        if (animated) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+                                        label = "narrationCover",
+                                    )
+                                    BookCover(book.name, book.coverUrl,
+                                        Modifier.fillMaxHeight().aspectRatio(.75f).graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                        },
+                                        cornerRadius = 16.dp, elevation = CoverElevation, author = book.author)
                                 }
                             },
                             controls = controls,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else PlayerPageFrame {
-                        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                        Column(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding)) {
                             NarrationText(state, controller, Modifier.weight(1f))
                             NarrationTransport(now, controller, state)
+                            Spacer(Modifier.height(PlayerBottomPadding))
                         }
                     }
                 }
@@ -119,6 +138,20 @@ internal fun NarrationPlayer(
             null -> Unit
             NarrationTool.Contents -> NarrationQueue(controller, dismiss)
             NarrationTool.Manager -> BookTtsManagerSheet(manager, controller, dismiss)
+            NarrationTool.Speed -> PlayerSpeedSheet(
+                speed = settings.ttsSpeechRate, scope = null, narration = true, onDismiss = dismiss,
+                onSpeed = { rate ->
+                    manager.updateReaderSettings { it.copy(ttsSpeechRate = rate) }
+                    controller.applySettingsChanged()
+                },
+            )
+            NarrationTool.Timer -> PlayerSleepSheet(
+                timer = sleep, initialMinutes = timer.lastMinutes(),
+                onMinutes = timer::start, onEpisodeEnd = timer::stopAtEpisodeEnd,
+                onOff = timer::cancel, onDismiss = dismiss, onAddMinutes = { timer.extend(it) },
+                endPreset = R.string.book_tts_sleep_chapter, endStatus = R.string.narration_chapter_end,
+            )
+            NarrationTool.More -> NarrationMoreSheet(controller, now.canSeek, { tool = it }, dismiss)
             else -> NarrationToolSheet(selected, manager, controller, { tool = NarrationTool.Manager }, dismiss)
         }
     }
@@ -129,73 +162,56 @@ private fun NarrationControls(
     state: ReadAloudState,
     now: NowPlaying,
     speed: Float,
+    sleep: SleepTimerState,
     controller: BookReadAloudController,
     onTool: (NarrationTool) -> Unit,
     onRead: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(state.chapterTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        Text(state.bookName, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onRead) {
-                Icon(XmIcons.Outlined.MenuBook, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.narration_read))
-            }
-            TextButton(onClick = controller::stop) {
-                Icon(XmIcons.Outlined.Close, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.book_tts_stop))
-            }
+    Column(Modifier.fillMaxWidth()) {
+        PlayerHeading(state.chapterTitle, state.bookName, R.string.narration_read, onRead)
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            PlayerAction(XmIcons.Outlined.MenuBook, R.string.narration_read, onRead)
+            PlayerAction(XmIcons.Outlined.RecordVoiceOver, R.string.narration_voice, { onTool(NarrationTool.Voice) })
+            PlayerAction(XmIcons.Outlined.Close, R.string.book_tts_stop, controller::stop)
+            PlayerAction(XmIcons.Outlined.MoreHoriz, R.string.player_more, { onTool(NarrationTool.More) })
         }
-        if (state.phase == ReadAloudPhase.Error) {
-            Text(stringResource(R.string.book_tts_error), color = colors.error)
-        } else if (state.paraIndex >= 0) {
-            Text(stringResource(R.string.narration_paragraph, state.paraIndex + 1, state.paragraphs.size),
-                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-        }
-        PlayerSeekBar(
-            state.charOffset.toLong(), state.textLength.toLong(), state.textLength > 0,
-            now.item?.key, { controller.seekToFraction(it.toFloat() / state.textLength.coerceAtLeast(1)) },
-            progressLabel = { stringResource(R.string.narration_percent, (it * 100).roundToInt()) },
-        )
         NarrationTransport(now, controller, state)
-        val timer = when (state.sleepMode) {
-            ReadAloudSleepMode.Off -> stringResource(R.string.narration_timer)
-            ReadAloudSleepMode.EndOfChapter -> stringResource(R.string.book_tts_sleep_chapter)
-            ReadAloudSleepMode.Minutes -> stringResource(R.string.book_tts_sleep_minutes, (state.sleepRemainingMs + 59999) / 60000)
+        if (state.phase == ReadAloudPhase.Error) {
+            Text(stringResource(R.string.book_tts_error), color = MaterialTheme.colorScheme.error)
         }
-        Row(Modifier.fillMaxWidth()) {
-            ToolButton(XmIcons.Outlined.Toc, stringResource(R.string.book_reader_toc), { onTool(NarrationTool.Contents) })
-            ToolButton(XmIcons.Outlined.Speed, stringResource(R.string.player_speed_value, speedLabel(speed)),
-                { onTool(NarrationTool.Speed) }, speed != 1f)
-            ToolButton(XmIcons.Outlined.VolumeUp, stringResource(R.string.narration_voice), { onTool(NarrationTool.Voice) })
-            ToolButton(XmIcons.Outlined.Timer, timer, { onTool(NarrationTool.Timer) }, state.sleepMode != ReadAloudSleepMode.Off)
-        }
+        ListeningTools(
+            hasQueue = state.totalChapters > 0, speed = speed, sleep = sleep,
+            onOpenQueue = { onTool(NarrationTool.Contents) },
+            onOpenSpeed = { onTool(NarrationTool.Speed) },
+            onOpenSleep = { onTool(NarrationTool.Timer) },
+            modifier = Modifier.padding(top = 16.dp),
+            queueLabel = R.string.book_reader_toc, queueIcon = XmIcons.Outlined.Toc,
+            speedLabelRes = R.string.book_tts_speed, endLabel = R.string.narration_chapter_short,
+        )
     }
 }
 
 @Composable
 private fun NarrationTransport(now: NowPlaying, controller: BookReadAloudController, state: ReadAloudState) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = controller::previousChapter, enabled = now.previous != null) {
-            Icon(XmIcons.Filled.SkipPrevious, stringResource(R.string.book_reader_prev_chapter))
+    PlayerSeekBar(
+        positionMs = now.positionMs, durationMs = now.durationMs, enabled = now.canSeek,
+        trackId = now.item?.key, onSeek = controller::seekTo, modifier = Modifier.padding(top = 4.dp),
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = controller::previousParagraph, modifier = Modifier.size(48.dp),
+            enabled = state.totalUtterances > 0 && (now.previous != null || state.paraIndex >= 0)) {
+            Icon(XmIcons.Filled.KeyboardArrowUp, stringResource(R.string.book_tts_prev_para), Modifier.size(32.dp))
         }
-        IconButton(onClick = controller::previousParagraph, enabled = state.totalUtterances > 0 &&
-            (now.previous != null || state.paraIndex >= 0)) {
-            Icon(XmIcons.Filled.KeyboardArrowUp, stringResource(R.string.book_tts_prev_para))
-        }
-        PlayerPlayButton(now.phase, now.wantsToPlay, false, controller::togglePlayPause, 64.dp)
-        IconButton(onClick = controller::nextParagraph, enabled = state.totalUtterances > 0 &&
-            (now.next != null || state.paraIndex < state.paragraphs.lastIndex)) {
-            Icon(XmIcons.Filled.KeyboardArrowDown, stringResource(R.string.book_tts_next_para))
-        }
-        IconButton(onClick = controller::nextChapter, enabled = now.next != null) {
-            Icon(XmIcons.Filled.SkipNext, stringResource(R.string.book_reader_next_chapter))
+        PlayerSkipButton(false, now.previous != null, controller::previousChapter, R.string.book_reader_prev_chapter)
+        PlayerPlayButton(now.phase, now.wantsToPlay, false, controller::togglePlayPause)
+        PlayerSkipButton(true, now.next != null, controller::nextChapter, R.string.book_reader_next_chapter)
+        IconButton(onClick = controller::nextParagraph, modifier = Modifier.size(48.dp),
+            enabled = state.totalUtterances > 0 && (now.next != null || state.paraIndex < state.paragraphs.lastIndex)) {
+            Icon(XmIcons.Filled.KeyboardArrowDown, stringResource(R.string.book_tts_next_para), Modifier.size(32.dp))
         }
     }
 }
@@ -216,8 +232,17 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
     }
     Box(modifier.fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 24.dp)) {
-            item { Text(state.chapterTitle, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 16.dp)) }
-            if (state.phase == ReadAloudPhase.Error) item { Text(stringResource(R.string.book_tts_error)) }
+            item {
+                Column(Modifier.padding(bottom = 16.dp)) {
+                    Text(state.chapterTitle, style = MaterialTheme.typography.headlineSmall)
+                    if (state.phase == ReadAloudPhase.Error) {
+                        Text(stringResource(R.string.book_tts_error), color = MaterialTheme.colorScheme.error)
+                    } else if (state.paraIndex in state.paragraphs.indices) {
+                        Text(stringResource(R.string.narration_paragraph, state.paraIndex + 1, state.paragraphs.size),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             items(state.paragraphs.size) { index ->
                 val current = state.paraIndex == index
                 Text(state.paragraphs[index],
@@ -241,32 +266,48 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
 internal fun NarrationQueue(controller: BookReadAloudController, onDismiss: () -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
     val chapters = controller.currentChapters
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = (state.chapterIndex - 2).coerceAtLeast(0))
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = state.chapterIndex)
     val scope = rememberCoroutineScope()
-    BookPanelSheet(onDismiss = onDismiss) {
-        BookCompactHeader(stringResource(R.string.book_reader_toc), state.bookName) {
-            IconButton(onClick = { scope.launch { list.scrollToItem(state.chapterIndex) } }) {
-                Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.book_reader_toc))
+    val sheet = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    XmSheet(
+        onDismissRequest = onDismiss, sheetState = sheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets.safeDrawing },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) {
+                SheetHeader(stringResource(R.string.book_reader_toc)) {
+                    IconButton(onClick = { scope.launch { list.scrollToItem(state.chapterIndex) } }) {
+                        Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
+                    }
+                }
             }
-        }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), state = list) {
-            items(chapters.size) { index ->
-                val chapter = chapters[index]
-                val current = index == state.chapterIndex
-                Row(Modifier.fillMaxWidth().semantics { selected = current }.clickable(enabled = !chapter.isVolume) {
-                    controller.jumpToChapter(index)
-                    onDismiss()
-                }.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (current && state.isSpeaking) PlayingBars(Modifier.size(18.dp))
-                    else if (current) Icon(XmIcons.Filled.Pause, null, Modifier.size(18.dp))
-                    else Spacer(Modifier.width(18.dp))
-                    Text(chapter.title, Modifier.padding(10.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = when {
-                            current -> MaterialTheme.colorScheme.primary
-                            chapter.isVolume -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> MaterialTheme.colorScheme.onSurface
-                        }, fontWeight = if (current || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal)
+            LazyColumn(
+                Modifier.fillMaxWidth().fillMaxHeight(.6f), state = list,
+                contentPadding = PaddingValues(bottom = XmLayout.ItemGap),
+            ) {
+                items(chapters.size) { index ->
+                    val chapter = chapters[index]
+                    val current = index == state.chapterIndex
+                    ListItem(
+                        onClick = { controller.jumpToChapter(index); onDismiss() },
+                        enabled = !chapter.isVolume,
+                        modifier = Modifier.fillMaxWidth().semantics { selected = current },
+                        leadingContent = {
+                            when {
+                                current && state.isSpeaking -> PlayingBars(Modifier.size(PlayingMarkSize))
+                                current -> Icon(XmIcons.Filled.Pause, stringResource(R.string.book_tts_paused), Modifier.size(PlayingMarkSize))
+                                !chapter.isVolume -> Text((index + 1).toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    ) {
+                        Text(chapter.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            color = if (current) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            fontWeight = if (current || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal)
+                    }
                 }
             }
         }

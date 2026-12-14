@@ -37,6 +37,7 @@ interface NarrationPlayback {
     fun previousChapter()
     fun nextChapter()
     fun restartChapter()
+    fun seekTo(positionMs: Long)
 }
 
 /**
@@ -60,9 +61,8 @@ data class NowPlaying(
      */
     val previous: PlaybackItem? = null,
     val next: PlaybackItem? = null,
-    val textProgress: Float? = null,
 ) {
-    val progress: Float get() = textProgress ?: if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val progress: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val active: Boolean get() = item != null
 }
 
@@ -243,6 +243,10 @@ class PlaybackArbiter(
         }
     }
 
+    internal fun seekNarration(positionMs: Long) {
+        if (narration.active && nowPlaying.value.canSeek) narration.seekTo(positionMs)
+    }
+
     fun seekToStart() {
         if (narration.active) return narration.restartChapter()
         if (songHolds()) songs.seekTo(0) else episodes.seekTo(0)
@@ -267,7 +271,7 @@ class PlaybackArbiter(
 
     internal val commits = combine(nowPlaying, songs.queue, episodes.queue) { now, _, _ ->
         // Chapter and phase changes must invalidate the session even when ExoPlayer is idle (system TTS).
-        val chapter = if (now.holder == PlaybackHolder.Narration) now.copy(textProgress = null) else null
+        val chapter = if (now.holder == PlaybackHolder.Narration) now else null
         SessionChange(now.holder, hasNext(), isTransitioning(), chapter)
     }
 

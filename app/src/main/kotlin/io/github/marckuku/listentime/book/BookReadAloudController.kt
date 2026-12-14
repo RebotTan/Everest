@@ -10,12 +10,14 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
+import io.github.marckuku.listentime.core.media.SleepTimerController
 import io.github.marckuku.listentime.core.media.NarrationPlayback
 import io.github.marckuku.listentime.core.media.NowPlaying
 import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.model.PlaybackItem
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import android.speech.tts.TextToSpeech
@@ -59,8 +61,6 @@ import androidx.media3.common.AudioAttributes as Media3AudioAttributes
 
 enum class ReadAloudPhase { Idle, Loading, Speaking, Paused, Error }
 
-enum class ReadAloudSleepMode { Off, Minutes, EndOfChapter }
-
 data class SystemTtsEngineInfo(
     val packageName: String,
     val label: String,
@@ -97,10 +97,21 @@ data class ReadAloudState(
     val engineType: TtsEngineType = TtsEngineType.System,
     val engineLabel: String = "",
     val errorMessage: String? = null,
-    val sleepMode: ReadAloudSleepMode = ReadAloudSleepMode.Off,
-    val sleepRemainingMs: Long = 0L,
+    val speechRate: Float = 1f,
+    val speechStartedAt: Long = 0L,
+    val pausedPositionMs: Long? = null,
+    val chapterFinished: Boolean = false,
 ) {
-    val progress get() = (charOffset.toFloat() / textLength.coerceAtLeast(1)).coerceIn(0f, 1f)
+    internal val timeline = NarrationTimeline(textLength, speechRate)
+    val progress get() = if (timeline.durationMs > 0) positionMs().toFloat() / timeline.durationMs else 0f
+
+    /** Interpolate within this utterance only. Never run ahead into an unprepared paragraph. */
+    fun positionMs(): Long {
+        val start = timeline.timeAt(charOffset)
+        if (phase != ReadAloudPhase.Speaking || paraIndex < 0) return pausedPositionMs ?: start
+        val elapsed = (SystemClock.elapsedRealtime() - speechStartedAt).coerceAtLeast(0)
+        return (start + elapsed).coerceAtMost(timeline.timeAt(charOffset + spokenText.length))
+    }
     val isActive: Boolean get() = phase != ReadAloudPhase.Idle
     val isSpeaking: Boolean get() = phase == ReadAloudPhase.Speaking || phase == ReadAloudPhase.Loading
     fun isReadingBook(url: String): Boolean = isActive && bookUrl == url
@@ -137,13 +148,28 @@ class BookReadAloudController(
         private set
     private var utterances: List<ReadAloudUtterance> = emptyList()
     private var activeChapterIndex: Int = 0
+    private var seekChunk: ReadAloudUtterance? = null
     private var activeUtteranceIndex: Int = 0
+        set(value) {
+            if (field != value && seekChunk != null) {
+                prefetchMap.remove(field)
+                seekChunk = null
+            }
+            field = value
+        }
+
+    private fun chunkAt(index: Int) = seekChunk?.takeIf { it.index == index } ?: utterances.getOrNull(index)
 
     // Monotonic session generation to discard stale callbacks from previous plays/pauses/seeks.
     private val generation = AtomicLong(0L)
     private var playJob: Job? = null
-    private var sleepTimerJob: Job? = null
-    private var sleepDeadlineMs: Long = 0L
+    private val timerPrefs = appContext.getSharedPreferences("narration-timer", Context.MODE_PRIVATE)
+    val sleepTimer = SleepTimerController(
+        readMinutes = { timerPrefs.getInt("minutes", 30) },
+        saveMinutes = { timerPrefs.edit().putInt("minutes", it).apply() },
+        scope = mainScope,
+        onExpire = { pause() },
+    )
 
     // System TTS state (accessed on Main thread)
     private var systemTts: TextToSpeech? = null
@@ -163,14 +189,18 @@ class BookReadAloudController(
     private val wakeLock = appContext.getSystemService(PowerManager::class.java)
         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ListenTime:ReadAloud")?.apply { setReferenceCounted(false) }
     override val active get() = state.value.isActive
-    override val playback = state.map { st ->
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override val playback = state.transformLatest { st ->
         val book = currentBook
-        if (!st.isActive || book == null) return@map NowPlaying()
+        if (!st.isActive || book == null || st.bookUrl != book.bookUrl || st.chapterIndex !in currentChapters.indices) {
+            emit(NowPlaying())
+            return@transformLatest
+        }
         fun item(index: Int): ChapterItem {
             val chapter = currentChapters[index]
             return ChapterItem("tts:$bookKey:$index", chapter.title, book.name, book.coverUrl)
         }
-        NowPlaying(
+        val now = NowPlaying(
             item = item(st.chapterIndex),
             holder = PlaybackHolder.Narration,
             wantsToPlay = st.isSpeaking,
@@ -181,10 +211,20 @@ class BookReadAloudController(
                 ReadAloudPhase.Paused -> PlaybackPhase.Paused
                 ReadAloudPhase.Error -> PlaybackPhase.Failed
             },
-            textProgress = st.progress,
+            durationMs = st.timeline.durationMs,
+            canSeek = st.textLength > 0 && st.totalUtterances > 0,
             previous = findReadableNeighborIndex(st.chapterIndex, -1)?.let(::item),
             next = findReadableNeighborIndex(st.chapterIndex, 1)?.let(::item),
         )
+        var position = st.positionMs()
+        emit(now.copy(positionMs = position))
+        while (st.phase == ReadAloudPhase.Speaking && st.paraIndex >= 0) {
+            delay(1000L - position % 1000L)
+            val updated = st.positionMs()
+            if (updated == position) break
+            position = updated
+            emit(now.copy(positionMs = position))
+        }
     }
 
     override fun attach(player: ExoPlayer) {
@@ -264,7 +304,7 @@ class BookReadAloudController(
                 engineType = resolvedEngineType())
             if (body != null) {
                 setText(chapter.title, body)
-                activeUtteranceIndex = utterances.indexOfLast { it.charOffset <= offset }.coerceAtLeast(0)
+                selectOffset(offset)
                 publishPosition()
             }
         }
@@ -277,14 +317,18 @@ class BookReadAloudController(
     }
 
     private fun setText(title: String, body: String) {
+        seekChunk = null
         utterances = ReadAloudTextSplitter.splitChapter(title, body)
         val paragraphs = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        _state.value = state.value.copy(paragraphs = paragraphs, textLength = paragraphs.sumOf { it.length + 1 })
+        _state.value = state.value.copy(
+            paragraphs = paragraphs, textLength = (paragraphs.sumOf { it.length + 1 } - 1).coerceAtLeast(0),
+            speechRate = bookManager.readerSettings.value.ttsSpeechRate, pausedPositionMs = null, chapterFinished = false,
+        )
     }
 
     private fun publishPosition() {
-        val u = utterances.getOrNull(activeUtteranceIndex) ?: return
-        _state.value = state.value.copy(utteranceIndex = activeUtteranceIndex, totalUtterances = utterances.size,
+        val u = chunkAt(activeUtteranceIndex) ?: return
+        _state.value = state.value.copy(pausedPositionMs = null, chapterFinished = false, utteranceIndex = activeUtteranceIndex, totalUtterances = utterances.size,
             paraIndex = u.paraIndex, charOffset = u.charOffset, spokenText = u.text)
     }
 
@@ -292,19 +336,44 @@ class BookReadAloudController(
         if (currentChapters.getOrNull(index)?.isVolume == false) loadAndSpeakChapter(index)
     }
 
-    override fun restartChapter() = jumpToChapter(activeChapterIndex)
+    override fun restartChapter() = seekTo(0L)
 
     fun jumpToParagraph(index: Int) {
         val target = utterances.indexOfFirst { it.paraIndex >= index }
         if (target < 0) return
+        if (seekChunk != null) clearPrefetch()
+        seekChunk = null
         activeUtteranceIndex = target
         beginSpeakingCurrentUtterance()
     }
 
-    fun seekToFraction(fraction: Float) {
-        val offset = (fraction.coerceIn(0f, 1f) * state.value.textLength).toInt()
-        val target = utterances.lastOrNull { it.paraIndex >= 0 && it.charOffset <= offset } ?: return
-        jumpToParagraph(target.paraIndex)
+    /** Requeue from the cursor instead of restarting a long paragraph on resume or a rate change. */
+    private fun keepCursor(st: ReadAloudState) {
+        if (st.paraIndex < 0 || st.spokenText.isEmpty()) return
+        val offset = st.timeline.offsetAt(st.positionMs()).coerceIn(st.charOffset, st.charOffset + st.spokenText.lastIndex)
+        if (offset <= st.charOffset) return
+        clearPrefetch()
+        selectOffset(offset)
+    }
+
+    private fun selectOffset(offset: Int) {
+        val target = utterances.speechAt(offset)
+        activeUtteranceIndex = target?.index ?: 0
+        seekChunk = target
+    }
+
+    override fun seekTo(positionMs: Long) {
+        val book = currentBook ?: return
+        val st = state.value
+        if (st.textLength == 0 || utterances.isEmpty()) return
+        clearPrefetch()
+        selectOffset(st.timeline.offsetAt(positionMs))
+        if (st.isSpeaking) {
+            beginSpeakingCurrentUtterance()
+        } else {
+            publishPosition()
+            persistProgress(book, activeChapterIndex, st.chapterTitle, state.value.charOffset)
+        }
     }
 
     fun start(
@@ -361,7 +430,8 @@ class BookReadAloudController(
             exoPlayer?.pause()
             unregisterNoisyReceiver()
             if (!keepFocus) abandonFocus()
-            _state.value = _state.value.copy(phase = ReadAloudPhase.Paused, errorMessage = null)
+            _state.value = state.value.copy(phase = ReadAloudPhase.Paused, errorMessage = null,
+                pausedPositionMs = state.value.positionMs())
         }
     }
 
@@ -374,6 +444,11 @@ class BookReadAloudController(
                 loadAndSpeakChapter(activeChapterIndex, st.charOffset)
                 return@launch
             }
+            if (st.chapterFinished) {
+                loadAndSpeakChapter(findReadableNeighborIndex(activeChapterIndex, 1) ?: activeChapterIndex)
+                return@launch
+            }
+            if (st.pausedPositionMs != null) keepCursor(st)
             beginSpeakingCurrentUtterance()
         }
     }
@@ -479,10 +554,16 @@ class BookReadAloudController(
             val st = _state.value
             val updatedLabel = resolvedEngineLabel()
             val updatedType = resolvedEngineType()
-            _state.value = st.copy(engineType = updatedType, engineLabel = updatedLabel)
+            val rate = bookManager.readerSettings.value.ttsSpeechRate
+            val timeline = NarrationTimeline(st.textLength, rate)
+            _state.value = st.copy(
+                engineType = updatedType, engineLabel = updatedLabel, speechRate = rate,
+                pausedPositionMs = st.pausedPositionMs?.let { timeline.timeAt(st.timeline.offsetAt(it)) },
+            )
             if (!st.isActive) return@launch
             clearPrefetch()
             if (st.isSpeaking && requeueAudio && utterances.isNotEmpty()) {
+                keepCursor(st)
                 beginSpeakingCurrentUtterance()
             } else if (updatedType == TtsEngineType.Http) {
                 exoPlayer?.let { player ->
@@ -490,39 +571,6 @@ class BookReadAloudController(
                     val rate = if (source != null && sourceUsesSpeakSpeed(source)) 1.0f
                     else bookManager.readerSettings.value.ttsSpeechRate.coerceIn(0.5f, 3.0f)
                     player.playbackParameters = PlaybackParameters(rate)
-                }
-            }
-        }
-    }
-
-    fun setSleepTimer(mode: ReadAloudSleepMode, minutes: Int = 0) {
-        mainScope.launch {
-            sleepTimerJob?.cancel()
-            sleepTimerJob = null
-            sleepDeadlineMs = 0L
-            when (mode) {
-                ReadAloudSleepMode.Off -> {
-                    _state.value = _state.value.copy(sleepMode = ReadAloudSleepMode.Off, sleepRemainingMs = 0L)
-                }
-                ReadAloudSleepMode.EndOfChapter -> {
-                    _state.value = _state.value.copy(sleepMode = ReadAloudSleepMode.EndOfChapter, sleepRemainingMs = 0L)
-                }
-                ReadAloudSleepMode.Minutes -> {
-                    val totalMs = minutes.coerceAtLeast(1) * 60_000L
-                    sleepDeadlineMs = System.currentTimeMillis() + totalMs
-                    _state.value = _state.value.copy(sleepMode = ReadAloudSleepMode.Minutes, sleepRemainingMs = totalMs)
-                    sleepTimerJob = mainScope.launch {
-                        while (true) {
-                            val left = (sleepDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
-                            _state.value = _state.value.copy(sleepRemainingMs = left)
-                            if (left <= 0L) {
-                                _state.value = _state.value.copy(sleepMode = ReadAloudSleepMode.Off, sleepRemainingMs = 0L)
-                                pause()
-                                break
-                            }
-                            delay(1_000L)
-                        }
-                    }
                 }
             }
         }
@@ -662,7 +710,7 @@ class BookReadAloudController(
 
     private fun beginSpeakingCurrentUtterance() {
         val book = currentBook ?: return
-        val utterance = utterances.getOrNull(activeUtteranceIndex) ?: run {
+        val utterance = chunkAt(activeUtteranceIndex) ?: run {
             onChapterFinished()
             return
         }
@@ -678,7 +726,7 @@ class BookReadAloudController(
         val chTitle = currentChapters.getOrNull(activeChapterIndex)?.title ?: _state.value.chapterTitle
 
         _state.value = _state.value.copy(
-            phase = ReadAloudPhase.Loading,
+            phase = ReadAloudPhase.Loading, pausedPositionMs = null, chapterFinished = false,
             bookUrl = book.bookUrl,
             bookName = book.name,
             chapterIndex = activeChapterIndex,
@@ -738,7 +786,7 @@ class BookReadAloudController(
     }
 
     private fun enqueueSystemUtterance(tts: TextToSpeech, gen: Long, idx: Int, flush: Boolean) {
-        val u = utterances.getOrNull(idx) ?: return
+        val u = chunkAt(idx) ?: return
         val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         val utteranceId = "g$gen:$idx"
         val res = tts.speak(u.text, mode, null, utteranceId)
@@ -814,10 +862,10 @@ class BookReadAloudController(
             mainScope.launch {
                 if (generation.get() != gen) return@launch
                 activeUtteranceIndex = idx
-                val u = utterances.getOrNull(idx) ?: return@launch
+                val u = chunkAt(idx) ?: return@launch
                 val book = currentBook
                 _state.value = _state.value.copy(
-                    phase = ReadAloudPhase.Speaking,
+                    phase = ReadAloudPhase.Speaking, speechStartedAt = SystemClock.elapsedRealtime(),
                     utteranceIndex = idx,
                     paraIndex = u.paraIndex,
                     charOffset = u.charOffset,
@@ -917,14 +965,14 @@ class BookReadAloudController(
         ).createMediaSource(clip))
         player.prepare()
         player.play()
-        _state.value = _state.value.copy(phase = ReadAloudPhase.Speaking, errorMessage = null)
+        _state.value = _state.value.copy(phase = ReadAloudPhase.Speaking, speechStartedAt = SystemClock.elapsedRealtime(), errorMessage = null)
     }
 
     private fun scheduleHttpPrefetch(idx: Int, source: HttpTtsSource, rate: Float): Deferred<File> {
         prefetchMap[idx]?.let { existing ->
             if (!existing.isCancelled) return existing
         }
-        val text = utterances.getOrNull(idx)?.text.orEmpty()
+        val text = chunkAt(idx)?.text.orEmpty()
         val job = mainScope.async(Dispatchers.IO) {
             val cacheKey = sha256("${source.id}|${source.url}|${source.header}|${source.speed}|${if (sourceUsesSpeakSpeed(source)) rate else 1f}|$text")
             val cachedFile = File(ttsCacheDir, "$cacheKey.audio")
@@ -994,14 +1042,9 @@ class BookReadAloudController(
     // -------------------------------------------------------------------------
 
     private fun onChapterFinished() {
-        if (_state.value.sleepMode == ReadAloudSleepMode.EndOfChapter) {
-            _state.value = _state.value.copy(sleepMode = ReadAloudSleepMode.Off, sleepRemainingMs = 0L)
+        if (sleepTimer.consumeEpisodeEnd() || !bookManager.readerSettings.value.ttsAutoNextChapter) {
             pause()
-            return
-        }
-        val autoNext = bookManager.readerSettings.value.ttsAutoNextChapter
-        if (!autoNext) {
-            pause()
+            _state.value = state.value.copy(chapterFinished = true, pausedPositionMs = state.value.timeline.durationMs)
             return
         }
         val nextIdx = findReadableNeighborIndex(activeChapterIndex, 1)
@@ -1025,7 +1068,7 @@ class BookReadAloudController(
         activeChapterIndex = targetChapterIndex
         activeUtteranceIndex = 0
         _state.value = _state.value.copy(
-            phase = ReadAloudPhase.Loading,
+            phase = ReadAloudPhase.Loading, pausedPositionMs = null, chapterFinished = false,
             chapterIndex = targetChapterIndex,
             paragraphs = emptyList(), textLength = 0, spokenText = "", utteranceIndex = 0, totalUtterances = 0,
             chapterTitle = chapter.title,
@@ -1047,7 +1090,7 @@ class BookReadAloudController(
                 if (utterances.isEmpty()) {
                     onChapterFinished()
                 } else {
-                    activeUtteranceIndex = if (offset <= 0) 0 else utterances.indexOfLast { it.charOffset <= offset }.coerceAtLeast(0)
+                    if (offset <= 0) activeUtteranceIndex = 0 else selectOffset(offset)
                     beginSpeakingCurrentUtterance()
                 }
             }.onFailure { err ->
@@ -1097,9 +1140,8 @@ class BookReadAloudController(
         generation.incrementAndGet()
         playJob?.cancel()
         playJob = null
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        sleepDeadlineMs = 0L
+        sleepTimer.cancel()
+        seekChunk = null
         pausedByTransientFocusLoss = false
         clearPrefetch()
         exoPlayer?.let {

@@ -66,7 +66,7 @@ private const val NormalHundredths = 100
 private const val SpeedStep = 5
 private const val SliderMinHundredths = 50
 private const val SliderMaxHundredths = 200
-private const val SliderTickCount = 29 // (200 - 50) / 5 - 1 = 29 intermediate 0.05× snap stops up to 2.0×.
+private val NarrationPresets = listOf(80, 100, 120, 150, 180, 200)
 private val SliderScaleTicks = listOf("0.5", "1.0", "1.5", "2.0")
 
 private fun hundredths(speed: Float) = (speed * 100).roundToInt()
@@ -85,14 +85,14 @@ private fun hundredthsLabel(hundredths: Int): String {
 internal fun speedLabel(value: Float) = hundredthsLabel(hundredths(value))
 
 /** Snaps arbitrary speed values to the nearest [SpeedStep] boundary inside [[min]..[max]]. */
-internal fun snapSpeedHundredths(raw: Float, min: Int, max: Int): Int =
-    ((raw / SpeedStep).roundToInt() * SpeedStep).coerceIn(min, max)
+internal fun snapSpeedHundredths(raw: Float, min: Int, max: Int, step: Int = SpeedStep): Int =
+    ((raw / step).roundToInt() * step).coerceIn(min, max)
 
 /** Steps down or up by [SpeedStep] from any intermediate value, clamping within [range]. */
-internal fun stepSpeedHundredths(current: Int, deltaSign: Int, range: IntRange): Int {
+internal fun stepSpeedHundredths(current: Int, deltaSign: Int, range: IntRange, step: Int = SpeedStep): Int {
     val next = when {
-        deltaSign < 0 -> if (current % SpeedStep == 0) current - SpeedStep else (current / SpeedStep) * SpeedStep
-        else -> (current / SpeedStep) * SpeedStep + SpeedStep
+        deltaSign < 0 -> if (current % step == 0) current - step else (current / step) * step
+        else -> (current / step) * step + step
     }
     return next.coerceIn(range)
 }
@@ -110,7 +110,11 @@ internal fun PlayerSpeedSheet(
     onDismiss: () -> Unit,
     /** What the speed applies to; null hides the album scope tag. */
     @androidx.annotation.StringRes scope: Int? = R.string.player_speed_scope,
+    narration: Boolean = false,
 ) {
+    val step = if (narration) 10 else SpeedStep
+    val presets = if (narration) NarrationPresets else SpeedPresets
+    val sliderTicks = (SliderMaxHundredths - SliderMinHundredths) / step - 1
     val minHundredths = hundredths(PlaybackMinSpeed)
     val maxHundredths = hundredths(PlaybackMaxSpeed)
     val speedRange = minHundredths..maxHundredths
@@ -129,7 +133,7 @@ internal fun PlayerSpeedSheet(
     val animations = rememberAnimationsEnabled()
     val scheme = MaterialTheme.colorScheme
     val raisedColor = sheetRaisedSurfaceColor()
-    val speedName = stringResource(R.string.player_speed)
+    val speedName = stringResource(if (narration) R.string.book_tts_speed else R.string.player_speed)
     val speedText = stringResource(R.string.player_speed_value, hundredthsLabel(shown))
     val fontScale = LocalDensity.current.fontScale
 
@@ -197,14 +201,14 @@ internal fun PlayerSpeedSheet(
                     ) {
                         HoldStepPill(
                             enabled = shown > minHundredths,
-                            onStep = { shown = stepSpeedHundredths(shown, -1, speedRange) },
+                            onStep = { shown = stepSpeedHundredths(shown, -1, speedRange, step) },
                             description = stringResource(R.string.stepper_decrease, speedName),
                             containerColor = raisedColor,
                             contentColor = scheme.onSurface,
                             modifier = Modifier.defaultMinSize(minWidth = 58.dp, minHeight = 38.dp),
                         ) {
                             Text(
-                                stringResource(R.string.player_speed_step_down),
+                                stringResource(R.string.player_speed_step_down, hundredthsLabel(step)),
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -223,14 +227,14 @@ internal fun PlayerSpeedSheet(
                         )
                         HoldStepPill(
                             enabled = shown < maxHundredths,
-                            onStep = { shown = stepSpeedHundredths(shown, 1, speedRange) },
+                            onStep = { shown = stepSpeedHundredths(shown, 1, speedRange, step) },
                             description = stringResource(R.string.stepper_increase, speedName),
                             containerColor = raisedColor,
                             contentColor = scheme.onSurface,
                             modifier = Modifier.defaultMinSize(minWidth = 58.dp, minHeight = 38.dp),
                         ) {
                             Text(
-                                stringResource(R.string.player_speed_step_up),
+                                stringResource(R.string.player_speed_step_up, hundredthsLabel(step)),
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -239,11 +243,11 @@ internal fun PlayerSpeedSheet(
 
                     val sliderRangeF = SliderMinHundredths.toFloat()..SliderMaxHundredths.toFloat()
                     val clampedForSlider = shown.coerceIn(SliderMinHundredths, SliderMaxHundredths).toFloat()
-                    val sliderState = remember(sliderRangeF) { SliderState(clampedForSlider, SliderTickCount, sliderRangeF) }
+                    val sliderState = remember(sliderRangeF, sliderTicks) { SliderState(clampedForSlider, sliderTicks, sliderRangeF) }
                     sliderState.value = clampedForSlider
                     Slider(
                         state = sliderState,
-                        onValueChange = { raw -> shown = snapSpeedHundredths(raw, SliderMinHundredths, SliderMaxHundredths) },
+                        onValueChange = { raw -> shown = snapSpeedHundredths(raw, SliderMinHundredths, SliderMaxHundredths, step) },
                         onValueChangeFinished = { commit(shown) },
                         thumb = {
                             Box(Modifier.size(20.dp).shadow(2.dp, CircleShape).background(scheme.primary, CircleShape))
@@ -284,7 +288,7 @@ internal fun PlayerSpeedSheet(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val columns = if (maxWidth < 290.dp || fontScale >= 1.6f) 2 else 3
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SpeedPresets.chunked(columns).forEach { row ->
+                    presets.chunked(columns).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { preset ->
                                 val active = preset == shown
