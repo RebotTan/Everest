@@ -67,6 +67,7 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -434,8 +435,7 @@ private fun ShelfTile(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .combinedClickable(
+            .pressable(
                 onClick = { onClick(book) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
