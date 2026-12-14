@@ -1058,4 +1058,6 @@
     <string name="settings_speech_glossary_summary_short">%1$d 个专辑</string>
     <string name="settings_speech_glossaries_hint">修正专有名词识别</string>
     <string name="settings_appearance_mode_color">%1$s · %2$s</string>
+    <string name="book_read_aloud_back_to_pos">回到朗读位置</string>
+    <string name="book_read_aloud_from_page">从本页开始</string>
 </resources>

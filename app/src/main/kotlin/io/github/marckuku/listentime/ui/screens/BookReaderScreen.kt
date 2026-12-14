@@ -28,6 +28,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,6 +118,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -236,11 +238,16 @@ private data class RenderedLine(
     val isTitle: Boolean,
     val justify: Boolean,
     val paraIndex: Int,
+    val ttsStartChar: Int = 0,
+    val ttsEndChar: Int = 0,
 )
 
 private data class ReaderPageSlice(
     val lines: List<RenderedLine>,
     val startCharOffset: Int,
+    val ttsStartCharOffset: Int = 0,
+    val ttsEndCharOffset: Int = 0,
+    val isTitlePage: Boolean = false,
 )
 
 private data class LoadedChapter(
@@ -342,7 +349,9 @@ fun BookReaderScreen(
     var showTopOverflow by remember { mutableStateOf(false) }
     var switchingSource by remember { mutableStateOf(false) }
     var visibleStartParaIndex by remember(book.bookUrl) { mutableIntStateOf(-1) }
-    var pendingManualTtsSync by remember(book.bookUrl) { mutableStateOf(false) }
+    var visibleStartCharOffset by remember(book.bookUrl) { mutableIntStateOf(-1) }
+    var onSpeakingPosition by remember(book.bookUrl) { mutableStateOf(true) }
+    var returnToSpeakingNonce by remember(book.bookUrl) { mutableIntStateOf(0) }
     val isReadingThisBook = readAloudState.isReadingBook(book.bookUrl)
 
     var volumeTurnNext by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -532,9 +541,17 @@ fun BookReaderScreen(
         }
     }
 
-    // Keep the reader synchronized when background/auto read-aloud advances to another chapter.
-    LaunchedEffect(isReadingThisBook, readAloudState.chapterIndex, chapters.size) {
-        if (!isReadingThisBook || chapters.isEmpty()) return@LaunchedEffect
+    // Keep the reader synchronized when background/auto read-aloud advances chapters while follow-page is active.
+    LaunchedEffect(
+        isReadingThisBook,
+        readAloudState.chapterIndex,
+        readAloudState.followPosition,
+        settings.ttsFollowPage,
+        chapters.size,
+    ) {
+        if (!isReadingThisBook || !readAloudState.followPosition || !settings.ttsFollowPage || chapters.isEmpty()) {
+            return@LaunchedEffect
+        }
         val targetIdx = readAloudState.chapterIndex.coerceIn(0, chapters.lastIndex)
         if (targetIdx != chapterIndex) {
             jumpToLastPage = false
@@ -552,18 +569,7 @@ fun BookReaderScreen(
         }
     }
 
-    // When the user manually jumps chapters while reading aloud, keep TTS synced to the new chapter.
-    LaunchedEffect(pendingManualTtsSync, loadedChapter?.index, loadedChapter?.text) {
-        if (!pendingManualTtsSync) return@LaunchedEffect
-        val cur = loadedChapter ?: return@LaunchedEffect
-        if (cur.index != chapterIndex) return@LaunchedEffect
-        pendingManualTtsSync = false
-        if (isReadingThisBook && readAloud != null && readAloudState.chapterIndex != cur.index) {
-            readAloud.syncManualChapter(cur.index, cur.title, cur.text, startParaIndex = -1)
-        }
-    }
-
-    fun goChapter(nextIdx: Int, endOfChapter: Boolean = false) {
+    fun goChapter(nextIdx: Int, endOfChapter: Boolean = false, byUser: Boolean = true) {
         if (chapters.isEmpty() || chapterSwitching) return
         if (nextIdx < 0) {
             scope.launch { snackbar?.showSnackbar(resources.getString(R.string.book_reader_first_chapter)) }
@@ -590,7 +596,8 @@ fun BookReaderScreen(
         jumpToLastPage = endOfChapter
         targetCharPos = 0
         reloadNonce = 0
-        if (isReadingThisBook) pendingManualTtsSync = true
+        // Manual chapter navigation detaches read-aloud follow instead of interrupting what TTS is speaking.
+        if (byUser && isReadingThisBook) readAloud?.detachFollow()
         val targetCh = chapters[resolved]
         val cached = bookManager.readCachedChapterContent(book.bookUrl, targetCh)
         if (cached != null) {
@@ -685,6 +692,11 @@ fun BookReaderScreen(
                 } else {
                     null
                 }
+                val activeSpeakingChar = if (isReadingThisBook && readAloudState.chapterIndex == displayed.index) {
+                    readAloudState.charOffset
+                } else {
+                    -1
+                }
                 if (settings.pageAnim == PageAnimMode.Scroll) {
                     ScrollChapterSurface(
                         bookName = book.name,
@@ -698,8 +710,15 @@ fun BookReaderScreen(
                         chapterProgressPct = chapterProgressPct,
                         chromeVisible = showChrome,
                         speakingParaIndex = activeSpeakingPara,
-                        followSpeaking = isReadingThisBook && settings.ttsFollowPage,
-                        onVisibleParaChanged = { visibleStartParaIndex = it },
+                        followSpeaking = isReadingThisBook && settings.ttsFollowPage && readAloudState.followPosition,
+                        returnToSpeakingNonce = returnToSpeakingNonce,
+                        onVisiblePositionChanged = { para, ttsOffset ->
+                            visibleStartParaIndex = para
+                            visibleStartCharOffset = ttsOffset
+                        },
+                        onSpeakingPositionChanged = { onSpeaking -> onSpeakingPosition = onSpeaking },
+                        onUserNavigatedAway = { if (isReadingThisBook) readAloud?.detachFollow() },
+                        onUserReturnedToSpeaking = { if (isReadingThisBook) readAloud?.restoreFollow() },
                         onToggleChrome = { showChrome = !showChrome },
                         onDismissChrome = { showChrome = false },
                         onBindVolumeKeys = { prev, next ->
@@ -736,8 +755,16 @@ fun BookReaderScreen(
                         chapterLoading = chapterSwitching || loading,
                         chromeVisible = showChrome,
                         speakingParaIndex = activeSpeakingPara,
-                        followSpeaking = isReadingThisBook && settings.ttsFollowPage,
-                        onVisibleParaChanged = { visibleStartParaIndex = it },
+                        speakingCharOffset = activeSpeakingChar,
+                        followSpeaking = isReadingThisBook && settings.ttsFollowPage && readAloudState.followPosition,
+                        returnToSpeakingNonce = returnToSpeakingNonce,
+                        onVisiblePositionChanged = { para, ttsOffset ->
+                            visibleStartParaIndex = para
+                            visibleStartCharOffset = ttsOffset
+                        },
+                        onSpeakingPositionChanged = { onSpeaking -> onSpeakingPosition = onSpeaking },
+                        onUserNavigatedAway = { if (isReadingThisBook) readAloud?.detachFollow() },
+                        onUserReturnedToSpeaking = { if (isReadingThisBook) readAloud?.restoreFollow() },
                         onToggleChrome = { showChrome = !showChrome },
                         onDismissChrome = { showChrome = false },
                         onBindVolumeKeys = { prev, next ->
@@ -875,6 +902,7 @@ fun BookReaderScreen(
                                 chapterTitle = cur.title,
                                 chapterBody = cur.text,
                                 startParaIndex = visibleStartParaIndex,
+                                startCharOffset = visibleStartCharOffset,
                             )
                         }
                     }
@@ -896,6 +924,96 @@ fun BookReaderScreen(
                 },
             )
         }
+        // Floating bottom read-aloud detach capsule ("回到朗读位置" / "从本页开始") when user navigates away.
+        val sameSpeakingChapter = displayed != null && readAloudState.chapterIndex == displayed.index
+        val awayFromSpeaking = !sameSpeakingChapter || !onSpeakingPosition
+        val showDetachedCapsule = isReadingThisBook && displayed != null && !chapterSwitching &&
+            !showChrome && !showToc && !showSettings && !showSwitchSource && !showCache && !showExport &&
+            !playerVisible && !isClosing && awayFromSpeaking &&
+            (!readAloudState.followPosition || !settings.ttsFollowPage || !sameSpeakingChapter)
+        AnimatedVisibility(
+            visible = showDetachedCapsule,
+            enter = if (animations) fadeIn(motion.fastEffectsSpec()) else EnterTransition.None,
+            exit = if (animations) fadeOut(motion.fastEffectsSpec()) else ExitTransition.None,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 36.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ReaderGlassCapsule(palette = palette, shape = CircleShape) {
+                    Row(
+                        modifier = Modifier
+                            .quietClickable(role = Role.Button) {
+                                val tts = readAloud ?: return@quietClickable
+                                tts.restoreFollow()
+                                if (displayed != null && readAloudState.chapterIndex != displayed.index) {
+                                    goChapter(readAloudState.chapterIndex, endOfChapter = false, byUser = false)
+                                    targetCharPos = readAloudState.charOffset
+                                }
+                                returnToSpeakingNonce++
+                            }
+                            .heightIn(min = 40.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = XmIcons.Outlined.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = settings.narrationEmphasis(),
+                        )
+                        Text(
+                            text = stringResource(R.string.book_read_aloud_back_to_pos),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.text,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                ReaderGlassCapsule(palette = palette, shape = CircleShape) {
+                    Row(
+                        modifier = Modifier
+                            .quietClickable(role = Role.Button) {
+                                val tts = readAloud ?: return@quietClickable
+                                val cur = displayed ?: return@quietClickable
+                                tts.start(
+                                    book = book,
+                                    chapters = chapters,
+                                    chapterIndex = cur.index,
+                                    chapterTitle = cur.title,
+                                    chapterBody = cur.text,
+                                    startParaIndex = visibleStartParaIndex,
+                                    startCharOffset = visibleStartCharOffset,
+                                )
+                            }
+                            .heightIn(min = 40.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = XmIcons.Filled.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = settings.narrationEmphasis(),
+                        )
+                        Text(
+                            text = stringResource(R.string.book_read_aloud_from_page),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.text,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         // Subtle corner indicator when fetching an uncached chapter over the network.
         if (chapterSwitching && displayed != null) {
             Surface(
@@ -916,8 +1034,15 @@ fun BookReaderScreen(
         } else if (isReadingThisBook && readAloud != null && !showChrome && !showToc && !playerVisible &&
             !showSettings && !showSwitchSource && !showCache && !showExport && !isClosing
         ) {
-            NarrationBubble(readAloudState, book.coverUrl, palette, readAloud::togglePlayPause,
-                readAloud::stop, onOpenPlayer)
+            NarrationBubble(
+                readAloudState,
+                book.coverUrl,
+                palette,
+                readAloud::togglePlayPause,
+                readAloud::stop,
+                onOpenPlayer,
+                bottomClearance = if (showDetachedCapsule) 60.dp else 0.dp,
+            )
         }
 
         // Full-screen sliding TOC drawer with live search and cached-chapter badges.
@@ -1064,8 +1189,13 @@ private fun PagedChapterSurface(
     chapterLoading: Boolean,
     chromeVisible: Boolean,
     speakingParaIndex: Int?,
+    speakingCharOffset: Int,
     followSpeaking: Boolean,
-    onVisibleParaChanged: (Int) -> Unit,
+    returnToSpeakingNonce: Int,
+    onVisiblePositionChanged: (Int, Int) -> Unit,
+    onSpeakingPositionChanged: (Boolean) -> Unit,
+    onUserNavigatedAway: () -> Unit,
+    onUserReturnedToSpeaking: () -> Unit,
     onToggleChrome: () -> Unit,
     onDismissChrome: () -> Unit,
     onBindVolumeKeys: (prev: () -> Unit, next: () -> Unit) -> Unit,
@@ -1236,8 +1366,14 @@ private fun PagedChapterSurface(
         val totalPagerPages = pages.size + prevOffset + (if (hasNext) 1 else 0)
 
         val targetRealPage = remember(chapterIndex, pages, initialCharPos, startAtLastPage) {
-            if (startAtLastPage) pages.lastIndex
-            else pages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, pages.lastIndex)
+            when {
+                startAtLastPage -> pages.lastIndex
+                followSpeaking && speakingParaIndex != null -> {
+                    findSpeakingPageIndex(pages, speakingParaIndex, speakingCharOffset).takeIf { it >= 0 }
+                        ?: pages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, pages.lastIndex)
+                }
+                else -> pages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, pages.lastIndex)
+            }
         }
 
         // Key PagerState on chapterIndex so crossing a chapter sentinel swaps directly onto frame 0 of the
@@ -1254,8 +1390,13 @@ private fun PagedChapterSurface(
         var turnJob by remember { mutableStateOf<Job?>(null) }
         var turnToken by remember { mutableIntStateOf(0) }
         var turnAnimating by remember { mutableStateOf(false) }
+        var autoFollowTargetPage by remember { mutableStateOf<Int?>(null) }
 
         val latestChapterLoading by rememberUpdatedState(chapterLoading)
+        val latestSpeakingPara by rememberUpdatedState(speakingParaIndex)
+        val latestSpeakingChar by rememberUpdatedState(speakingCharOffset)
+        val latestOnUserNavigatedAway by rememberUpdatedState(onUserNavigatedAway)
+        val latestOnUserReturnedToSpeaking by rememberUpdatedState(onUserReturnedToSpeaking)
 
         LaunchedEffect(pagerState.isScrollInProgress, pagerState.settledPage) {
             if (!pagerState.isScrollInProgress && !turnAnimating) {
@@ -1289,16 +1430,36 @@ private fun PagedChapterSurface(
             }
         }
 
+        fun notifyManualTurn(targetPagerIndex: Int) {
+            autoFollowTargetPage = null
+            val spPage = findSpeakingPageIndex(pages, latestSpeakingPara, latestSpeakingChar)
+            if (spPage >= 0) {
+                val destReal = targetPagerIndex - prevOffset
+                if (destReal != spPage) latestOnUserNavigatedAway()
+                else latestOnUserReturnedToSpeaking()
+            }
+        }
+
         fun turnPrev() {
             val minReal = prevOffset
-            val maxReal = prevOffset + pages.lastIndex
             val rawBase = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
             when {
-                rawBase > minReal -> turnTo(rawBase - 1)
-                hasPrev && rawBase > 0 -> {
-                    if (!latestChapterLoading) turnTo(0)
+                rawBase > minReal -> {
+                    val dest = rawBase - 1
+                    notifyManualTurn(dest)
+                    turnTo(dest)
                 }
-                !hasPrev -> onPrevChapter()
+                hasPrev && rawBase > 0 -> {
+                    if (!latestChapterLoading) {
+                        notifyManualTurn(0)
+                        turnTo(0)
+                    }
+                }
+                !hasPrev -> {
+                    autoFollowTargetPage = null
+                    latestOnUserNavigatedAway()
+                    onPrevChapter()
+                }
             }
         }
 
@@ -1307,11 +1468,22 @@ private fun PagedChapterSurface(
             val nextSentinel = prevOffset + pages.size
             val rawBase = if (turnJob?.isActive == true || turnAnimating) targetPage else pagerState.currentPage
             when {
-                rawBase < maxReal -> turnTo(rawBase + 1)
-                hasNext && rawBase < nextSentinel -> {
-                    if (!latestChapterLoading) turnTo(nextSentinel)
+                rawBase < maxReal -> {
+                    val dest = rawBase + 1
+                    notifyManualTurn(dest)
+                    turnTo(dest)
                 }
-                !hasNext -> onNextChapter()
+                hasNext && rawBase < nextSentinel -> {
+                    if (!latestChapterLoading) {
+                        notifyManualTurn(nextSentinel)
+                        turnTo(nextSentinel)
+                    }
+                }
+                !hasNext -> {
+                    autoFollowTargetPage = null
+                    latestOnUserNavigatedAway()
+                    onNextChapter()
+                }
             }
         }
 
@@ -1337,28 +1509,51 @@ private fun PagedChapterSurface(
 
         LaunchedEffect(pagerState.settledPage, hasPrev, hasNext, pages.size) {
             val p = pagerState.settledPage
+            val wasAutoFollow = autoFollowTargetPage == p
+            autoFollowTargetPage = null
             when {
-                hasPrev && p == 0 -> onPrevChapter()
-                hasNext && p == prevOffset + pages.size -> onNextChapter()
+                hasPrev && p == 0 -> {
+                    if (!wasAutoFollow && latestSpeakingPara != null) latestOnUserNavigatedAway()
+                    onPrevChapter()
+                }
+                hasNext && p == prevOffset + pages.size -> {
+                    if (!wasAutoFollow && latestSpeakingPara != null) latestOnUserNavigatedAway()
+                    onNextChapter()
+                }
                 else -> {
                     val realIdx = (p - prevOffset).coerceIn(0, pages.lastIndex)
                     val slice = pages[realIdx]
                     onPageChanged(slice.startCharOffset)
                     val firstPara = slice.lines.firstOrNull()?.paraIndex ?: -1
-                    onVisibleParaChanged(firstPara)
+                    val startTtsOffset = if (slice.isTitlePage) -1 else slice.ttsStartCharOffset
+                    onVisiblePositionChanged(firstPara, startTtsOffset)
+                    val spPage = findSpeakingPageIndex(pages, latestSpeakingPara, latestSpeakingChar)
+                    if (spPage >= 0 && !wasAutoFollow) {
+                        if (realIdx != spPage) latestOnUserNavigatedAway()
+                        else latestOnUserReturnedToSpeaking()
+                    }
                 }
             }
         }
 
-        // Auto-turn to the page containing the currently spoken paragraph when follow-page is enabled.
-        LaunchedEffect(speakingParaIndex, followSpeaking, pages.size, prevOffset) {
-            if (!followSpeaking || speakingParaIndex == null || pages.isEmpty()) return@LaunchedEffect
-            val matchingRealPage = pages.indexOfFirst { slice ->
-                slice.lines.any { it.paraIndex == speakingParaIndex }
+        LaunchedEffect(pagerState.settledPage, speakingParaIndex, speakingCharOffset, pages.size, prevOffset) {
+            if (speakingParaIndex == null || pages.isEmpty()) {
+                onSpeakingPositionChanged(true)
+            } else {
+                val realIdx = (pagerState.settledPage - prevOffset).coerceIn(0, pages.lastIndex)
+                val spPage = findSpeakingPageIndex(pages, speakingParaIndex, speakingCharOffset)
+                onSpeakingPositionChanged(spPage < 0 || realIdx == spPage)
             }
+        }
+
+        // Auto-turn to the exact page covering the spoken character offset when follow-page is active.
+        LaunchedEffect(speakingParaIndex, speakingCharOffset, followSpeaking, pages.size, prevOffset, returnToSpeakingNonce) {
+            if (!followSpeaking || speakingParaIndex == null || pages.isEmpty()) return@LaunchedEffect
+            val matchingRealPage = findSpeakingPageIndex(pages, speakingParaIndex, speakingCharOffset)
             if (matchingRealPage < 0) return@LaunchedEffect
             val dest = (matchingRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
             if (pagerState.currentPage != dest && !pagerState.isScrollInProgress) {
+                autoFollowTargetPage = dest
                 turnTo(dest)
             }
         }
@@ -1697,7 +1892,11 @@ private fun ScrollChapterSurface(
     chromeVisible: Boolean,
     speakingParaIndex: Int?,
     followSpeaking: Boolean,
-    onVisibleParaChanged: (Int) -> Unit,
+    returnToSpeakingNonce: Int,
+    onVisiblePositionChanged: (Int, Int) -> Unit,
+    onSpeakingPositionChanged: (Boolean) -> Unit,
+    onUserNavigatedAway: () -> Unit,
+    onUserReturnedToSpeaking: () -> Unit,
     onToggleChrome: () -> Unit,
     onDismissChrome: () -> Unit,
     onBindVolumeKeys: (prev: () -> Unit, next: () -> Unit) -> Unit,
@@ -1707,19 +1906,50 @@ private fun ScrollChapterSurface(
     val paragraphs = remember(body, settings.paragraphIndent) {
         formatParagraphs(body, settings.paragraphIndent)
     }
+    val ttsParaOffsets = remember(body) {
+        val clean = body.replace("\r\n", "\n")
+            .split('\n')
+            .map { it.trim { ch -> ch <= ' ' || ch == '\u3000' } }
+            .filter { it.isNotEmpty() }
+        IntArray(clean.size).also { offsets ->
+            var acc = 0
+            for (i in clean.indices) {
+                offsets[i] = acc
+                acc += clean[i].length + 1
+            }
+        }
+    }
     val listState = rememberLazyListState()
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = LocalAppSnackbar.current
+    val latestOnUserNavigatedAway by rememberUpdatedState(onUserNavigatedAway)
+    val latestOnUserReturnedToSpeaking by rememberUpdatedState(onUserReturnedToSpeaking)
     LaunchedEffect(chapterIndex, title) { listState.scrollToItem(0) }
+    LaunchedEffect(dragged, speakingParaIndex) {
+        if (dragged && speakingParaIndex != null) latestOnUserNavigatedAway()
+    }
     LaunchedEffect(listState.firstVisibleItemIndex) {
         // item 0 is title (-1), item 1..N are body paragraphs (0..N-1).
-        onVisibleParaChanged((listState.firstVisibleItemIndex - 1).coerceAtLeast(-1))
+        val firstPara = (listState.firstVisibleItemIndex - 1).coerceAtLeast(-1)
+        val ttsOffset = if (firstPara < 0) -1 else ttsParaOffsets.getOrElse(firstPara) { 0 }
+        onVisiblePositionChanged(firstPara, ttsOffset)
     }
-    LaunchedEffect(speakingParaIndex, followSpeaking, paragraphs.size) {
+    LaunchedEffect(listState.firstVisibleItemIndex, speakingParaIndex, paragraphs.size) {
+        if (speakingParaIndex == null) {
+            onSpeakingPositionChanged(true)
+        } else {
+            val targetItem = if (speakingParaIndex < 0) 0 else (speakingParaIndex + 1).coerceIn(0, paragraphs.size)
+            val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == targetItem }
+            onSpeakingPositionChanged(visible)
+            if (visible && !followSpeaking && dragged) latestOnUserReturnedToSpeaking()
+        }
+    }
+    LaunchedEffect(speakingParaIndex, followSpeaking, paragraphs.size, returnToSpeakingNonce) {
         if (!followSpeaking || speakingParaIndex == null) return@LaunchedEffect
         val targetItem = if (speakingParaIndex < 0) 0 else (speakingParaIndex + 1).coerceIn(0, paragraphs.size)
         if (!listState.isScrollInProgress) {
@@ -1778,8 +2008,14 @@ private fun ScrollChapterSurface(
 
         LaunchedEffect(listState, scrollStepPx) {
             onBindVolumeKeys(
-                { scope.launch { listState.animateScrollBy(-scrollStepPx) } },
-                { scope.launch { listState.animateScrollBy(scrollStepPx) } },
+                {
+                    latestOnUserNavigatedAway()
+                    scope.launch { listState.animateScrollBy(-scrollStepPx) }
+                },
+                {
+                    latestOnUserNavigatedAway()
+                    scope.launch { listState.animateScrollBy(scrollStepPx) }
+                },
             )
         }
 
@@ -1798,8 +2034,14 @@ private fun ScrollChapterSurface(
                         } else {
                             val h = size.height.toFloat()
                             when {
-                                offset.y < h * 0.30f -> scope.launch { listState.animateScrollBy(-scrollStepPx) }
-                                offset.y > h * 0.70f -> scope.launch { listState.animateScrollBy(scrollStepPx) }
+                                offset.y < h * 0.30f -> {
+                                    latestOnUserNavigatedAway()
+                                    scope.launch { listState.animateScrollBy(-scrollStepPx) }
+                                }
+                                offset.y > h * 0.70f -> {
+                                    latestOnUserNavigatedAway()
+                                    scope.launch { listState.animateScrollBy(scrollStepPx) }
+                                }
                                 else -> onToggleChrome()
                             }
                         }
@@ -2781,6 +3023,27 @@ private fun formatParagraphs(body: String, indentSpaces: Int): List<String> {
 
 private fun currentClock(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
+private fun findSpeakingPageIndex(
+    pages: List<ReaderPageSlice>,
+    speakingParaIndex: Int?,
+    speakingCharOffset: Int,
+): Int {
+    if (pages.isEmpty() || speakingParaIndex == null) return -1
+    if (speakingParaIndex < 0) return 0
+    if (speakingCharOffset >= 0) {
+        val byRange = pages.indexOfFirst { slice ->
+            slice.ttsEndCharOffset > slice.ttsStartCharOffset &&
+                speakingCharOffset in slice.ttsStartCharOffset until slice.ttsEndCharOffset
+        }
+        if (byRange >= 0) return byRange
+        val byStart = pages.indexOfLast { slice ->
+            slice.lines.any { !it.isTitle } && slice.ttsStartCharOffset <= speakingCharOffset
+        }
+        if (byStart >= 0) return byStart
+    }
+    return pages.indexOfLast { slice -> slice.lines.any { it.paraIndex == speakingParaIndex } }
+}
+
 private fun paginateChapter(
     measurer: TextMeasurer,
     title: String,
@@ -2796,6 +3059,7 @@ private fun paginateChapter(
     paragraphGapPx: Float,
 ): List<ReaderPageSlice> {
     val constraints = Constraints(maxWidth = widthPx)
+    val prefixLen = indentSpaces.coerceIn(0, 2)
     val rawParagraphs = formatParagraphs(body, indentSpaces)
     val pages = ArrayList<ReaderPageSlice>()
     var curLines = ArrayList<RenderedLine>()
@@ -2820,13 +3084,26 @@ private fun paginateChapter(
     }
     curY += paragraphGapPx + 12f
 
+    fun finalizeSlice(sliceLines: List<RenderedLine>, pageStart: Int): ReaderPageSlice {
+        val hasTitle = sliceLines.firstOrNull()?.isTitle == true
+        val firstBody = sliceLines.firstOrNull { !it.isTitle }
+        val lastBody = sliceLines.lastOrNull { !it.isTitle }
+        return ReaderPageSlice(
+            lines = sliceLines,
+            startCharOffset = pageStart,
+            ttsStartCharOffset = if (hasTitle) 0 else (firstBody?.ttsStartChar ?: 0),
+            ttsEndCharOffset = lastBody?.ttsEndChar ?: 0,
+            isTitlePage = hasTitle,
+        )
+    }
+
     if (rawParagraphs.isEmpty()) {
-        return listOf(ReaderPageSlice(curLines, 0))
+        return listOf(finalizeSlice(curLines, 0))
     }
 
     fun flushPage(nextStartOffset: Int) {
         if (curLines.isNotEmpty()) {
-            pages.add(ReaderPageSlice(curLines, curPageStartOffset))
+            pages.add(finalizeSlice(curLines, curPageStartOffset))
         }
         curLines = ArrayList()
         curY = 0f
@@ -2834,7 +3111,9 @@ private fun paginateChapter(
     }
 
     var runningOffset = 0
+    var runningTtsOffset = 0
     for ((paraIdx, para) in rawParagraphs.withIndex()) {
+        val cleanParaLen = (para.length - prefixLen).coerceAtLeast(0)
         val layout = measurer.measure(para, bodyStyle, constraints = constraints)
         val lineCount = layout.lineCount
         for (lineIdx in 0 until lineCount) {
@@ -2857,6 +3136,8 @@ private fun paginateChapter(
             val e = layout.getLineEnd(lineIdx, visibleEnd = true).coerceIn(s, para.length)
             val lineText = para.substring(s, e)
             if (lineText.isNotEmpty()) {
+                val ttsStart = runningTtsOffset + (s - prefixLen).coerceIn(0, cleanParaLen)
+                val ttsEnd = runningTtsOffset + (e - prefixLen).coerceIn(0, cleanParaLen)
                 curLines.add(
                     RenderedLine(
                         text = lineText,
@@ -2864,16 +3145,19 @@ private fun paginateChapter(
                         isTitle = false,
                         justify = justify && !isLastLineOfPara,
                         paraIndex = paraIdx,
+                        ttsStartChar = ttsStart,
+                        ttsEndChar = ttsEnd,
                     ),
                 )
             }
             curY += bodyStep
         }
         runningOffset += para.length + 1
+        runningTtsOffset += cleanParaLen + 1
     }
 
     if (curLines.isNotEmpty() || pages.isEmpty()) {
-        pages.add(ReaderPageSlice(curLines, curPageStartOffset))
+        pages.add(finalizeSlice(curLines, curPageStartOffset))
     }
     return pages
 }

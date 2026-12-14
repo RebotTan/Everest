@@ -106,6 +106,7 @@ data class ReadAloudState(
     val speechStartedAt: Long = 0L,
     val pausedPositionMs: Long? = null,
     val chapterFinished: Boolean = false,
+    val followPosition: Boolean = true,
 ) {
     internal val timeline = NarrationTimeline(textLength, speechRate)
     val progress get() = if (timeline.durationMs > 0) positionMs().toFloat() / timeline.durationMs else 0f
@@ -352,11 +353,29 @@ class BookReadAloudController(
         locator = null
         seekChunk = null
         utterances = ReadAloudTextSplitter.splitChapter(title, body)
-        val paragraphs = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val paragraphs = body.replace("\r\n", "\n")
+            .lineSequence()
+            .map { it.trim { ch -> ch <= ' ' || ch == '\u3000' } }
+            .filter { it.isNotEmpty() }
+            .toList()
         _state.value = state.value.copy(
             paragraphs = paragraphs, textLength = (paragraphs.sumOf { it.length + 1 } - 1).coerceAtLeast(0),
             speechRate = bookManager.readerSettings.value.ttsSpeechRate, pausedPositionMs = null, chapterFinished = false,
         )
+    }
+
+    fun detachFollow() {
+        val st = _state.value
+        if (st.isActive && st.followPosition) {
+            _state.value = st.copy(followPosition = false)
+        }
+    }
+
+    fun restoreFollow() {
+        val st = _state.value
+        if (st.isActive && !st.followPosition) {
+            _state.value = st.copy(followPosition = true)
+        }
     }
 
     private fun publishPosition() {
@@ -451,12 +470,12 @@ class BookReadAloudController(
         chapterTitle: String,
         chapterBody: String,
         startParaIndex: Int = -1,
+        startCharOffset: Int = -1,
     ) {
         mainScope.launch {
             if (chapterIndex !in chapters.indices || chapters[chapterIndex].isVolume) return@launch
             openSession(book, chapters)
             activeChapterIndex = chapterIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
-            val includeTitle = startParaIndex < 0
             setText(chapterTitle, chapterBody)
             if (utterances.isEmpty()) {
                 _state.value = ReadAloudState(
@@ -472,11 +491,25 @@ class BookReadAloudController(
                 )
                 return@launch
             }
-            activeUtteranceIndex = if (includeTitle) {
-                0
-            } else {
-                utterances.indexOfFirst { it.paraIndex >= startParaIndex }.takeIf { it >= 0 } ?: 0
+            when {
+                startCharOffset >= 0 -> {
+                    val target = utterances.speechAt(startCharOffset)
+                    if (target != null) {
+                        activeUtteranceIndex = target.index
+                        seekChunk = target
+                    } else {
+                        activeUtteranceIndex = utterances.lastIndex
+                        seekChunk = null
+                    }
+                }
+                startParaIndex < 0 -> {
+                    activeUtteranceIndex = 0
+                }
+                else -> {
+                    activeUtteranceIndex = utterances.indexOfFirst { it.paraIndex >= startParaIndex }.takeIf { it >= 0 } ?: 0
+                }
             }
+            _state.value = _state.value.copy(followPosition = true)
             beginSpeakingCurrentUtterance()
         }
     }
@@ -602,6 +635,7 @@ class BookReadAloudController(
                 val u = utterances.getOrNull(activeUtteranceIndex)
                 persistProgress(book, activeChapterIndex, chapterTitle, u?.charOffset ?: 0)
                 _state.value = _state.value.copy(
+                    followPosition = true,
                     chapterIndex = activeChapterIndex,
                     chapterTitle = chapterTitle,
                     utteranceIndex = activeUtteranceIndex,

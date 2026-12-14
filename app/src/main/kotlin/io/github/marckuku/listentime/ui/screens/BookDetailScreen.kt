@@ -316,14 +316,11 @@ private fun BookDetailHero(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val coverRegistry = LocalBookCoverRegistry.current
                 BookCover(
                     title = book.name,
                     coverUrl = book.coverUrl,
                     author = book.author,
-                    modifier = Modifier
-                        .size(width = 108.dp, height = 150.dp)
-                        .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
+                    modifier = Modifier.size(width = 108.dp, height = 150.dp),
                     cornerRadius = 8.dp,
                     elevation = 4.dp,
                 )

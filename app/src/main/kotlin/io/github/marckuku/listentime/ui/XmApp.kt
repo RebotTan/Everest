@@ -227,6 +227,7 @@ internal fun XmAppContent(
     val bookCoverRegistry = remember { HashMap<String, Rect>() }
     var bookReaderClosing by remember { mutableStateOf(false) }
     var bookOpenRect by remember { mutableStateOf<Rect?>(null) }
+    var bookOpenFromShelf by remember { mutableStateOf(false) }
     val stateHolder = rememberSaveableStateHolder()
     val security = rememberSensitiveWindow()
     val suite = rememberNavigationSuiteScaffoldState()
@@ -370,11 +371,12 @@ internal fun XmAppContent(
         }
         navigator.push(AppRoute.BookDetail(encodeBookRoute(book)))
     }
-    fun openBookReader(book: Book, chapterIndex: Int = -1) {
+    fun openBookReader(book: Book, chapterIndex: Int = -1, fromShelf: Boolean = false) {
         if (activeBookReader != null) return
-        // Synchronously warm in-memory TOC & cached chapter so frame 0 renders real text as the 3D cover opens.
+        // Synchronously warm in-memory TOC & cached chapter so frame 0 renders real text cleanly.
         bookManager?.warmCacheSync(book, chapterIndex)
-        bookOpenRect = bookCoverRegistry[book.bookUrl]
+        bookOpenFromShelf = fromShelf
+        bookOpenRect = if (fromShelf) bookCoverRegistry[book.bookUrl] else null
         bookReaderClosing = false
         navigator.push(AppRoute.BookReader(encodeBookRoute(book), chapterIndex))
     }
@@ -449,7 +451,7 @@ internal fun XmAppContent(
                                     onBookSources = { navigator.push(AppRoute.BookSources) },
                                     onBookSearch = { navigator.push(AppRoute.BookSearch) },
                                     onOpenBookDetail = { b -> openBookDetail(b) },
-                                    onOpenBookReader = { b -> openBookReader(b) })
+                                    onOpenBookReader = { b -> openBookReader(b, fromShelf = true) })
                             }
                         }
                     }
@@ -705,7 +707,7 @@ internal fun XmAppContent(
                                     bookManager = bookManager,
                                     initialOrigins = bookOriginsCache[book.bookUrl].orEmpty(),
                                     onBack = { navigator.pop() },
-                                    onRead = ::openBookReader,
+                                    onRead = { b, chIdx -> openBookReader(b, chIdx, fromShelf = false) },
                                 )
                             }
                         }
@@ -778,11 +780,13 @@ internal fun XmAppContent(
             book = readerBook,
             fallbackRect = bookOpenRect,
             coverRegistry = bookCoverRegistry,
+            useShelfAnchor = bookOpenFromShelf,
             closing = bookReaderClosing,
             onClosed = {
                 stack.removeAll { it is AppRoute.BookReader }
                 bookReaderClosing = false
                 bookOpenRect = null
+                bookOpenFromShelf = false
             },
         ) { openSettled ->
             BackHandler(enabled = !bookReaderClosing && !isPlayer) { closeBookReader() }
@@ -818,10 +822,12 @@ internal fun XmAppContent(
             onDismiss = { stack.remove(AppRoute.Player) },
             onRead = { book ->
                 stack.remove(AppRoute.Player)
+                readAloud.restoreFollow()
                 if (activeBookReader?.let { decodeBookRoute(it.bookJson)?.bookUrl } != book.bookUrl) {
                     stack.removeAll { it is AppRoute.BookReader }
                     bookManager.warmCacheSync(book, book.durChapterIndex)
-                    bookOpenRect = bookCoverRegistry[book.bookUrl]
+                    bookOpenFromShelf = false
+                    bookOpenRect = null
                     bookReaderClosing = false
                     navigator.push(AppRoute.BookReader(encodeBookRoute(book), book.durChapterIndex))
                 }

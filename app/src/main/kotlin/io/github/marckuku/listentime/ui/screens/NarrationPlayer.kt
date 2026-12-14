@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -15,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -23,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.book.BookReadAloudController
@@ -258,14 +261,45 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
             }
             items(state.paragraphs.size) { index ->
                 val current = state.paraIndex == index
-                Text(state.paragraphs[index],
-                    Modifier.fillMaxWidth().semantics { selected = current }.quietClickable {
-                        controller.jumpToParagraph(index)
-                        follow = true
-                    }.padding(vertical = 10.dp),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (current) emphasis else MaterialTheme.colorScheme.onSurfaceVariant,
+                val motion = MaterialTheme.motionScheme
+                val targetAlpha = if (current || state.paraIndex < 0) 1f else 0.62f
+                val textAlpha by animateFloatAsState(
+                    targetAlpha,
+                    if (animated) motion.defaultEffectsSpec() else snap(),
+                    label = "narrationAlpha",
+                )
+                val textScale by animateFloatAsState(
+                    if (current) 1.02f else 1f,
+                    if (animated) motion.defaultSpatialSpec() else snap(),
+                    label = "narrationScale",
+                )
+                val textColor by animateColorAsState(
+                    if (current) emphasis else MaterialTheme.colorScheme.onSurface,
+                    if (animated) motion.defaultEffectsSpec() else snap(),
+                    label = "narrationColor",
+                )
+                // Match ASR transcript typography (18sp / 30sp, uniform weight with subtle graphicsLayer scale).
+                Text(
+                    text = state.paragraphs[index],
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { selected = current }
+                        .quietClickable {
+                            controller.jumpToParagraph(index)
+                            follow = true
+                        }
+                        .padding(vertical = 8.dp)
+                        .graphicsLayer {
+                            scaleX = textScale
+                            scaleY = textScale
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                            alpha = textAlpha
+                        },
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 30.sp,
+                    ),
+                    color = textColor,
                 )
             }
         }

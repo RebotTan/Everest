@@ -1095,4 +1095,6 @@
     <string name="settings_speech_glossary_summary_short">%1$d albums</string>
     <string name="settings_speech_glossaries_hint">Refine proper-noun recognition</string>
     <string name="settings_appearance_mode_color">%1$s · %2$s</string>
+    <string name="book_read_aloud_back_to_pos">Back to reading</string>
+    <string name="book_read_aloud_from_page">Read from here</string>
 </resources>

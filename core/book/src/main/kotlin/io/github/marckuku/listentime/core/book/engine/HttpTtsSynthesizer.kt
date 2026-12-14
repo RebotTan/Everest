@@ -113,7 +113,7 @@ object ReadAloudTextSplitter {
         }
         val paragraphs = body.replace("\r\n", "\n")
             .split('\n')
-            .map { it.trim() }
+            .map { it.trim { ch -> ch <= ' ' || ch == '\u3000' } }
             .filter { it.isNotEmpty() }
 
         var runningOffset = 0

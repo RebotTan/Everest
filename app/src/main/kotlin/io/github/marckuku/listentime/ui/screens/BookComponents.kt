@@ -746,6 +746,7 @@ internal fun BookReaderOverlayHost(
     book: Book,
     fallbackRect: Rect?,
     coverRegistry: Map<String, Rect>,
+    useShelfAnchor: Boolean,
     closing: Boolean,
     onClosed: () -> Unit,
     content: @Composable (openSettled: Boolean) -> Unit,
@@ -757,22 +758,26 @@ internal fun BookReaderOverlayHost(
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    // Lock the opening anchor so the book expands from its exact original shelf slot before any reordering.
-    val openAnchor = remember(book.bookUrl, fallbackRect) {
-        (fallbackRect ?: coverRegistry[book.bookUrl])?.takeIf { it.width > 1f && it.height > 1f }
+    // Lock the opening anchor only when opened directly from the bookshelf so non-shelf entries never jump to a corner.
+    val openAnchor = remember(book.bookUrl, fallbackRect, useShelfAnchor) {
+        if (!useShelfAnchor) null
+        else (fallbackRect ?: coverRegistry[book.bookUrl])?.takeIf { it.width > 1f && it.height > 1f }
     }
-    val willAnimateOpen = openAnchor != null && animationsEnabled
-    val progress = remember(book.bookUrl) {
-        Animatable(if (willAnimateOpen) 0f else 1f)
+    val hasCoverAnchor = useShelfAnchor && openAnchor != null
+    val progress = remember(book.bookUrl, useShelfAnchor) {
+        Animatable(if (animationsEnabled) 0f else 1f)
     }
-    var openSettled by remember(book.bookUrl) { mutableStateOf(!willAnimateOpen) }
+    var openSettled by remember(book.bookUrl, useShelfAnchor) { mutableStateOf(!animationsEnabled) }
     val readerSnackbar = remember { SnackbarHostState() }
 
-    LaunchedEffect(book.bookUrl) {
+    LaunchedEffect(book.bookUrl, useShelfAnchor) {
         if (progress.value < 1f) {
             progress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = if (hasCoverAnchor) 520 else 260,
+                    easing = FastOutSlowInEasing,
+                ),
             )
         }
         openSettled = true
@@ -780,11 +785,18 @@ internal fun BookReaderOverlayHost(
 
     LaunchedEffect(closing) {
         if (!closing) return@LaunchedEffect
-        val closeAnchor = (coverRegistry[book.bookUrl] ?: openAnchor)?.takeIf { it.width > 1f && it.height > 1f }
-        if (animationsEnabled && closeAnchor != null) {
+        val closeAnchor = if (useShelfAnchor) {
+            (coverRegistry[book.bookUrl] ?: openAnchor)?.takeIf { it.width > 1f && it.height > 1f }
+        } else {
+            null
+        }
+        if (animationsEnabled) {
             progress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = if (closeAnchor != null) 440 else 210,
+                    easing = FastOutSlowInEasing,
+                ),
             )
         }
         onClosed()
@@ -793,24 +805,33 @@ internal fun BookReaderOverlayHost(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val fullH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        // Opening uses the locked original shelf slot; closing follows the book's updated shelf slot.
-        val anchor = (if (closing) coverRegistry[book.bookUrl] ?: openAnchor else openAnchor)
-            ?.takeIf { it.width > 1f && it.height > 1f }
+        // Opening uses the locked original shelf slot; closing follows the book's updated shelf slot only when anchored.
+        val anchor = if (!useShelfAnchor) null else {
+            (if (closing) coverRegistry[book.bookUrl] ?: openAnchor else openAnchor)
+                ?.takeIf { it.width > 1f && it.height > 1f }
+        }
         val p = progress.value.coerceIn(0f, 1f)
-        val animating = (p < 0.999f || closing) && anchor != null
+        val animatingAnchored = (p < 0.999f || closing) && anchor != null
+        val animatingPlain = (p < 0.999f || closing) && anchor == null
 
-        if (animating) {
+        if (animatingAnchored) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.34f * p)),
             )
+        } else if (animatingPlain) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.16f * p)),
+            )
         }
 
-        val curLeft = if (animating) lerp(anchor.left, 0f, p) else 0f
-        val curTop = if (animating) lerp(anchor.top, 0f, p) else 0f
-        val curW = if (animating) lerp(anchor.width, fullW, p).coerceAtLeast(1f) else fullW
-        val curH = if (animating) lerp(anchor.height, fullH, p).coerceAtLeast(1f) else fullH
+        val curLeft = if (animatingAnchored) lerp(anchor.left, 0f, p) else 0f
+        val curTop = if (animatingAnchored) lerp(anchor.top, 0f, p) else 0f
+        val curW = if (animatingAnchored) lerp(anchor.width, fullW, p).coerceAtLeast(1f) else fullW
+        val curH = if (animatingAnchored) lerp(anchor.height, fullH, p).coerceAtLeast(1f) else fullH
         val sx = (curW / fullW).coerceIn(0.05f, 1f)
         val sy = (curH / fullH).coerceIn(0.05f, 1f)
         val curCorner = (8f * (1f - p)).dp
@@ -820,8 +841,8 @@ internal fun BookReaderOverlayHost(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (animating) {
-                        Modifier.graphicsLayer {
+                    when {
+                        animatingAnchored -> Modifier.graphicsLayer {
                             transformOrigin = TransformOrigin(0f, 0f)
                             translationX = curLeft
                             translationY = curTop
@@ -831,15 +852,21 @@ internal fun BookReaderOverlayHost(
                             shape = RoundedCornerShape((curCorner.toPx() / sx.coerceAtLeast(0.15f)).coerceAtLeast(0f))
                             shadowElevation = 14.dp.toPx() * (1f - p * 0.65f)
                         }
-                    } else {
-                        Modifier
+                        animatingPlain -> Modifier.graphicsLayer {
+                            val s = lerp(0.95f, 1f, p)
+                            transformOrigin = TransformOrigin.Center
+                            scaleX = s
+                            scaleY = s
+                            alpha = p
+                        }
+                        else -> Modifier
                     },
                 ),
         ) {
             CompositionLocalProvider(LocalAppSnackbar provides readerSnackbar) {
                 content(openSettled)
             }
-            if (animating) {
+            if (animatingAnchored) {
                 // Soft inner spine crease shadow that lifts away as the cover opens.
                 Box(
                     Modifier
@@ -851,6 +878,8 @@ internal fun BookReaderOverlayHost(
                             ),
                         ),
                 )
+            }
+            if (animatingAnchored || animatingPlain) {
                 // Swallow stray taps while opening/closing.
                 Box(Modifier.fillMaxSize().pointerInput(Unit) {})
             }
@@ -863,7 +892,7 @@ internal fun BookReaderOverlayHost(
         }
 
         // 3D hardcover hinged along the left spine edge: swings open on entry and shuts cleanly on exit.
-        if (animating) {
+        if (animatingAnchored) {
             val coverAlpha = (1f - ((p - 0.66f) / 0.24f)).coerceIn(0f, 1f)
             if (coverAlpha > 0.01f) {
                 val widthDp = with(density) { curW.toDp() }

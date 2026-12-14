@@ -2,6 +2,8 @@ package io.github.marckuku.listentime.ui.screens
 
 import android.content.Context
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -22,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
@@ -43,6 +46,7 @@ internal fun NarrationBubble(
     onToggle: () -> Unit,
     onStop: () -> Unit,
     onOpen: () -> Unit,
+    bottomClearance: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("reader-bubble", Context.MODE_PRIVATE) }
@@ -66,7 +70,12 @@ internal fun NarrationBubble(
         val animated = rememberAnimationsEnabled()
         val accent = MaterialTheme.colorScheme.primary
         val border = Brush.verticalGradient(listOf(Color.White.copy(alpha = .52f), palette.text.copy(alpha = .09f)))
-        val available = (constraints.maxHeight - with(LocalDensity.current) { 52.dp.toPx() }).coerceAtLeast(1f)
+        val clearance by animateDpAsState(
+            targetValue = bottomClearance,
+            animationSpec = if (animated) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+            label = "bubbleClearance",
+        )
+        val available = (constraints.maxHeight - with(LocalDensity.current) { (52.dp + clearance).toPx() }).coerceAtLeast(1f)
         val width = constraints.maxWidth
         Surface(
             modifier = Modifier.align(alignment)
