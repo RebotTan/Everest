@@ -87,6 +87,8 @@ fun BookShelfScreen(
     var gridMode by rememberSaveable { mutableStateOf(true) }
     var menuBook by remember { mutableStateOf<Book?>(null) }
     var switchBook by remember { mutableStateOf<Book?>(null) }
+    var cacheBook by remember { mutableStateOf<Book?>(null) }
+    var exportBook by remember { mutableStateOf<Book?>(null) }
     var switching by remember { mutableStateOf(false) }
 
     val snackbar = LocalAppSnackbar.current
@@ -197,6 +199,22 @@ fun BookShelfScreen(
                 },
             )
             SheetActionRow(
+                icon = XmIcons.Outlined.Download,
+                label = stringResource(R.string.book_cache_title),
+                onClick = {
+                    menuBook = null
+                    cacheBook = target
+                },
+            )
+            SheetActionRow(
+                icon = XmIcons.Outlined.FileOpen,
+                label = stringResource(R.string.book_export_title),
+                onClick = {
+                    menuBook = null
+                    exportBook = target
+                },
+            )
+            SheetActionRow(
                 icon = XmIcons.Outlined.SwapHoriz,
                 label = stringResource(R.string.book_switch_source),
                 onClick = {
@@ -240,6 +258,26 @@ fun BookShelfScreen(
                 }
             },
             onDismiss = { if (!switching) switchBook = null },
+        )
+    }
+
+    cacheBook?.let { target ->
+        BookCacheSheet(
+            book = target,
+            initialChapters = emptyList(),
+            currentChapterIndex = target.durChapterIndex,
+            bookManager = bookManager,
+            onDismiss = { cacheBook = null },
+        )
+    }
+
+    exportBook?.let { target ->
+        BookExportSheet(
+            book = target,
+            initialChapters = emptyList(),
+            bookManager = bookManager,
+            onOpenCache = { cacheBook = target },
+            onDismiss = { exportBook = null },
         )
     }
 }

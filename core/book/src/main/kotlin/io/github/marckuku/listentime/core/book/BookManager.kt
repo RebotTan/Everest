@@ -60,6 +60,7 @@ class BookManager(rootDir: File) {
     val sourceStore = BookSourceStore(bookDir)
     val shelfStore = BookshelfStore(bookDir)
     val chapterCache = ChapterCache(bookDir)
+    val cacheDownloader = BookCacheDownloader(sourceStore, chapterCache)
     val readerSettingsStore = ReaderSettingsStore(bookDir)
     val searchHistoryStore = BookSearchHistoryStore(bookDir)
 
@@ -68,6 +69,7 @@ class BookManager(rootDir: File) {
     val readerSettings: StateFlow<ReaderSettings> = readerSettingsStore.settings
     val searchHistory: StateFlow<List<String>> = searchHistoryStore.history
     val chapterCacheVersion: StateFlow<Int> = chapterCache.version
+    val cacheTasks: StateFlow<Map<String, BookCacheTask>> = cacheDownloader.tasks
 
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchSemaphore = Semaphore(MAX_PREFETCH_CONCURRENCY)
@@ -393,6 +395,7 @@ class BookManager(rootDir: File) {
                 shelfStore.writeOrigins(finalBook.name, finalBook.author, prevOrigins)
             }
             if (shelfStore.isOnShelf(currentBook.bookUrl)) {
+                cacheDownloader.clear(currentBook.bookUrl)
                 chapterCache.clearBook(currentBook.bookUrl)
                 shelfStore.replace(currentBook.bookUrl, finalBook)
             }
@@ -409,6 +412,7 @@ class BookManager(rootDir: File) {
 
     fun removeFromShelf(bookUrl: String) {
         val removed = shelfStore.find(bookUrl)
+        cacheDownloader.clear(bookUrl)
         shelfStore.remove(bookUrl)
         chapterCache.clearBook(bookUrl)
         if (removed != null) {

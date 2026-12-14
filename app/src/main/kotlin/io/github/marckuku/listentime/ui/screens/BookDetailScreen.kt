@@ -71,6 +71,8 @@ import io.github.marckuku.listentime.ui.components.DetailTabs
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
+import io.github.marckuku.listentime.ui.components.XmMenu
+import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -95,6 +97,7 @@ fun BookDetailScreen(
 ) {
     val shelfBooks by bookManager.shelf.collectAsStateWithLifecycle()
     val cacheVersion by bookManager.chapterCacheVersion.collectAsStateWithLifecycle()
+    val cacheTasks by bookManager.cacheTasks.collectAsStateWithLifecycle()
     var book by remember(initialBook.bookUrl) {
         mutableStateOf(bookManager.shelfStore.find(initialBook.bookUrl) ?: initialBook)
     }
@@ -111,6 +114,9 @@ fun BookDetailScreen(
     var loadError by remember(book.bookUrl) { mutableStateOf(false) }
     var reversed by remember { mutableStateOf(false) }
     var showSwitchSheet by remember { mutableStateOf(false) }
+    var showCacheSheet by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
 
     val pager = rememberPagerState { BookDetailTabs.size }
@@ -178,8 +184,41 @@ fun BookDetailScreen(
             )
         },
         actions = {
-            IconButton(onClick = { refresh(force = true) }, enabled = !loadingChapters) {
-                Icon(XmIcons.Outlined.Refresh, contentDescription = stringResource(R.string.action_retry))
+            val isCaching = cacheTasks[displayBook.bookUrl]?.isActive == true
+            IconButton(onClick = { showCacheSheet = true }) {
+                Icon(
+                    if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                    contentDescription = stringResource(R.string.book_cache_title),
+                    tint = if (isCaching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Box {
+                IconButton(onClick = { showMoreMenu = true }) {
+                    Icon(XmIcons.Outlined.MoreVert, contentDescription = stringResource(R.string.action_more))
+                }
+                XmMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                    XmMenuItem(
+                        text = stringResource(R.string.book_export_title),
+                        onClick = {
+                            showMoreMenu = false
+                            showExportSheet = true
+                        },
+                        index = 0,
+                        count = 2,
+                        icon = XmIcons.Outlined.FileOpen,
+                    )
+                    XmMenuItem(
+                        text = stringResource(R.string.book_toc_refresh),
+                        onClick = {
+                            showMoreMenu = false
+                            refresh(force = true)
+                        },
+                        index = 1,
+                        count = 2,
+                        icon = XmIcons.Outlined.Refresh,
+                        enabled = !loadingChapters,
+                    )
+                }
             }
         },
     ) {
@@ -232,6 +271,26 @@ fun BookDetailScreen(
                 }
             },
             onDismiss = { if (!switching) showSwitchSheet = false },
+        )
+    }
+
+    if (showCacheSheet) {
+        BookCacheSheet(
+            book = displayBook,
+            initialChapters = chapters,
+            currentChapterIndex = displayBook.durChapterIndex,
+            bookManager = bookManager,
+            onDismiss = { showCacheSheet = false },
+        )
+    }
+
+    if (showExportSheet) {
+        BookExportSheet(
+            book = displayBook,
+            initialChapters = chapters,
+            bookManager = bookManager,
+            onOpenCache = { showCacheSheet = true },
+            onDismiss = { showExportSheet = false },
         )
     }
 }

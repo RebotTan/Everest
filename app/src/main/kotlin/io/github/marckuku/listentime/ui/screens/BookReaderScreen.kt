@@ -275,6 +275,7 @@ fun BookReaderScreen(
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val shelfBooks by bookManager.shelf.collectAsStateWithLifecycle()
     val cacheVersion by bookManager.chapterCacheVersion.collectAsStateWithLifecycle()
+    val cacheTasks by bookManager.cacheTasks.collectAsStateWithLifecycle()
     val palette = resolveActivePalette(settings)
 
     var book by remember(initialBook.bookUrl) {
@@ -307,6 +308,7 @@ fun BookReaderScreen(
 
     var showChrome by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
+    var showCache by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showSwitchSource by remember { mutableStateOf(false) }
     var switchingSource by remember { mutableStateOf(false) }
@@ -825,6 +827,8 @@ fun BookReaderScreen(
                 chapters = chapters,
                 currentIndex = chapterIndex,
                 cachedIndices = cachedChapterIndices,
+                isCaching = cacheTasks[book.bookUrl]?.isActive == true,
+                onOpenCache = { showCache = true },
                 onSelect = { idx ->
                     showToc = false
                     goChapter(idx, endOfChapter = false)
@@ -832,6 +836,16 @@ fun BookReaderScreen(
                 onDismiss = { showToc = false },
             )
         }
+    }
+
+    if (showCache) {
+        BookCacheSheet(
+            book = book,
+            initialChapters = chapters,
+            currentChapterIndex = chapterIndex,
+            bookManager = bookManager,
+            onDismiss = { showCache = false },
+        )
     }
 
     if (showSettings) {
@@ -1982,6 +1996,8 @@ private fun ReaderTocDrawer(
     chapters: List<BookChapter>,
     currentIndex: Int,
     cachedIndices: Set<Int>,
+    isCaching: Boolean,
+    onOpenCache: () -> Unit,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2133,6 +2149,13 @@ private fun ReaderTocDrawer(
                                     XmIcons.Outlined.Search,
                                     contentDescription = stringResource(R.string.book_toc_search),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = onOpenCache) {
+                                Icon(
+                                    if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                                    contentDescription = stringResource(R.string.book_cache_title),
+                                    tint = if (isCaching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             IconButton(
