@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Listen Time · 界面设计样册 v2</title>
+<title>Listen Time · 界面设计样册 v3</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:var(--background,#fff);color:var(--foreground,#191b1c);font:14px/1.5 var(--font-sans,system-ui)}
@@ -116,14 +116,189 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 .phone .group .item+.item:before{content:"";position:absolute;bottom:100%;left:0;right:0;height:1px;background:var(--line)}
 .phone .group .item:has(>.icon):before{left:36px}
 .phone .curr{font-size:27px;color:var(--ink)}
+
+/* The preview width changes layout before scaling to the chat column. */
+.phone{--accentLT:#00635f;--soft:#f1f3f6;--sub:#5e6974;--line:#dce2e7;--frost:#fcfdff}
+.phone.song{--frost:#ffffff1a!important}
+.night .phone{--accentLT:#79e4cd;--soft:#26292f;--frost:#242a32}
+.narrow .frame{aspect-ratio:360/780}
+.narrow .phone{width:360px;height:780px}
+.narrow figure{max-width:360px}
+.phone .handle{left:calc(50% - 61px)}
+.phone button{cursor:pointer}
+.phone :is(button,.item,span){overflow-wrap:anywhere}
+.phone .item{flex-shrink:0}
+.phone .item .grow{min-width:0;height:auto}
+.phone .item .grow>span{font-weight:500;font-size:16px}
+.phone .bottom{z-index:3}
+.phone .nav>div{min-height:51px}
+.phone .circle{box-shadow:none;background:transparent}
+.phone .sheet .circle{background:var(--soft)}
+.phone .toolbar{flex-shrink:0}
+.phone .seg{margin:22px 0 8px}
+.phone .seg h3{font-size:21px}
+.phone .item .art{box-shadow:none}
+.phone .head{height:58px}
+.flow{display:flex;flex-direction:column;min-height:0;flex:1}
+.viewport{height:calc(100% - 62px)}
+.scroll,.strip,.slides,.phone .sheet{scrollbar-width:none;overscroll-behavior:contain}
+.scroll::-webkit-scrollbar,.strip::-webkit-scrollbar,.slides::-webkit-scrollbar,.phone .sheet::-webkit-scrollbar{display:none}
+.scroll,.phone .sheet{overflow-y:auto;overflow-x:hidden;min-height:0}
+.scroll{flex:1;padding-bottom:12px}
+.padNav{padding-bottom:92px}
+.padMini{padding-bottom:156px}
+.slides{display:flex;flex:1;min-height:0;overflow-x:auto;scroll-snap-type:x mandatory;user-select:none;cursor:grab}
+.slides>section{width:100%;min-width:100%;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;flex-direction:column;min-height:0}
+.slides:active{cursor:grabbing}
+.strip{display:flex;align-items:center;gap:18px;overflow-x:auto;flex:none;max-width:100%;min-height:48px}
+.strip>*{flex:none;white-space:nowrap;position:relative;min-height:48px;display:grid;place-items:center;color:var(--sub);font-size:16px}
+.strip>.chosen{font-weight:680;color:var(--ink)}
+.strip>.chosen:after{content:"";position:absolute;bottom:1px;height:3px;left:20%;right:20%;border-radius:3px;background:var(--accentLT)}
+.strip.filters{gap:8px}
+.strip.filters>*{font-size:14px;padding-inline:13px}
+.filters .chosen{background:linear-gradient(var(--wash),var(--wash)) center / 100% 32px no-repeat;color:var(--accentLT);clip-path:inset(8px 0 round 16px)}
+.strip.filters>.chosen:after{display:none}
+.strip.pTab{justify-content:space-evenly;gap:0;min-width:0;margin:0 auto;max-width:100%}
+.pTab>*{min-width:64px}
+.playTop{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center;height:54px;flex-shrink:0;margin-bottom:4px}
+.playTop .circle{height:48px;width:48px}
+.playTop .pTab{width:100%}
+.now{justify-content:space-evenly;padding:0 4px 8px}
+.now .art{align-self:center}
+.now .transport,.now .track{margin:0}
+.now .transport{height:80px}
+.now .mainkey{width:72px;height:72px}
+.now .action{display:flex;justify-content:space-around;align-items:center;min-height:48px}
+.action>div,.action>button{min-width:48px;min-height:48px;display:flex;gap:4px;align-items:center;justify-content:center}
+.now .tool{height:58px;font-size:15px;margin:0 1px 6px}
+.now .tool>*{min-width:84px}
+.now .track{background:var(--line)}
+.now .hero{box-shadow:0 14px 28px -12px #16202d70}
+.now small{font-variant-numeric:tabular-nums}
+.now h2{font-size:25px;line-height:32px;letter-spacing:0}
+.phone .songLine{line-height:1.4;margin:22px 0;font-size:22px;color:var(--sub)}
+.phone .currentLine{color:var(--ink);font-weight:680}
+.comment{margin:18px 0 20px;display:grid;gap:6px 12px;grid-template-columns:36px 1fr}
+.comment i{border-radius:50%;width:36px;height:36px;display:grid;place-items:center;font-style:normal;background:var(--soft);color:var(--ink)}
+.song .comment i{background:#ffffff18}
+.phone .sheet{max-height:86%;background:var(--paper)}
+.phone .sheet .item{min-height:52px}
+.settings{background:var(--soft)}
+.phone .settingsList{padding:0 0 28px}
+.phone .group{padding:0 14px;flex-shrink:0;border-radius:20px}
+.phone .group .item{min-height:56px;gap:11px;padding-block:8px}
+.phone .group .item:before{left:0}
+.phone .group .item:has(.badge):before{left:43px}
+.phone .groupname{margin:22px 0 8px 6px;font-weight:600;font-size:14px}
+.phone .group .muted{font-size:15px}
+.badge{display:grid;place-items:center;width:32px;height:32px;color:white;border-radius:10px;flex-shrink:0}
+.phone .group .item:has(small:not(:empty)){min-height:68px}
+.item small:empty{display:none}
+.phone .pref{display:flex;gap:4px;padding:4px;background:var(--soft);border-radius:16px}
+.pref>button{flex:1;min-height:44px;font-size:15px;border-radius:13px}
+.pref>.picked{background:var(--paper);box-shadow:0 1px 6px #0002;font-weight:650}
+.phone .value{display:flex;max-width:44%;align-items:center;font-size:15px;color:var(--sub);gap:3px;text-align:right}
+.phone .field{padding:12px 0}
+.phone .item:has(.danger){color:var(--error)}
+.phone .sheet .picks{margin-top:6px}
+.phone .sheet .picks>*{font-size:15px}
+.source{display:flex;align-items:center;gap:4px;max-width:100%;margin:0;background:var(--soft);padding:0 12px;border-radius:16px;min-height:48px;font-size:15px}
+.source span{min-width:0;text-align:left;line-height:20px;flex:1}
+.phone .group .source{background:none;padding-inline:0}
+.phone .source+*{flex-shrink:0}
+.phone .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 12px;padding-top:14px}
+.phone .tile{min-width:0;overflow-wrap:anywhere;font-size:15px}
+.phone .tile>.art{width:100%!important;height:auto!important;aspect-ratio:1;margin-bottom:9px}
+.phone .tile .art svg{position:relative}
+.phone .wideCard{display:flex;gap:14px;align-items:center;margin:16px 0 26px}
+.phone .wideCard>.art{flex:none}
+.phone .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 6px}
+.phone .tiles>div{display:grid;gap:6px;justify-items:center;font-size:14px;padding:6px 0}
+.phone .dialog{position:absolute;top:50%;left:24px;right:24px;transform:translateY(-50%);z-index:6;padding:24px;background:var(--paper);border-radius:24px}
+.phone .sampleRow{display:grid;grid-template-columns:1fr 64px 64px;align-items:center;min-height:58px;border-bottom:1px solid var(--line)}
+.sampleRow>*:not(:first-child){justify-self:center}
+.glyphs .sampleRow:first-child{font-size:14px;color:var(--sub)}
+.phone .readDeck{height:424px;display:flex;flex-direction:column;padding-top:6px}
+.readDeck .item{min-height:52px}
+.readDeck .slider{gap:6px}
+.phone .pageCover{margin:10px auto 14px;display:grid;justify-items:center;gap:6px}
+.phone .art+small{margin-top:6px}
+.phone .settingsList>.group:first-child{margin-top:12px}
+.phone .pageCover>.art{margin-bottom:8px}
+.narrow .now>.art{width:205px!important;height:205px!important}
+.narrow .song .now>.art{width:245px!important;height:245px!important}
+.phone .toast{font-size:13px;color:var(--sub);padding:8px 6px}
+.phone .scroll .item{padding-block:6px}
+.phone .group .item small{font-size:13px}
+.phone .veil{pointer-events:auto}
+.phone .group button.item{width:100%;text-align:left}
+.phone .switch{flex-shrink:0}
+.phone .caption{font-size:13px;line-height:20px;color:var(--sub);padding:8px 4px 2px}
+.sourceModes:empty{display:none}
+.sourceModes{margin-bottom:10px}
+
+.phone .settingsList.padNav{padding-bottom:94px}
+.phone .settingsList.padNav .group .item{min-height:52px}
+.phone .settingsList.padNav .field{padding:10px 0}
+.phone .settingsList.padNav .groupname{margin:16px 0 6px 4px}
+.phone .strip.major{gap:24px}
+.phone .strip.major>*{font-size:21px;letter-spacing:-.3px;font-weight:580}
+.phone .strip.major .chosen{font-weight:720}
+.phone .strip:not(.filters) button{min-width:48px}
+.phone .strip.pTab button{min-width:60px;font-size:17px}
+.phone .readDeck .strip{justify-content:space-between;padding:0 6px}
+.phone .layer .item{width:100%;text-align:left}
+.phone .layer .sheet{background:var(--paper)}
+.phone .art{max-width:100%}
+.phone .slides{gap:10px}
+.phone .allTags{height:48px;min-width:52px}
+.phone .strip.filters{mask-image:linear-gradient(to right,#000 96%,transparent)}
+.phone .tiles button{min-height:48px}
+.phone .filter.row{padding-right:8px}
+.phone .settingsList .group .item .grow span{font-weight:480}
+.phone .now .tool{margin:0 6px 6px}
+.phone .now .hero{flex-shrink:1;aspect-ratio:1;object-fit:contain}
+
+.phone .comment i{color:var(--sub)}
+
+.phone .settingsList.padNav .field{padding:8px 0}
+.phone .settingsList.padNav .group .item{min-height:50px}
+.phone .settingsList.padNav .groupname{margin:12px 0 4px}
+.phone .settingsList.padNav>.group:first-child{margin-top:6px}
+.phone .slides .strip:not(.filters){gap:16px}
+.phone .readDeck .strip{gap:8px}
+.phone .scroll .group .item>.grow{text-align:left}
+.phone .strip.major{min-width:0}
+.phone .strip.major button{font-size:22px}
+.phone .group .item .grow>span{font-weight:470}
+.phone .strip.major button:not(.chosen){font-size:18px}
+.phone .slides .now .action button{width:48px}
+.phone .sheet .slider button{min-width:48px;height:48px}
+.phone .sheet .slider input{min-width:0}
+.phone .now,.phone .slides{overflow-y:hidden}
+.phone .readDeck .between input{max-width:54%}
+.phone .deckLabel{font-weight:600}
+.phone .strip.pTab{gap:2px}
+
+.phone .slides>section .scroll{overscroll-behavior-x:auto;overflow-x:clip}
+.phone .slides>.scroll{overscroll-behavior-x:auto}
+.phone .readDeck .scroll{overscroll-behavior-x:auto}
+.phone .strip .chosen{scroll-margin-inline:12px}
+
+.phone .strip{user-select:none}
+.phone .scroll .art:not(.hero){box-shadow:none}
+.phone .grid .hero{box-shadow:0 3px 10px #11223514}
+.phone .settingsList.padNav .pref>button{min-height:48px}
+.phone .settingsList.padNav .field{padding:6px 0}
+
 </style>
-<header><strong>Listen Time　<span style="font-weight:400">界面样册 · 02</span></strong>
-<div class="modes"><button id="guide" aria-pressed="false">对齐线</button><button id="dark" aria-pressed="false">深色</button><button id="gray" aria-pressed="false">灰度检查</button></div></header>
+<header><strong>Listen Time　<span style="font-weight:400">界面样册 · 03</span></strong>
+<div class="modes"><button id="width" aria-pressed="false">360 窄屏</button><button id="guide" aria-pressed="false">对齐线</button><button id="dark" aria-pressed="false">深色</button><button id="gray" aria-pressed="false">灰度检查</button></div></header>
 <nav class="tabs" aria-label="场景"></nav>
 <div id="note"></div>
-<div id="switch" class="modes" style="margin-bottom:12px"></div>
+<div class="sourceModes modes" id="states"></div><div id="switch" class="modes" style="margin-bottom:12px"></div>
 <main id="panes"></main>
-<footer>概念稿 · 390 × 812 · 示例内容<span style="flex:1"></span><button id="prev">上一组</button><button id="next">下一组</button></footer>
+<footer>布局样稿 · 虚构数据 · 仅示范上方说明的交互<span style="flex:1"></span><button id="prev">上一组</button><button id="next">下一组</button></footer>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <!-- Material Symbols Rounded from ui/icons/XmIcons.kt (Google, Apache-2.0). -->
 <path id="MusicNote" d="M302.19-184.89q-41.03-41.03-41.03-98.96 0-57.92 41.12-98.96 41.12-41.03 98.87-41.03 23 0 43.08 6.84 20.08 6.85 36.92 20.54V-780q0-15.36 10.44-25.76 10.44-10.39 25.88-10.39h145.25q15.43 0 25.78 10.39 10.34 10.4 10.34 25.76v58.46q0 15.37-10.39 25.76-10.39 10.39-25.76 10.39H541.15v401.54q0 57.75-41.04 98.88-41.03 41.12-98.96 41.12-57.92 0-98.96-41.04Z"/>
@@ -148,19 +323,25 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 <path id="History" d="M479.23-140q-120.61 0-212.61-73.62-92-73.61-117.93-188.38-3.23-11.92 3.89-21.92 7.11-10 20.27-11.62 12.15-1.61 21.88 4.85 9.73 6.46 13.58 19Q231.15-319 306.73-259.5t172.5 59.5q117 0 198.5-81.5t81.5-198.5q0-117-81.5-198.5T479.23-760q-65.54 0-122.84 29.12-57.31 29.11-98.7 80.11h74.62q12.77 0 21.38 8.62 8.62 8.61 8.62 21.38t-8.62 21.38q-8.61 8.62-21.38 8.62H195.39q-15.46 0-25.81-10.35-10.35-10.34-10.35-25.81v-136.92q0-12.77 8.62-21.38 8.61-8.62 21.38-8.62t21.39 8.62q8.61 8.61 8.61 21.38v64.77q48.69-57.46 116.62-89.19Q403.77-820 479.23-820q70.77 0 132.62 26.77 61.84 26.77 107.84 72.77t72.77 107.85q26.77 61.84 26.77 132.61 0 70.77-26.77 132.61-26.77 61.85-72.77 107.85-46 46-107.84 72.77Q550-140 479.23-140Zm31.15-352.15 110 110q8.31 8.3 8.5 20.88.2 12.58-8.5 21.27-8.69 8.69-21.07 8.69-12.39 0-21.08-8.69l-117-117q-5.61-5.62-8.23-12.15-2.61-6.54-2.61-13.77V-650q0-12.77 8.61-21.38 8.62-8.62 21.38-8.62 12.77 0 21.39 8.62 8.61 8.61 8.61 21.38v157.85Z"/>
 <path id="Headphones" d="M269.23-140h-56.92Q182-140 161-161q-21-21-21-51.31V-480q0-70.77 26.77-132.61 26.77-61.85 72.77-107.85 46-46 107.85-72.77Q409.23-820 480-820q70.77 0 132.61 26.77 61.85 26.77 107.85 72.77 46 46 72.77 107.85Q820-550.77 820-480v267.69Q820-182 799-161q-21 21-51.31 21h-56.92q-29.92 0-51.11-21.19-21.2-21.2-21.2-51.12v-138.46q0-29.92 21.2-51.11 21.19-21.2 51.11-21.2H760V-480q0-117-81.5-198.5T480-760q-117 0-198.5 81.5T200-480v56.92h69.23q29.92 0 51.11 21.2 21.2 21.19 21.2 51.11v138.46q0 29.92-21.2 51.12Q299.15-140 269.23-140Zm0-223.08H200v150.77q0 4.62 3.85 8.46 3.84 3.85 8.46 3.85h56.92q5.38 0 8.85-3.46 3.46-3.46 3.46-8.85v-138.46q0-5.38-3.46-8.85-3.47-3.46-8.85-3.46Zm409.23 12.31v138.46q0 5.39 3.46 8.85 3.47 3.46 8.85 3.46h56.92q4.62 0 8.46-3.85 3.85-3.84 3.85-8.46v-150.77h-69.23q-5.38 0-8.85 3.46-3.46 3.47-3.46 8.85Zm-409.23-12.31H281.54 200h69.23Zm409.23 0H760 678.46Z"/>
 <path id="Info" d="M501.38-298.63Q510-307.25 510-320v-170q0-12.75-8.63-21.38-8.63-8.62-21.38-8.62-12.76 0-21.37 8.62Q450-502.75 450-490v170q0 12.75 8.63 21.37 8.63 8.63 21.38 8.63 12.76 0 21.37-8.63Zm1.54-299.12q9.39-9.29 9.39-23.02t-9.29-23.02q-9.29-9.28-23.02-9.28t-23.02 9.28q-9.29 9.29-9.29 23.02t9.39 23.02q9.38 9.29 22.92 9.29 13.54 0 22.92-9.29ZM480.07-100q-78.84 0-148.21-29.92t-120.68-81.21q-51.31-51.29-81.25-120.63Q100-401.1 100-479.93q0-78.84 29.92-148.21t81.21-120.68q51.29-51.31 120.63-81.25Q401.1-860 479.93-860q78.84 0 148.21 29.92t120.68 81.21q51.31 51.29 81.25 120.63Q860-558.9 860-480.07q0 78.84-29.92 148.21t-81.21 120.68q-51.29 51.31-120.63 81.25Q558.9-100 480.07-100Zm-.07-60q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/>
+<path id="Input" d="M172.31-180Q142-180 121-201q-21-21-21-51.31v-72.31q0-12.76 8.62-21.38 8.61-8.61 21.38-8.61t21.38 8.61q8.62 8.62 8.62 21.38v72.31q0 4.62 3.85 8.46 3.84 3.85 8.46 3.85h615.38q4.62 0 8.46-3.85 3.85-3.84 3.85-8.46v-455.38q0-4.62-3.85-8.46-3.84-3.85-8.46-3.85H172.31q-4.62 0-8.46 3.85-3.85 3.84-3.85 8.46v72.31q0 12.76-8.62 21.38-8.61 8.61-21.38 8.61T108.62-614q-8.62-8.62-8.62-21.38v-72.31Q100-738 121-759q21-21 51.31-21h615.38Q818-780 839-759q21 21 21 51.31v455.38Q860-222 839-201q-21 21-51.31 21H172.31Zm338.92-270H130q-12.77 0-21.38-8.62Q100-467.23 100-480t8.62-21.38Q117.23-510 130-510h381.23l-64.61-64q-8.93-8.31-8.81-20.58.11-12.27 8.81-21.57 9.3-9.31 21.38-9.62 12.08-.31 21.38 9l111.47 111.46q10.84 10.85 10.84 25.31 0 14.46-10.84 25.31L489.38-343.23q-8.92 8.92-21.19 9.11-12.27.2-21.57-9.11-8.7-9.31-9-21.39-.31-12.07 9-21.38l64.61-64Z"/>
 <path id="Language" d="M332.5-129.96q-69.35-29.96-120.96-81.58-51.62-51.61-81.58-120.96T100-480.31q0-78.46 29.96-147.5t81.58-120.65q51.61-51.62 120.96-81.58T480.31-860q78.46 0 147.5 29.96t120.65 81.58q51.62 51.61 81.58 120.65T860-480.31q0 78.46-29.96 147.81-29.96 69.35-81.58 120.96-51.61 51.62-120.65 81.58T480.31-100q-78.46 0-147.81-29.96ZM480-160.85q30.62-40.61 51.54-81.92 20.92-41.31 34.08-90.31H394.38q13.93 50.54 34.47 91.85 20.53 41.31 51.15 80.38Zm-77.46-11q-23-33-41.31-75.03-18.31-42.04-28.46-86.2H197.08q31.69 62.31 85 104.7 53.31 42.38 120.46 56.53Zm154.92 0q67.15-14.15 120.46-56.53 53.31-42.39 85-104.7H627.23q-12.08 44.54-30.39 86.58-18.3 42.04-39.38 74.65ZM171.92-393.08h148.7q-3.77-22.3-5.47-43.73-1.69-21.42-1.69-43.19 0-21.77 1.69-43.19 1.7-21.43 5.47-43.73h-148.7q-5.77 20.38-8.84 42.38-3.08 22-3.08 44.54t3.08 44.54q3.07 22 8.84 42.38Zm208.69 0h198.78q3.76-22.3 5.46-43.34 1.69-21.04 1.69-43.58t-1.69-43.58q-1.7-21.04-5.46-43.34H380.61q-3.76 22.3-5.46 43.34-1.69 21.04-1.69 43.58t1.69 43.58q1.7 21.04 5.46 43.34Zm258.77 0h148.7q5.77-20.38 8.84-42.38 3.08-22 3.08-44.54t-3.08-44.54q-3.07-22-8.84-42.38h-148.7q3.77 22.3 5.47 43.73 1.69 21.42 1.69 43.19 0 21.77-1.69 43.19-1.7 21.43-5.47 43.73Zm-12.15-233.84h135.69Q730.85-690 678.5-731.62q-52.35-41.61-121.04-56.92 23 34.92 40.92 76.39 17.93 41.46 28.85 85.23Zm-232.85 0h171.24q-13.93-50.16-35.04-92.43-21.12-42.27-50.58-79.8-29.46 37.53-50.58 79.8-21.11 42.27-35.04 92.43Zm-197.3 0h135.69q10.92-43.77 28.85-85.23 17.92-41.47 40.92-76.39-69.08 15.31-121.23 57.12-52.16 41.8-84.23 104.5Z"/>
 <path id="LibraryAdd" d="M571.38-418.62Q580-427.23 580-440v-90h90q12.77 0 21.38-8.62Q700-547.23 700-560t-8.62-21.38Q682.77-590 670-590h-90v-90q0-12.77-8.62-21.38Q562.77-710 550-710t-21.38 8.62Q520-692.77 520-680v90h-90q-12.77 0-21.38 8.62Q400-572.77 400-560t8.62 21.38Q417.23-530 430-530h90v90q0 12.77 8.62 21.38Q537.23-410 550-410t21.38-8.62ZM322.31-260Q292-260 271-281q-21-21-21-51.31v-455.38Q250-818 271-839q21-21 51.31-21h455.38Q808-860 829-839q21 21 21 51.31v455.38Q850-302 829-281q-21 21-51.31 21H322.31Zm0-60h455.38q4.62 0 8.46-3.85 3.85-3.84 3.85-8.46v-455.38q0-4.62-3.85-8.46-3.84-3.85-8.46-3.85H322.31q-4.62 0-8.46 3.85-3.85 3.84-3.85 8.46v455.38q0 4.62 3.85 8.46 3.84 3.85 8.46 3.85Zm-140 200Q152-120 131-141q-21-21-21-51.31v-485.38q0-12.77 8.62-21.39 8.61-8.61 21.38-8.61t21.39 8.61q8.61 8.62 8.61 21.39v485.38q0 4.62 3.85 8.46 3.84 3.85 8.46 3.85h485.38q12.77 0 21.39 8.61 8.61 8.62 8.61 21.39 0 12.77-8.61 21.38-8.62 8.62-21.39 8.62H182.31ZM310-800v480-480Z"/>
 <path id="MenuBook" d="M461.19-202.35q-8.96-2.42-16.42-6.65-42.54-25.39-88.89-38.19Q309.54-260 260-260q-36.61 0-71.92 8.11Q152.77-243.77 120-228q-21.38 9.84-40.69-2.93Q60-243.69 60-267.08v-433.53q0-12.93 6.85-23.89 6.84-10.96 19-15.96 40.61-19.77 84.65-29.65Q214.54-780 260-780q58.38 0 113.69 16.54Q429-746.92 480-716.92v459.38q50.62-32 106.81-47.23Q643-320 700-320q34.46 0 65.11 4.85 30.66 4.84 63.35 15.3 4.23 1.16 7.89.2 3.65-.97 3.65-6.35v-449.23q10.38 3.08 20.27 6.85 9.88 3.77 19.27 9.46 10.23 5 15.34 14.61 5.12 9.62 5.12 20.62v435.84q0 23.39-19.89 35.96-19.88 12.58-42.42 3.12-32.38-15.39-67.11-23.31Q735.85-260 700-260q-49.92 0-97.04 12.81-47.11 12.8-89.65 38.19-7.46 4.23-16.23 6.65-8.77 2.43-17.85 2.43-9.08 0-18.04-2.43Zm129.5-185.34q-9.23 8.23-19.96 3.31Q560-389.31 560-401.54v-310.84q0-3.62 1.5-7.12t4.12-6.11l163.07-163.08q9.23-9.23 20.27-4.42 11.04 4.8 11.04 17.65v327.23q0 4.61-1.81 7.92-1.81 3.31-4.42 5.93L590.69-387.69ZM420-286.54v-394.07q-37.61-18.62-77.92-29.01Q301.77-720 260-720q-37 0-70.27 6.81-33.27 6.81-62.42 18.88-3.08 1.16-5.19 3.27-2.12 2.12-2.12 5.19v381.23q0 5.39 3.65 6.35 3.66.96 7.89-.58 29.61-10.69 61.04-15.92Q224-320 260-320q44.85 0 85.69 9.27 40.85 9.27 74.31 24.19Zm0 0v-394.07 394.07Z"/>
+<path id="GridView" d="M200-520q-24.54 0-42.27-17.73Q140-555.46 140-580v-180q0-24.54 17.73-42.27Q175.46-820 200-820h180q24.54 0 42.27 17.73Q440-784.54 440-760v180q0 24.54-17.73 42.27Q404.54-520 380-520H200Zm0 380q-24.54 0-42.27-17.73Q140-175.46 140-200v-180q0-24.54 17.73-42.27Q175.46-440 200-440h180q24.54 0 42.27 17.73Q440-404.54 440-380v180q0 24.54-17.73 42.27Q404.54-140 380-140H200Zm380-380q-24.54 0-42.27-17.73Q520-555.46 520-580v-180q0-24.54 17.73-42.27Q555.46-820 580-820h180q24.54 0 42.27 17.73Q820-784.54 820-760v180q0 24.54-17.73 42.27Q784.54-520 760-520H580Zm0 380q-24.54 0-42.27-17.73Q520-175.46 520-200v-180q0-24.54 17.73-42.27Q555.46-440 580-440h180q24.54 0 42.27 17.73Q820-404.54 820-380v180q0 24.54-17.73 42.27Q784.54-140 760-140H580ZM200-580h180v-180H200v180Zm380 0h180v-180H580v180Zm0 380h180v-180H580v180Zm-380 0h180v-180H200v180Zm380-380Zm0 200Zm-200 0Zm0-200Z"/>
 <path id="ViewList" d="M212.31-527.69q-30.31 0-51.31-21-21-21-21-51.31v-135.38q0-30.31 21-51.31 21-21 51.31-21h535.38q30.31 0 51.31 21 21 21 21 51.31V-600q0 30.31-21 51.31-21 21-51.31 21H212.31Zm0-60h535.38q4.62 0 8.46-3.85Q760-595.38 760-600v-135.38q0-4.62-3.85-8.46-3.84-3.85-8.46-3.85H212.31q-4.62 0-8.46 3.85Q200-740 200-735.38V-600q0 4.62 3.85 8.46 3.84 3.85 8.46 3.85Zm0 435.38q-30.31 0-51.31-21-21-21-21-51.31V-360q0-30.31 21-51.31 21-21 51.31-21h535.38q30.31 0 51.31 21 21 21 21 51.31v135.38q0 30.31-21 51.31-21 21-51.31 21H212.31Zm0-60h535.38q4.62 0 8.46-3.85Q760-220 760-224.62V-360q0-4.62-3.85-8.46-3.84-3.85-8.46-3.85H212.31q-4.62 0-8.46 3.85Q200-364.62 200-360v135.38q0 4.62 3.85 8.46 3.84 3.85 8.46 3.85ZM200-747.69v160-160Zm0 375.38v160-160Z"/>
 <path id="Toc" d="M402.31-210q-12.75 0-21.38-8.63-8.62-8.63-8.62-21.38 0-12.76 8.62-21.37 8.63-8.62 21.38-8.62H790q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q802.75-210 790-210H402.31Zm0-240q-12.75 0-21.38-8.63-8.62-8.63-8.62-21.38 0-12.76 8.62-21.37 8.63-8.62 21.38-8.62H790q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q802.75-450 790-450H402.31Zm0-240q-12.75 0-21.38-8.63-8.62-8.63-8.62-21.38 0-12.76 8.62-21.37 8.63-8.62 21.38-8.62H790q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q802.75-690 790-690H402.31ZM206.54-173.46q-27.45 0-46.99-19.55Q140-212.55 140-240q0-27.45 19.55-46.99 19.54-19.55 46.99-19.55 27.45 0 46.99 19.55 19.55 19.54 19.55 46.99 0 27.45-19.55 46.99-19.54 19.55-46.99 19.55Zm0-240q-27.45 0-46.99-19.46Q140-452.39 140-480t19.55-47.08q19.54-19.46 46.99-19.46 27.45 0 46.99 19.46 19.55 19.47 19.55 47.08t-19.55 47.08q-19.54 19.46-46.99 19.46Zm-47.08-259.46Q140-692.39 140-720t19.46-47.08q19.46-19.46 47.08-19.46 27.61 0 47.08 19.46 19.46 19.47 19.46 47.08t-19.46 47.08q-19.47 19.46-47.08 19.46-27.62 0-47.08-19.46Z"/>
 <path id="MoreHoriz" d="M249.23-420q-24.75 0-42.37-17.63-17.63-17.62-17.63-42.37 0-24.75 17.63-42.37Q224.48-540 249.23-540q24.75 0 42.38 17.63 17.62 17.62 17.62 42.37 0 24.75-17.62 42.37Q273.98-420 249.23-420ZM480-420q-24.75 0-42.37-17.63Q420-455.25 420-480q0-24.75 17.63-42.37Q455.25-540 480-540q24.75 0 42.37 17.63Q540-504.75 540-480q0 24.75-17.63 42.37Q504.75-420 480-420Zm230.77 0q-24.75 0-42.38-17.63-17.62-17.62-17.62-42.37 0-24.75 17.62-42.37Q686.02-540 710.77-540q24.75 0 42.37 17.63 17.63 17.62 17.63 42.37 0 24.75-17.63 42.37Q735.52-420 710.77-420Z"/>
 <path id="MyLocation" d="M450-102v-39.23q-125-12.85-210.46-98.31Q154.08-325 141.23-450H102q-12.77 0-21.38-8.62Q72-467.23 72-480t8.62-21.38Q89.23-510 102-510h39.23q12.85-125 98.31-210.46Q325-805.92 450-818.77V-858q0-12.77 8.62-21.38Q467.23-888 480-888t21.38 8.62Q510-870.77 510-858v39.23q125 12.85 210.46 98.31Q805.92-635 818.77-510H858q12.77 0 21.38 8.62Q888-492.77 888-480t-8.62 21.38Q870.77-450 858-450h-39.23q-12.85 125-98.31 210.46Q635-154.08 510-141.23V-102q0 12.77-8.62 21.38Q492.77-72 480-72t-21.38-8.62Q450-89.23 450-102Zm228-180q82-82 82-198t-82-198q-82-82-198-82t-198 82q-82 82-82 198t82 198q82 82 198 82t198-82Zm-296.96-99.04Q340-422.08 340-480q0-57.92 41.04-98.96Q422.08-620 480-620q57.92 0 98.96 41.04Q620-537.92 620-480q0 57.92-41.04 98.96Q537.92-340 480-340q-57.92 0-98.96-41.04ZM536.5-423.5Q560-447 560-480t-23.5-56.5Q513-560 480-560t-56.5 23.5Q400-513 400-480t23.5 56.5Q447-400 480-400t56.5-23.5ZM480-480Z"/>
 <path id="Person" d="M381.04-533.35Q340-574.38 340-632.31q0-57.92 41.04-98.96 41.04-41.04 98.96-41.04 57.92 0 98.96 41.04Q620-690.23 620-632.31q0 57.93-41.04 98.96-41.04 41.04-98.96 41.04-57.92 0-98.96-41.04ZM180-248.46v-28.16q0-29.38 15.96-54.42 15.96-25.04 42.66-38.5 59.3-29.07 119.65-43.61 60.35-14.54 121.73-14.54t121.73 14.54q60.35 14.54 119.65 43.61 26.7 13.46 42.66 38.5Q780-306 780-276.62v28.16q0 25.3-17.73 43.04-17.73 17.73-43.04 17.73H240.77q-25.31 0-43.04-17.73Q180-223.16 180-248.46Zm60 .77h480v-28.93q0-12.15-7.04-22.5-7.04-10.34-19.11-16.88-51.7-25.46-105.35-38.58-53.65-13.11-108.5-13.11t-108.5 13.11Q317.85-341.46 266.15-316q-12.07 6.54-19.11 16.88-7.04 10.35-7.04 22.5v28.93Zm296.5-328.12q23.5-23.5 23.5-56.5t-23.5-56.5q-23.5-23.5-56.5-23.5t-56.5 23.5q-23.5 23.5-23.5 56.5t23.5 56.5q23.5 23.5 56.5 23.5t56.5-23.5Zm-56.5-56.5Zm0 384.62Z"/>
 <path id="Repeat" d="m255.54-216.16 51.69 51.7q8.92 8.92 8.81 20.88-.12 11.96-8.81 21.27-9.31 9.31-21.38 9.62-12.08.3-21.39-9l-99.15-99.16q-5.62-5.61-7.92-11.84-2.31-6.23-2.31-13.46 0-7.24 2.31-13.47 2.3-6.23 7.92-11.84l99.15-99.16q8.93-8.92 21.19-8.8 12.27.11 21.58 9.42 8.69 9.31 9 21.08.31 11.77-9 21.07l-51.69 51.7h418.31q5.38 0 8.84-3.47 3.46-3.46 3.46-8.84v-117.69q0-12.77 8.62-21.39 8.61-8.61 21.38-8.61t21.39 8.61q8.61 8.62 8.61 21.39v117.69q0 29.92-21.19 51.11-21.19 21.19-51.11 21.19H255.54Zm448.92-467.69H286.15q-5.38 0-8.84 3.47-3.46 3.46-3.46 8.84v117.69q0 12.77-8.62 21.39-8.61 8.61-21.38 8.61t-21.39-8.61q-8.61-8.62-8.61-21.39v-117.69q0-29.92 21.19-51.11 21.19-21.19 51.11-21.19h418.31l-51.69-51.7q-8.92-8.92-8.81-20.88.12-11.96 8.81-21.27 9.31-9.31 21.38-9.62 12.08-.3 21.39 9l99.15 99.16q5.62 5.61 7.92 11.84 2.31 6.23 2.31 13.46 0 7.24-2.31 13.47-2.3 6.23-7.92 11.84l-99.15 99.16q-8.93 8.92-21.19 8.8-12.27-.11-21.58-9.42-8.69-9.31-9-21.08-.31-11.77 9-21.07l51.69-51.7Z"/>
+<path id="PlaylistAdd" d="M160-330q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q147.25-390 160-390h220q12.75 0 21.38 8.63 8.62 8.63 8.62 21.38 0 12.76-8.62 21.37Q392.75-330 380-330H160Zm0-160q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q147.25-550 160-550h380q12.75 0 21.38 8.63 8.62 8.63 8.62 21.38 0 12.76-8.62 21.37Q552.75-490 540-490H160Zm0-160q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q147.25-710 160-710h380q12.75 0 21.38 8.63 8.62 8.63 8.62 21.38 0 12.76-8.62 21.37Q552.75-650 540-650H160Zm498.62 471.37Q650-187.25 650-200v-130H520q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q507.25-390 520-390h130v-130q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q710-532.75 710-520v130h130q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q852.75-330 840-330H710v130q0 12.75-8.63 21.37-8.63 8.63-21.38 8.63-12.76 0-21.37-8.63Z"/>
 <path id="Lyrics" d="M291.54-410h80q12.75 0 21.37-8.63 8.63-8.63 8.63-21.38 0-12.76-8.63-21.37-8.62-8.62-21.37-8.62h-80q-12.75 0-21.38 8.63-8.62 8.63-8.62 21.38 0 12.76 8.62 21.37 8.63 8.62 21.38 8.62Zm460.81-80q-45.81 0-77.93-32.07-32.11-32.07-32.11-77.88 0-45.82 32.08-77.93Q706.47-710 752.31-710q15.23 0 26.96 3.73t23.04 11.73v-179.31q0-15.36 10.39-25.76Q823.1-910 838.46-910h73.85q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37-8.62 8.62-21.37 8.62h-50v250q0 45.83-32.07 77.92Q798.17-490 752.35-490Zm-460.81-40h200q12.75 0 21.37-8.63 8.63-8.63 8.63-21.38 0-12.76-8.63-21.37-8.62-8.62-21.37-8.62h-200q-12.75 0-21.38 8.63-8.62 8.63-8.62 21.38 0 12.76 8.62 21.37 8.63 8.62 21.38 8.62Zm0-120h200q12.75 0 21.37-8.63 8.63-8.63 8.63-21.38 0-12.76-8.63-21.37-8.62-8.62-21.37-8.62h-200q-12.75 0-21.38 8.63-8.62 8.63-8.62 21.38 0 12.76 8.62 21.37 8.63 8.62 21.38 8.62Zm307.69 390H243.08L173-189.93q-5.61 5.62-12.04 8.23-6.42 2.62-13.39 2.62-13.95 0-24.99-10.15-11.04-10.16-11.04-26.68v-571.78q0-29.83 21.24-51.07Q154.02-860 183.85-860h415.38q29.83 0 51.07 21.24 21.24 21.24 21.24 51.07v13.54q-17.85 8.3-32.66 19.88-14.8 11.58-27.34 25.81v-59.23q0-5.39-3.46-8.85t-8.85-3.46H183.85q-5.39 0-8.85 3.46t-3.46 8.85v514.31L218.15-320h381.08q5.39 0 8.85-3.46t3.46-8.85v-139.23q12.54 14.23 27.34 25.81 14.81 11.58 32.66 19.88v93.54q0 29.83-21.24 51.07Q629.06-260 599.23-260Zm-427.69-60v-480V-320Z"/>
 <path id="QueueMusic" d="M635.68-180q-44.91 0-76.26-31.3-31.34-31.3-31.34-76.01 0-45.03 31.41-76.55 31.41-31.52 76.28-31.52 13.18 0 25.17 3.61 11.98 3.62 22.52 10.92v-284.53q0-14.71 9.95-24.67 9.96-9.95 24.67-9.95h107.3q14.71 0 24.67 9.95Q860-680.1 860-665.4q0 14.71-9.95 24.67-9.96 9.96-24.67 9.96h-81.92v343.46q0 44.71-31.44 76.01-31.43 31.3-76.34 31.3ZM170-344.62q-12.75 0-21.37-8.63-8.63-8.62-8.63-21.38t8.63-21.37q8.62-8.62 21.37-8.62h240.77q12.75 0 21.37 8.63 8.63 8.63 8.63 21.39 0 12.75-8.63 21.37-8.62 8.61-21.37 8.61H170Zm0-147.69q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37 8.62-8.62 21.37-8.62h395.77q12.75 0 21.37 8.63 8.63 8.63 8.63 21.39 0 12.75-8.63 21.37-8.62 8.61-21.37 8.61H170ZM170-640q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q157.25-700 170-700h395.77q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37-8.62 8.62-21.37 8.62H170Z"/>
+<path id="Refresh" d="M481.54-180q-125.63 0-212.81-87.17-87.19-87.17-87.19-212.77 0-125.6 87.19-212.83Q355.91-780 481.54-780q70.15 0 132.77 31.19 62.61 31.2 104.15 88.04V-750q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63 8.62 8.62 8.62 21.37v178.46q0 15.37-10.39 25.76-10.4 10.39-25.76 10.39H563.85q-12.75 0-21.38-8.62-8.62-8.63-8.62-21.39 0-12.75 8.62-21.37 8.63-8.61 21.38-8.61h128q-31.62-57.93-87.7-91.27Q548.08-720 481.54-720q-100 0-170 70t-70 170q0 100 70 170t170 70q69.73 0 127.67-36.62 57.94-36.61 87.79-97.69 5.69-10.92 16.73-15.27 11.04-4.34 22.5-.5 12.23 3.85 17.12 16 4.88 12.16-.81 23.08-37.16 77.69-109.7 124.34Q570.3-180 481.54-180Z"/>
 <path id="Search" d="M380.77-335.39q-102.46 0-173.54-71.07-71.07-71.08-71.07-173.54t71.07-173.54q71.08-71.07 173.54-71.07t173.54 71.07q71.07 71.08 71.07 173.54 0 42.85-14.38 81.85-14.39 39-38.39 67.84l230.16 230.16q8.31 8.3 8.5 20.88.19 12.58-8.5 21.27t-21.08 8.69q-12.38 0-21.07-8.69L530.46-388.16q-30 24.77-69 38.77-39 14-80.69 14Zm0-59.99q77.31 0 130.96-53.66 53.66-53.65 53.66-130.96t-53.66-130.96q-53.65-53.66-130.96-53.66t-130.96 53.66Q196.15-657.31 196.15-580t53.66 130.96q53.65 53.66 130.96 53.66Z"/>
+<path id="Star" d="m354-287 126-76 126 77-33-144 111-96-146-13-58-136-58 135-146 13 111 97-33 143Zm126-5.46-155.61 93.84q-8.7 5.08-17.43 4.27-8.73-.81-15.8-5.88-7.08-5.08-10.93-13.27-3.84-8.19-1.23-18.12l41.31-176.69-137.38-118.92q-7.7-6.69-9.81-15.5-2.12-8.81 1.11-17.12 3.23-8.3 9.31-13.57t16.62-6.89l181.3-15.84L451.85-763q3.84-9.31 11.65-13.77 7.81-4.46 16.5-4.46 8.69 0 16.5 4.46 7.81 4.46 11.65 13.77l70.39 166.85 181.3 15.84q10.54 1.62 16.62 6.89 6.08 5.27 9.31 13.57 3.23 8.31 1.11 17.12-2.11 8.81-9.81 15.5L639.69-408.31 681-231.62q2.61 9.93-1.23 18.12-3.85 8.19-10.93 13.27-7.07 5.07-15.8 5.88-8.73.81-17.43-4.27L480-292.46ZM480-470Z"/>
 <path id="SwapVert" d="M345.15-462.85q-8.61-8.61-8.61-21.38v-261.23l-92.69 92.69q-8.31 8.31-20.39 8.31-12.07 0-21.38-8.69-9.31-9.31-9.31-21.39 0-12.07 9.31-21.38l138.77-138.77q5.61-5.62 11.84-7.92 6.23-2.31 13.46-2.31 7.24 0 13.66 2.31 6.42 2.3 12.04 7.92l139.77 139.77q8.92 8.92 8.8 20.69-.11 11.77-9.42 21.08-9.31 8.69-21.08 9-11.77.3-21.07-9l-92.31-92.31v261.61q0 12.77-8.62 21.2-8.61 8.42-21.38 8.42t-21.39-8.62Zm235.04 345.08q-6.42-2.31-12.04-7.92L428.38-265.46q-8.92-8.93-8.8-20.69.11-11.77 9.42-21.08 9.31-8.69 21.08-9 11.77-.31 21.07 9l92.31 92.31v-261.62q0-12.77 8.62-21.19 8.61-8.42 21.38-8.42t21.39 8.61q8.61 8.62 8.61 21.39v261.23l92.69-92.7q8.31-8.3 20.39-8.3 12.07 0 21.38 8.69 9.31 9.31 9.31 21.38 0 12.08-9.31 21.39L619.15-125.69q-5.61 5.61-11.84 7.92-6.23 2.31-13.46 2.31-7.24 0-13.66-2.31Z"/>
+<path id="ThumbUpOutlined" d="M827.69-620q28.54 0 50.42 21.89Q900-576.23 900-547.69v64.61q0 6.3-1.62 13.5-1.61 7.19-3.61 13.43l-114.64 270.5q-8.59 19.19-28.82 32.42T709.09-140H288.46v-480l232.69-230.69q11.93-11.92 27.62-14.23 15.69-2.31 30.07 5.38 14.39 7.7 21.08 21.85 6.69 14.15 2.85 29.31L559.69-620h268Zm-479.23 25.54V-200h360.77q4.23 0 8.65-2.31 4.43-2.31 6.74-7.69L840-480v-67.69q0-5.39-3.46-8.85t-8.85-3.46H483.85L534-779.23 348.46-594.46ZM172.31-140q-29.83 0-51.07-21.24Q100-182.48 100-212.31v-335.38q0-29.83 21.24-51.07Q142.48-620 172.31-620h116.15v60H172.31q-5.39 0-8.85 3.46t-3.46 8.85v335.38q0 5.39 3.46 8.85t8.85 3.46h116.15v60H172.31Zm176.15-60v-394.46V-200Z"/>
 <path id="Timer" d="M397.69-850q-12.77 0-21.38-8.62-8.62-8.61-8.62-21.38t8.62-21.38q8.61-8.62 21.38-8.62h164.62q12.77 0 21.38 8.62 8.62 8.61 8.62 21.38t-8.62 21.38q-8.61 8.62-21.38 8.62H397.69Zm103.69 433.69q8.62-8.61 8.62-21.38v-164.62q0-12.77-8.62-21.38-8.61-8.62-21.38-8.62t-21.38 8.62q-8.62 8.61-8.62 21.38v164.62q0 12.77 8.62 21.38 8.61 8.62 21.38 8.62t21.38-8.62ZM348-126.77q-61.85-26.77-108.15-73.08-46.31-46.3-73.08-108.15Q140-369.85 140-440t26.77-132q26.77-61.85 73.08-108.15 46.3-46.31 108.15-73.08Q409.85-780 480-780q60.08 0 115.73 20.39 55.65 20.38 103.35 58.38L727.85-730q8.3-8.31 20.88-8.5 12.58-.19 21.27 8.5t8.69 21.08q0 12.38-8.69 21.07l-28.77 28.77q38 47.7 58.38 103.35Q820-500.08 820-440q0 70.15-26.77 132-26.77 61.85-73.08 108.15-46.3 46.31-108.15 73.08Q550.15-100 480-100t-132-26.77ZM678-242q82-82 82-198t-82-198q-82-82-198-82t-198 82q-82 82-82 198t82 198q82 82 198 82t198-82ZM480-440Z"/>
 <path id="Tune" d="M458.62-138.63Q450-147.25 450-160v-160q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q510-332.75 510-320v50h290q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q812.75-210 800-210H510v50q0 12.75-8.63 21.37-8.63 8.63-21.38 8.63-12.76 0-21.37-8.63ZM160-210q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q147.25-270 160-270h160q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q332.75-210 320-210H160Zm138.62-168.63Q290-387.25 290-400v-50H160q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q147.25-510 160-510h130v-50q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q350-572.75 350-560v160q0 12.75-8.63 21.37-8.63 8.63-21.38 8.63-12.76 0-21.37-8.63ZM480-450q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q467.25-510 480-510h320q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q812.75-450 800-450H480Zm138.62-168.63Q610-627.25 610-640v-160q0-12.75 8.63-21.37 8.63-8.63 21.38-8.63 12.76 0 21.37 8.63Q670-812.75 670-800v50h130q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q812.75-690 800-690H670v50q0 12.75-8.63 21.37-8.63 8.63-21.38 8.63-12.76 0-21.37-8.63ZM160-690q-12.75 0-21.37-8.63-8.63-8.63-8.63-21.38 0-12.76 8.63-21.37Q147.25-750 160-750h320q12.75 0 21.37 8.63 8.63 8.63 8.63 21.38 0 12.76-8.63 21.37Q492.75-690 480-690H160Z"/>
 <path id="Equalizer" d="M183.5-183.5Q160-207 160-240v-160q0-33 23.5-56.5T240-480q33 0 56.5 23.5T320-400v160q0 33-23.5 56.5T240-160q-33 0-56.5-23.5ZM480-160q-33 0-56.5-23.5T400-240v-480q0-33 23.5-56.5T480-800q33 0 56.5 23.5T560-720v480q0 33-23.5 56.5T480-160Zm183.5-23.5Q640-207 640-240v-280q0-33 23.5-56.5T720-600q33 0 56.5 23.5T800-520v280q0 33-23.5 56.5T720-160q-33 0-56.5-23.5Z"/>
@@ -174,13 +355,48 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 <path id="FPerson" d="M367-527q-47-47-47-113t47-113q47-47 113-47t113 47q47 47 47 113t-47 113q-47 47-113 47t-113-47ZM160-240v-32q0-34 17.5-62.5T224-378q62-31 126-46.5T480-440q66 0 130 15.5T736-378q29 15 46.5 43.5T800-272v32q0 33-23.5 56.5T720-160H240q-33 0-56.5-23.5T160-240Z"/>
 <path id="PlayArrow" d="M320-273v-414q0-17 12-28.5t28-11.5q5 0 10.5 1.5T381-721l326 207q9 6 13.5 15t4.5 19q0 10-4.5 19T707-446L381-239q-5 3-10.5 4.5T360-233q-16 0-28-11.5T320-273Z"/>
 <path id="Remove" d="M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z"/>
+<path id="Send" d="M176-183q-20 8-38-3.5T120-220v-180l320-80-320-80v-180q0-22 18-33.5t38-3.5l616 260q25 11 25 37t-25 37L176-183Z"/>
 <path id="SkipNext" d="M660-280v-400q0-17 11.5-28.5T700-720q17 0 28.5 11.5T740-680v400q0 17-11.5 28.5T700-240q-17 0-28.5-11.5T660-280Zm-440-35v-330q0-18 12-29t28-11q5 0 11 1t11 5l248 166q9 6 13.5 14.5T548-480q0 10-4.5 18.5T530-447L282-281q-5 4-11 5t-11 1q-16 0-28-11t-12-29Z"/>
 <path id="SkipPrevious" d="M220-280v-400q0-17 11.5-28.5T260-720q17 0 28.5 11.5T300-680v400q0 17-11.5 28.5T260-240q-17 0-28.5-11.5T220-280Zm458-1L430-447q-9-6-13.5-14.5T412-480q0-10 4.5-18.5T430-513l248-166q5-4 11-5t11-1q16 0 28 11t12 29v330q0 18-12 29t-28 11q-5 0-11-1t-11-5Z"/>
 </defs></svg>
 <script>
 
 const el=id=>document.getElementById(id)
-const icon=(name,size=24)=>`<svg aria-hidden="true" class="icon" style="width:${size}px;height:${size}px" viewBox="0 -960 960 960"><use href="#${name}"/></svg>`
+const oldIcon=(name,size=24)=>`<svg aria-hidden="true" class="icon" style="width:${size}px;height:${size}px" viewBox="0 -960 960 960"><use href="#${name}"/></svg>`
+/* Proposed XmIcons contours. 24-unit optical box, rounded ends. */
+const outlines={
+ Headphones:'M3 14v-2a9 9 0 0 1 18 0v2 M3 14a2 2 0 0 1 2-2h1.4A1.6 1.6 0 0 1 8 13.6v5.8A1.6 1.6 0 0 1 6.4 21H6a3 3 0 0 1-3-3z M21 14a2 2 0 0 0-2-2h-1.4a1.6 1.6 0 0 0-1.6 1.6v5.8a1.6 1.6 0 0 0 1.6 1.6h.4a3 3 0 0 0 3-3z',
+ MusicNote:'M9 17.8V6q0-1 1-1.2l10-2q1-.2 1 1v11.5 M9 9l12-2.4 M9 17.5c0-3.5-6.5-2.9-6.5.8 0 3.8 6.5 3.2 6.5-.8zM21 15.2c0-3.5-6.5-2.9-6.5.8 0 3.8 6.5 3.2 6.5-.8z',
+ MenuBook:'M12 6Q7 3 2 4.5v14Q7 17 12 20q5-3 10-1.5v-14Q17 3 12 6v14',
+ History:'M3.3 8a9.3 9.3 0 1 1-.2 7.5M3 3.5v5h5M12 6.5v6l3.3 2',
+ Person:'M16.3 7.1a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0M3.5 20c0-3.7 3.8-6 8.5-6s8.5 2.3 8.5 6q0 1-1.4 1H4.9q-1.4 0-1.4-1Z',
+ QueueMusic:'M3 5h18M3 12h9M3 19h8M16 11l6 4.5-6 4.5Z',
+ LibraryBooks:'M4 4v16M9 4v16M14 5l5 15',
+ BookmarkAdd:'M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z M9.5 9h5M12 6.5v5',
+ BookmarkBorder:'M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z',
+ Download:'M12 3v12m-5-5 5 5 5-5M3 16v2q0 3 3 3h12q3 0 3-3v-2',
+ ArrowBack:'M15 4l-8 8 8 8', ChevronRight:'M9 5l7 7-7 7',KeyboardArrowDown:'M5 9l7 7 7-7',
+ PlaylistAdd:'M3 5h17M3 11h10M3 17h7M17 13v8m-4-4h8',
+ Timer:'M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0M10 2h4M18 7l2-2M12 8v5l3 1.5',
+ Search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M16 16l5 5',
+ Tune:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+ Toc:'M7 5h14M7 12h14M7 19h14M3 5h.1M3 12h.1M3 19h.1',
+ FavoriteBorder:'M12 21C10 19 2 14 2 8.5c0-5.7 6.8-7.7 10-2.6 3.2-5.1 10-3.1 10 2.6C22 14 14 19 12 21Z',
+ ChatBubbleOutline:'M6 19c-2.3-1.7-3.8-4.2-3.8-7.3a9.8 8.6 0 1 1 9.8 8.6q-1.3 0-2.6-.4L4 21.4z',
+ Color:'M12 3C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-12ZM8 15q.3 2.5 3 3',
+ StarLine:'M12 2l3 6.4 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z',
+ Bell:'M4 17c4-4-1-13 8-13s4 9 8 13H4Zm6 3q2 2 4 0',
+ Cloud:'M7 19a5 5 0 1 1 0-10 6 6 0 0 1 12 1 4.5 4.5 0 0 1-1 9Z',
+ Link:'M8 12h8M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 0 10h-2'
+}
+const icon=(key,size=24,legacy=false)=>{
+ const selected=key.startsWith('F')&&outlines[key.slice(1)]
+ const name=selected?key.slice(1):key
+ if(legacy||!outlines[name])return oldIcon(key,size)
+ const filled=selected&&!['Headphones','History','MenuBook'].includes(name)
+ const inner=name==='Headphones'&&selected?'<path d="M4 13h3v7H4zM17 13h3v7h-3z" fill="currentColor"/>':name==='MenuBook'&&selected?'<path d="M4 6q3-.5 6 1v10q-4-1.4-6-1zM20 6q-3-.5-6 1v10q4-1.4 6-1z" fill="currentColor" stroke="none"/>':''
+ return `<svg class="icon" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" style="fill:${filled?'currentColor':'none'}" stroke="currentColor" stroke-width="${selected?2.1:1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${outlines[name]}"/>${inner}</svg>`
+}
 const wrap=(cls,content,style='')=>`<div class="${cls}" style="${style}">${content}</div>`
 const row=(t,s='')=>wrap('row',t,s), center=(t,s='')=>wrap('center',t,s), between=(t,s='')=>wrap('between',t,s)
 const circle=n=>wrap('circle',icon(n)), stack=(a,b)=>wrap('grow stack',`<span>${a}</span>${b?`<small>${b}</small>`:''}`)
@@ -196,7 +412,7 @@ const group=(t,n='')=>(n?wrap('groupname',n):'')+wrap('group',t)
 const jump=(label,val='',n='')=>item(n?icon(n):'',label,'',row(`<small>${val}</small>`+chevron,'gap:3px;color:var(--sub)'))
 const shade=wrap('veil','')
 const sheet=(name,t,withShade=true,close='Close')=>(withShade?shade:'')+wrap('sheet',wrap('sheetTitle between',`<h3>${name}</h3>`+circle(close))+t)
-const nav=(index,mini=false)=>wrap('bottom',wrap('frost',(mini?wrap('item line',art(0,40)+stack('潮水退去以后','灯塔来信')+icon('Pause',28)+icon('QueueMusic'),'margin:0 16px;min-height:60px'):'')+wrap('nav',['听书','音乐','读书','听过','我的'].map((name,j)=>wrap(j==index?'active':'',icon((j==index?'F':'')+['Headphones','MusicNote','MenuBook','History','Person'][j],26)+name)).join(''))))
+const nav=(index,mini=false)=>wrap('bottom',wrap('frost',(mini?wrap('item line',art(0,40)+stack('潮水退去以后','灯塔来信')+icon('Pause',28)+icon('QueueMusic'),'margin:0 16px;min-height:60px'):'')+wrap('nav',(positions.pref===1?[1,0,2,3,4]:positions.pref===2?[2,0,1,3,4]:[0,1,2,3,4]).map(j=>wrap(j==index?'active':'',icon((j==index?'F':'')+['Headphones','MusicNote','MenuBook','History','Person'][j],26)+['听书','音乐','读书','听过','我的'][j])).join(''))))
 let num=0
 function art(id,w,h=w){
  const key='a'+num++, grad=`url(#${key})`
@@ -229,48 +445,244 @@ function art(id,w,h=w){
 }
 const names=['灯塔来信','Solstice','长街旧事','夜航','春山集','无声之海']
 const author=['南岛电台','Echo Bay','许柏川','晚风剧社','林秋白','林见']
-function discover(){
- return heading('听书')+wrap('row topics','<b>推荐</b>分类<span>排行</span><i class="grow"></i>'+center('人文'+icon('KeyboardArrowDown',20),'font-size:15px;gap:3px'))+
- row(wrap('grow',`<div class="label">本期精选</div><h2 style="font-size:30px;margin:12px 0 6px">灯塔来信</h2><small>南岛电台</small>`+row('查看专辑'+chevron,'gap:2px;margin-top:20px;font-size:15px;color:var(--accentLT)'))+art(0,164),'margin:28px 0 32px')+
- segment('人文热榜')+[2,4,3].map((i,j)=>item(wrap('rank',j+1)+art(i,52),names[i],author[i],chevron)).join('')+
- segment('更多精选')+row(art(5,108)+art(1,108)+art(4,108))+nav(0)
-}
+
 const chapters=['风从岛上吹来','寄往北方的信','潮水退去以后','漫长的黄昏','未点亮的灯','冬天的回信','穿过雨季']
-function detail(){
- return toolbar('','ArrowBack','')+center(art(0,158),'margin:8px 0 16px')+'<h2 style="text-align:center">灯塔来信</h2>'+center('南岛电台'+chevron,'height:44px;color:var(--sub)')+center(icon('LibraryAdd',22)+'订阅','width:144px;margin:4px auto 18px').replace('center','center cta')+
- wrap('topics row line','简介<b>节目</b>评价','padding-bottom:8px')+
- between('<small>共 24 集</small>'+row(icon('SwapVert')+icon('Search')+icon('Download'),'gap:23px'),'height:56px')+
- chapters.slice(2).map((t,i)=>item(i?wrap('muted','0'+(i+3)):icon('Equalizer',20),t,(25+i)+' 分钟',icon('Download',22),i?'':'color:var(--accentLT)')).join('')+navMini()
-}
 const navMini=()=>wrap('bottom',wrap('item frost',art(0,40)+stack('潮水退去以后','灯塔来信')+icon('Pause',28)+icon('QueueMusic'),'padding:0 16px;min-height:60px'))
-function shelf(){
- return heading('读书',row(icon('LibraryBooks')+icon('Search'),'gap:22px'))+
- row(art(4,125,172)+wrap('grow',`<div class="label">最近在读</div><h2 style="margin:8px 0 4px">春山集</h2><small>第七章　山雨</small>`+wrap('accent',track(38),'margin:12px 0 16px')+center('继续阅读','width:124px').replace('center','center cta')),'gap:24px;margin:24px 0 36px')+
- segment('书架',icon('ViewList'))+wrap('',[2,3,5,0].map((i,j)=>wrap('',art(i,106,144)+`<div style="margin:10px 0 3px;font-weight:600">${names[i]}</div><small>${['读至 67%','未读','读至 8%','未读'][j]}</small>`)).join(''),'display:grid;grid-template-columns:repeat(3,1fr);gap:20px 14px;margin-top:16px')+nav(2)
+const pageIndices={},positions={}
+const btn=(label,code,cls='')=>`<button class="${cls}" onclick="${code}">${label}</button>`
+const scroll=(x,cls='')=>wrap('scroll '+cls,x)
+const flow=(x,cls='')=>wrap('flow '+cls,x)
+const pills=(ls,i,run,cls='')=>wrap('strip '+cls,ls.map((s,k)=>btn(s,run(k),i===k?'chosen':'')).join(''))
+const filters=(key,ls)=>pills(ls,positions[key]||0,i=>`choose('${key}',${i})`,'filters')
+function choose(key,i){
+ positions[key]=i
+ redraw()
 }
-function history(){
- return heading('听过')+segment('最近播放')+row(art(0,88)+wrap('grow',`<b>潮水退去以后</b><small>灯塔来信 · 第 3 集</small>`+wrap('accent',track(35),'margin-top:12px'))+icon('PlayArrow',36),'margin:16px 0 20px')+
- item(art(1,52),'Solstice','Echo Bay',icon('PlayArrow'))+
- segment('听书','')+['我的订阅','收藏的声音','书签'].map((s,i)=>jump(s,['12','36','8'][i],['LibraryAdd','FavoriteBorder','BookmarkBorder'][i])).join('')+segment('音乐','')+jump('我喜欢的音乐','86','FavoriteBorder')+nav(3,true)
+function deck(key,labels,render,cls='',initial=0){
+ const index=Math.min(pageIndices[key]??initial,labels.length-1)
+ const tabs=pills(labels,index,i=>`turn('${key}',${i})`,cls)
+ const head=cls==='pTab'?wrap('playTop',circle('KeyboardArrowDown')+tabs+`<div class="gear">${key==='bookPlay'&&index===1?circle('Tune'):''}</div>`):tabs
+ return `<div class="flow" data-deck="${key}" data-start="${index}">${head}<div class="slides">${labels.map((t,i)=>`<section aria-label="${t}">${render(i,t)}</section>`).join('')}</div></div>`
 }
-function music(){
- return heading('音乐',row(center('当前来源'+icon('KeyboardArrowDown',18),'font-size:14px;gap:2px')+circle('Search')))+
- wrap('row topics','<b>推荐</b><span>排行</span><i class="grow"></i>'+center('全部风格'+icon('KeyboardArrowDown',20),'font-size:15px;gap:4px'))+
- segment('精选歌单')+row(art(1,226)+wrap('stack',art(3,106)+art(4,106),'gap:14px'),'gap:18px;margin-top:16px')+
- row(stack('沿海公路 · 夏至','Echo Bay')+icon('MoreHoriz'),'margin:14px 0 30px')+
- segment('更多歌单')+row([2,5,0].map((id,i)=>wrap('stack',art(id,108)+['城市漫步','潮汐','远方来信'][i],'gap:10px')).join(''))+nav(1)
+const useMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'
+function turn(key,i){
+ const strip=document.querySelector(`[data-deck="${key}"] .slides`)
+ strip.scrollTo({left:i*(strip.clientWidth+10),behavior:useMotion()})
+}
+function sync(deck,i){
+ const key=deck.dataset.deck
+ pageIndices[key]=i
+ deck.dataset.start=i
+ const tabs=deck.querySelector('.strip')
+ Array.from(tabs.children).forEach((b,j)=>{
+  b.classList.toggle('chosen',j===i)
+  b.setAttribute('aria-pressed',i===j)
+  if(j===i&&tabs.clientWidth){
+   const start=b.getBoundingClientRect().left-tabs.getBoundingClientRect().left
+   const relative=start*tabs.offsetWidth/tabs.getBoundingClientRect().width
+   if(relative<0||relative+b.offsetWidth>tabs.clientWidth)
+    tabs.scrollLeft+=relative+b.offsetWidth/2-tabs.clientWidth/2
+  }
+ })
+ if(key==='bookPlay')deck.querySelector('.gear').innerHTML=i===1?circle('Tune'):''
+}
+function bindDecks(){
+ document.querySelectorAll('.strip').forEach(list=>{
+  let origin=null,dragged=false
+  list.onpointerdown=e=>{
+   if(e.pointerType!=='mouse'||list.scrollWidth<=list.clientWidth)return
+   origin=[e.clientX,list.scrollLeft];dragged=false
+  }
+  list.onpointermove=e=>{
+   if(!origin||!e.buttons)return
+   const dx=origin[0]-e.clientX
+   if(Math.abs(dx)>5){
+    dragged=true;list.setPointerCapture(e.pointerId)
+    list.scrollLeft=origin[1]+dx*list.clientWidth/list.getBoundingClientRect().width
+   }
+  }
+  list.onpointerup=list.onpointercancel=()=>{origin=null}
+  list.addEventListener('click',e=>{if(dragged&&e.detail){e.stopPropagation();dragged=false}},true)
+ })
+ document.querySelectorAll('[data-deck]').forEach(d=>{
+  const track=d.querySelector('.slides')
+  track.onscroll=()=>{if(track.clientWidth)sync(d,Math.max(0,Math.min(track.children.length-1,Math.round(track.scrollLeft/(track.clientWidth+10)))))}
+  let drag=null
+  track.onpointerdown=e=>{
+   if(e.pointerType!=='mouse'||e.button||e.target.closest('button,input,.strip,select'))return
+   drag={x:e.clientX,y:e.clientY,start:track.scrollLeft,i:+d.dataset.start}
+   track.setPointerCapture(e.pointerId)
+  }
+  track.onpointermove=e=>{
+   if(!drag)return
+   const diff=drag.x-e.clientX
+   if(!drag.moved&&Math.abs(diff)>6&&Math.abs(diff)>Math.abs(drag.y-e.clientY)){
+    track.style.scrollSnapType='none';drag.moved=true
+   }
+   if(drag.moved)track.scrollLeft=drag.start+diff*track.clientWidth/track.getBoundingClientRect().width
+  }
+  track.onpointerup=track.onpointercancel=e=>{
+   if(!drag)return
+   const dx=drag.x-e.clientX
+   const target=drag.i+(drag.moved&&Math.abs(dx)>track.getBoundingClientRect().width*.18?Math.sign(dx):0)
+   drag=null
+   track.style.scrollSnapType=''
+   turn(d.dataset.deck,target)
+  }
+ })
+}
+function jumps(t,v='',symbol='',code=''){
+ const n=symbol?badge(symbol):''
+ const html=n+stack(t,'')+wrap('value',v+chevron)
+ return code?btn(html,code,'item'):wrap('item',html)
+}
+const setting=(t,v)=>item('',t,'',wrap('value',v+icon('KeyboardArrowDown',17)))
+const toggle=(t,on=false,hint='')=>item('',t,hint,wrap('switch'+(on?' on':''),''))
+const jumpGroup=(t,body)=>group(body,t)
+const muted=v=>wrap('muted',v)
+const badge=n=>wrap('badge',icon(n,21),`background:${({Headphones:'#187e77',MusicNote:'#d14762',MenuBook:'#bd6b23',Download:'#2876bd',Color:'#7959bf',Language:'#326e9c',Cloud:'#4a7188',Info:'#606f84',Tune:'#697989',Person:'#157775',LibraryBooks:'#368670'})[n]||'#686d80'}`)
+const pickSeg=(key,labels)=>wrap('pref',labels.map((n,i)=>btn(n,`choose('${key}',${i})`,i===(positions[key]||0)?'picked':'')).join(''))
+const blank=(name,desc,cta='')=>wrap('center stack',icon(name,46)+`<h3 style="margin:16px 0 4px">${desc}</h3>`+(cta?wrap('cta center',cta,'margin-top:16px'):''),'height:390px')
+const controls=(song=false)=>{
+ const seek=f=>`<svg width="37" height="37" viewBox="0 0 40 40"><g transform="${f?'translate(40 0)scale(-1 1)':''}"><path d="M20 6a14 14 0 1 1-12 7M21 2l-5 4 5 4" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g><text x="20" y="26" font-weight="600" font-size="14" text-anchor="middle" fill="currentColor">15</text></svg>`
+ const skip=i=>icon(i?'SkipNext':'SkipPrevious',song?42:34)
+ return wrap('transport',(song?icon('Repeat',29)+skip(0):seek(false)+skip(0))+wrap('mainkey center',icon('Pause',42))+(song?skip(1)+icon('QueueMusic',26):skip(1)+seek(true)))
+}
+const timeline=(music=false)=>wrap('',track(music?53:35)+between(music?'<small>2:06</small><small>3:58</small>':'<small>08:45</small><small>25:00</small>','margin-top:8px'))
+function playing(song,comments){
+ const extra=song?['Favorite','PlaylistAdd','Download',...(comments?['ChatBubbleOutline']:[]),'MoreHoriz']:['FavoriteBorder','BookmarkBorder','Download','MoreHoriz']
+ const actions=wrap('action',extra.map(n=>n==='ChatBubbleOutline'?btn(icon(n),`turn('songPlay',2)`):n==='MoreHoriz'?btn(icon(n),`openMore(this,${song})`):wrap('',icon(n,25))).join(''))
+ const tools=wrap('frost action tool',center(icon('QueueMusic',22)+'队列')+btn('<b class="accent">1.25×</b>',`show('调节')`)+btn(icon('Timer',22)+'定时',`show('调节');pick(1)`))
+ const title=song?(scenario===2?'<h2>Solstice · 漫长夏日的海岸线与远方的岛屿</h2>':'<h2>Solstice</h2>')+row('Echo Bay'+chevron,'gap:2px;color:var(--sub);margin-top:5px')+between(btn('海浪记得那年夏天',`turn('songPlay',1)`)+`<small>标准 ${chevron}</small>`,'margin-top:14px'):
+ (scenario===2?'<h2>潮水退去以后，循着雾中的灯光回到北方海岸</h2>':'<h2>潮水退去以后</h2>')+row('灯塔来信 · 第 3 集'+chevron,'gap:2px;color:var(--sub);margin-top:6px')
+ return flow(art(song?1:0,song?(scenario===2?216:268):(scenario===2?176:210))+wrap('',title)+actions+timeline(song)+controls(song)+(song?'':tools),'now')
+}
+function openMore(b,song){
+ const phone=b.closest('.phone')
+ const content=song?['查看歌手','查看专辑','音质','定时','倍速']:['查看专辑','查看主播','跳过片头片尾','专辑音量','回到开头']
+ const rows=content.map((v,i)=>jumps(v,(song?['','','标准','关闭','1×']:['','','不跳过','100%',''])[i])).join('')
+ phone.insertAdjacentHTML('beforeend',wrap('layer',sheet('更多',rows+(song?item('','来源','',muted('示例来源 A')):''))))
+ const layer=phone.querySelector('.layer')
+ layer.onclick=e=>{if(e.target.closest('.veil,.circle'))layer.remove()}
+}
+function secondary(song,comments){
+ if(comments){
+  const body=['喜欢开头的这一小段。','这一段让我想起小时候住过的海边。','晚上戴耳机听特别舒服。','从第一分钟就被吸引了。','周末带着它去散步。','昨天又听了一次，还是喜欢。'].map((s,j)=>wrap('comment',`<i>${'松水青木星风'[j]}</i><div>${between(`<small>${['松子','水乡','青柠','木头','星河','风帆'][j]}</small><small>${j+2} 天前</small>`)}<div style="margin:6px 0">${s}</div>${muted(icon('ThumbUpOutlined',17)+' '+(19-j))}</div>`)).join('')
+  return scroll(body)+(song?'':wrap('filter between','说点什么…'+icon('Send')))
+ }
+ if(song)return scroll(row(art(1,52)+stack('Solstice','Echo Bay')+muted('译文'),'margin:20px 0 36px')+['海上的风','停在夏日的窗前','我循着一束光','海浪记得那年夏天','也记得你走过的海岸','沙砾落在指尖','时间走得很慢'].map((t,i)=>wrap('songLine'+(i===3?' currentLine':''),t)).join(''))+timeline(true)+controls(true)
+ return scroll(segment('潮水退去以后',muted('原文'))+['太阳快要落山的时候，我们沿着海岸走了很久。','远处有一个小小的白点，像是船，又好像是灯塔。','潮水退去以后，海岸线向远处挪了一段。','那些藏在海草下的小生命，终于显出了轮廓。','我们在海边等着夜色一点点降下来。'].map((s,i)=>wrap('',`<small>0${6+i}:45</small>${s}`,`font-size:19px;line-height:1.7;margin:18px 0;color:var(--${i===2?'accentLT':'sub'});font-weight:${i===2?660:400}`)).join(''))
 }
 function player(song=false){
- const seek=f=>`<svg width="39" height="39" viewBox="0 0 40 40"><g transform="${f?'translate(40 0)scale(-1 1)':''}"><path d="M20 6a14 14 0 1 1-12 7M21 2l-5 4 5 4" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g><text x="20" y="26" font-weight="600" font-size="14" text-anchor="middle" fill="currentColor">15</text></svg>`
- const skip=i=>icon(i?'SkipNext':'SkipPrevious',song?42:30)
- return toolbar(song?'':'灯塔来信','KeyboardArrowDown')+
- center(art(song?1:0,song?284:202),song?'margin:12px 0 26px':'margin:26px 0 26px')+
- between(wrap('',song?'<h2>Solstice</h2><small style="margin-top:4px">Echo Bay ›</small>':'<div class="accent" style="font-size:15px;font-weight:600;margin-bottom:4px">第 3 集</div><h2>潮水退去以后</h2>')+wrap(song?'accent':'',icon(song?'Favorite':'BookmarkAdd',30)))+
- (song?between('<span>海浪记得那年夏天</span><small>标准 ›</small>','margin:18px 0;color:var(--sub)'):wrap('','',`height:28px`))+
- track(song?53:35)+between(song?'<small>2:06</small><small>3:58</small>':'<small>08:45</small><small>25:00</small>','margin-top:10px;font-variant-numeric:tabular-nums')+
- wrap('transport',(song?icon('Repeat',29)+skip(0):skip(0)+seek(false))+wrap('mainkey center',icon('Pause',44))+(song?skip(1)+icon('QueueMusic',29):seek(true)+skip(1)))+
- (song?'':wrap('frost between',center(icon('QueueMusic')+'队列')+'<b class="accent">1.25×</b>'+center(icon('Timer')+'定时'),'padding:0 24px;height:60px;margin-top:18px'))+
- wrap('spread center',center(icon('Lyrics')+(song?'歌词':'文稿'))+center(icon('ChatBubbleOutline')+'评论'),'gap:56px')
+ const comments=!song||scenario!==1
+ return deck(song?'songPlay':'bookPlay',['播放',song?'歌词':'文稿',...(comments?['评论']:[])],i=>i?secondary(song,i===2):playing(song,comments),'pTab')
+}
+const query=term=>row(icon('ArrowBack')+wrap('filter row grow',icon('Search',22)+`<span class="grow">${term}</span>`+icon('Close',20)),'min-height:58px')
+const grid=ids=>wrap('grid',ids.map(i=>wrap('tile',art(i,106)+names[i])).join(''))
+const results=(ls,action=chevron)=>ls.map(([i,t,d])=>item(art(i,48),t,d,action)).join('')
+function listen(){
+ const mode=positions.listen||0
+ const channels=['人文','有声书','历史','儿童','相声评书','悬疑推理','商业财经','广播剧','健康生活','音乐','科技','情感夜话']
+ const head=between(pills(['推荐','分类','排行'],mode,i=>`choose('listen',${i})`,'major')+circle('Search'),'height:64px')
+ if(mode===1)return head+filters('cat',['热门','小说','知识','生活','少儿','娱乐','音乐'])+scroll(segment('文学与历史','')+['经典文学','现代散文','中国历史','人物传记','推理悬疑'].map(t=>jumps(t)).join(''),'padNav')+nav(0)
+ if(mode===2)return head+between('<b>人文 ⌄</b>'+wrap('grow',filters('ranks',['热播榜','新品榜','口碑榜','主播榜','飙升榜'])))+scroll(segment('人文排行','')+results([2,3,4,0,5,1].map(i=>[i,names[i],author[i]])),'padNav')+nav(0)
+ if(scenario===2)return head+blank('Headphones','频道加载失败','重试')+nav(0)
+ return head+deck('channel',channels,(i,t)=>{
+  const list=scenario===1?[]:['全部','免费','精品','名家讲堂','文学经典','人物传记','旅行随笔','有声剧']
+  const id=(i+(positions['ch'+i]||0))%6
+  return (list.length?filters('ch'+i,list):'')+scroll(wrap('wideCard',wrap('grow',`<div class="label">${t}精选</div><h2 style="margin:10px 0">${names[id]}</h2><small>${author[id]}</small>`+row('查看专辑'+chevron,'gap:0;font-size:14px;margin-top:16px;color:var(--accentLT)'))+art(id,148))+
+   segment(t+'热榜')+[2,4,3].map((k,j)=>item(wrap('rank',j+1)+art((id+k)%6,48),names[(id+k)%6],author[(id+k)%6],chevron)).join('')+segment('更多精选')+grid([5,1,4,0,3,2]),'padNav')
+ })+nav(0)
+}
+function audioSearch(){
+ const content=[
+  segment('专辑')+results([[0,'灯塔来信','南岛电台 · 24 集']])+segment('声音')+results([[3,'灯塔下的夜航','第 6 集']])+segment('主播')+results([[5,'灯塔电台','12 张专辑']]),
+  results([[0,'灯塔来信','南岛电台 · 24 集'],[5,'寻找北方的灯塔','林见 · 19 集'],[3,'灯塔下的夜航','晚风剧社 · 11 集']]),
+  results([[0,'灯塔与港口','12:08'],[3,'灯塔下的夜航','21:50']]),results([[5,'灯塔电台','12 张专辑']])]
+ return query('灯塔')+deck('aSearch',['全部','专辑','声音','主播'],i=>scroll(content[i]),'',1)
+}
+// Fictional labels only. No URLs, plugin payloads or real user data.
+const platforms=[
+ {name:'示例来源 A · 现场录音与独立音乐典藏精选合集',modes:[0,1],types:['单曲','专辑','歌手','歌单','歌词']},
+ {name:'示例来源 B',modes:[0],types:['歌手','单曲']},
+ {name:'示例来源 C',modes:[1],types:['歌单']},
+ {name:'示例来源 D',modes:[],types:['专辑','单曲','歌手']}
+]
+let platform=0
+function sourceList(search,mode){
+ if(scenario===2||scenario===4)return []
+ const all=scenario===1?[0]:scenario===3?[3]:[0,1,2,3]
+ return all.filter(i=>search?platforms[i].types.length:platforms[i].modes.includes(mode))
+}
+function sourcePicker(ids){
+ if(!ids.length)return ''
+ const id=ids.includes(platform)?platform:ids[0]
+ const title=`<span>${platforms[id].name}</span>`
+ if(ids.length===1)return wrap('source',title)
+ return btn(title+icon('KeyboardArrowDown',20),`sourceMenu(this,[${ids}])`,'source')
+}
+function sourceMenu(button,ids){
+ const phone=button.closest('.phone')
+ const selected=ids.includes(platform)?platform:ids[0]
+ const options=ids.map(j=>btn(stack(platforms[j].name,'')+(j===selected?icon('Check'):''),`switchSource(${j})`,'item')).join('')
+ phone.insertAdjacentHTML('beforeend',wrap('layer',sheet('选择来源',options)))
+ const layer=phone.querySelector('.layer')
+ layer.onclick=e=>{if(e.target.closest('.veil,.circle'))layer.remove()}
+}
+function switchSource(i){
+ platform=i
+ pageIndices['search'+i]=0
+ redraw()
+}
+function music(){
+ const mode=positions.music||0, ids=sourceList(false,mode)
+ const id=ids.includes(platform)?platform:ids[0]
+ const bar=between(pills(['推荐','榜单'],mode,i=>`choose('music',${i})`,'major')+([2,4].includes(scenario)?'':circle('Search')),'min-height:64px')
+ const source=sourcePicker(ids)
+ let content=''
+ if(scenario===4)content=placeholder()
+ else if(!ids.length)content=scenario===2?blank('MusicNote','还没有音乐来源','导入插件'):blank('MusicNote','当前插件不支持')
+ else if(mode===1)content=scroll(segment('热门榜单','')+results([[1,'新歌榜','1. Solstice'],[4,'流行榜','1. 山间的夏天']])+segment('风格榜单','')+results([[3,'独立音乐','1. 夜航'],[5,'纯音乐','1. 海浪']]),'padNav')
+ else{
+  const tags=['默认','独立','华语','爵士','摇滚','纯音乐','电子','民谣','古典']
+  const chosen=positions['tags'+id]||0
+  const nonPinned=chosen>4?[chosen]:[]
+  const tagList=[0,...nonPinned,1,2,3,4].map(j=>btn(tags[j],`choose('tags${id}',${j})`,j===chosen?'chosen':'')).join('')
+  content=between(wrap('strip filters',tagList,'flex:1;min-width:0')+btn('全部'+icon('KeyboardArrowDown',16),`choose('allTags',1)`,'allTags'))+
+   scroll(grid(Array.from({length:15},(_,i)=>(i+1+chosen+id)%6)),'padNav')
+  if(positions.allTags)content+=wrap('layer',sheet('全部标签',wrap('tiles',tags.map((v,i)=>btn(v,`positions.allTags=0;choose('tags${id}',${i})`,chosen===i?'accent':'')).join(''))))
+ }
+ return bar+source+content+nav(1)
+}
+const placeholder=()=>wrap('',each(6,i=>item(wrap('','',`width:48px;height:48px;border-radius:10px;background:var(--soft)`),wrap('','',`height:18px;width:${i%2?70:90}%;border-radius:6px;background:var(--soft)`))))
+function musicSearch(){
+ const ids=sourceList(true,0),id=ids.includes(platform)?platform:ids[0]
+ if(!ids.length)return query('')+(scenario===4?placeholder():segment('搜索历史','')+muted('夏天'))
+ const sample={
+ '单曲':[[1,'Solstice · 夏至','Echo Bay · 夏日海岸'],[3,'夏夜的风','晚风乐队'],[5,'一个漫长而安静的夏天','海岸线与潮汐乐团'],[4,'山间的夏天','林秋白']],
+ '歌手':[[1,'夏日乐队','歌手'],[3,'夏夜','歌手']],
+ '专辑':[[1,'夏至','Echo Bay'],[4,'夏天的森林','林秋白']],
+ '歌单':[[5,'盛夏听海','128 首'],[2,'城市的夏天','28 首']],
+ '歌词':[[1,'Solstice','海浪记得那年夏天'],[4,'风','夏夜的风，穿过山谷']]}
+ return query('夏')+sourcePicker(ids)+deck('search'+id,platforms[id].types,(i,t)=>scroll(results(sample[t],t==='单曲'?icon('MoreHoriz'):chevron)))
+}
+function history(){
+ const signed=scenario!==1
+ const listenPart=segment('听书','')+(signed?wrap('tiles',['订阅','收藏专辑','听更新','书签','关注','云历史'].map((s,i)=>wrap('',icon(['LibraryAdd','StarLine','Bell','BookmarkBorder','Person','Cloud'][i])+s)).join('')):item(icon('BookmarkBorder'),'书签','',chevron)+row('登录后查看订阅与云历史'+wrap('accent','登录')))
+ const mine=positions.sheets||0
+ const musicPart=segment('音乐','')+item(icon('FavoriteBorder'),'我喜欢','86 首',icon('PlayArrow',28))+
+ between(pills(['自建 3','收藏 2'],mine,i=>`choose('sheets',${i})`)+row(icon('Add')+icon('Input'),'gap:24px'))+
+ results(mine?[[2,'路上','19 首'],[3,'夜色','23 首']]:[[1,'晚风与海','12 首'],[4,'轻音乐','32 首'],[3,'夜间循环','22 首']])
+ return heading('听过',row(icon('Search')+icon('MoreHoriz'),'gap:24px'))+scroll(segment('继续听',muted('全部 ›'))+item(art(0,52),'潮水退去以后','灯塔来信 · 第 3 集',icon('Pause'))+item(art(1,52),'Solstice','Echo Bay',icon('PlayArrow'))+(positions.pref===1?musicPart+listenPart:listenPart+musicPart),'padMini')+nav(3,true)
+}
+function shelf(){
+ const hasSources=scenario!==1,hasBooks=scenario!==2
+ return heading('书架',row((hasSources?icon('Search'):'')+(hasBooks?icon('GridView'):'')+icon('LibraryBooks'),'gap:24px'))+
+ (hasBooks?scroll(wrap('wideCard',art(4,116,154)+wrap('grow','<h2>春山集</h2><small>第七章　山雨</small>'+wrap('accent',track(38),'margin:14px 0 18px')+center('继续阅读','width:120px').replace('center','center cta')))+[2,3,5,0].map((i,j)=>item(art(i,48,66),names[i],['读至 67%','未读','读至 8%','未读'][j],icon('MoreHoriz'),'margin:12px 0')).join(''),'padNav'):blank('MenuBook','书架还是空的','搜索书籍'))+nav(2)
+}
+function books(){
+ if(scenario===1)return toolbar('书源','ArrowBack','Add')+blank('LibraryBooks','还没有书源','导入书源')
+ return query('春山')+between('<b>3 本</b><small>已搜索 4 / 6 个书源</small>','height:52px')+track(66)+scroll([4,5,0].map((n,i)=>item(art(n,58,78),['春山集','春山如黛','春山来信'][i],['林秋白 · 3 个书源','林见 · 示例书源 B','南岛 · 示例书源 C'][i],chevron,'margin-top:18px')).join(''))
 }
 let rate=125, font=20, paper=0
 function speed(){
@@ -293,18 +705,13 @@ function timer(){
 }
 function reader(task=''){
  const text=`<h2>第七章　山雨</h2><p>雨是在午后落下来的。起先，只有两三点，敲在门前一张旧竹椅上。过了一会儿，整座山便安静了。</p><p>沿着溪水往上走，路过那棵老樟树，便能看见一间白墙青瓦的小屋。檐下挂着一串风铃，声音很轻。</p><p>我站在石阶上，听见有人从屋里喊我的名字。那声音穿过雨幕，落在身旁湿漉漉的草叶上。</p><p>一切都和离开时一样。窗台上还摆着那只陶碗，里面盛满了新雨。</p>`
- return toolbar('春山集')+wrap('prose',text,`font-size:${font}px`)+(task||wrap('bottom',wrap('frost between',['Toc','Headphones','DarkMode','TextFields'].map((n,j)=>wrap('stack',center(icon(n,27))+['目录','朗读','夜间','排版'][j],'font-size:14px;text-align:center;min-width:48px')).join(''),'padding:12px 26px')))
+ return between(icon('ArrowBack')+stack('春山集','示例书源 A · 换源')+row(icon('Download')+icon('MoreHoriz'),'gap:20px'),'height:54px')+wrap('prose',text,`font-size:${font}px`)+(task||wrap('bottom',wrap('frost between',['Toc','Headphones','DarkMode','TextFields'].map((n,j)=>wrap('stack',center(icon(n,27))+['目录','朗读','夜间','排版'][j],'font-size:14px;text-align:center;min-width:48px')).join(''),'padding:12px 26px')))
 }
-const colors=[['#f7f1e5','#3c332a'],['#fff','#1f2328'],['#deebdb','#23362c'],['#222725','#d8dbd4']]
-function typeset(){
- return reader(sheet('排版',row('<button aria-label="缩小字号" style="width:48px;height:48px" onclick="typeChange(Math.max(12,font-1),paper)">'+icon('Remove')+'</button>'+`<input type="range" min="12" max="36" value="${font}" aria-label="字号" oninput="typeChange(+this.value,paper)"><b id="size">${font}</b><button aria-label="放大字号" style="width:48px;height:48px" onclick="typeChange(Math.min(36,font+1),paper)">${icon('Add')}</button>`,'height:50px')+
- wrap('picks',colors.map(([bg,fg],i)=>`<button aria-label="${['米色','白色','绿色','深色'][i]}" data-paper="${i}" onclick="typeChange(font,${i})" style="background:${bg};color:${fg};border:1px solid #8884;font:21px Songti SC,serif">文</button>`).join(''))+
- row(icon('LightMode')+'<input type="range" aria-label="亮度示意" disabled value="65"><small>跟随系统</small>','height:68px')+jump('更多排版'),false))
-}
+const colors=[['#f7f1e5','#3c332a'],['#fff','#1f2328'],['#deebdb','#23362c'],['#222725','#d8dbd4'],['#efdbb7','#493526'],['#fff1c4','#392b21'],['#e6e8ea','#21252b'],['#000','#ccc']]
 function typeChange(v,k){
  font=v;paper=k
  if(!el('size'))return
- el('size').textContent=v
+ el('size').textContent=v;el('fontRange').value=v
  const page=el('size').closest('.phone')
  page.querySelector('.prose').style.fontSize=v+'px'
  page.style.setProperty('--bookBg',colors[k][0])
@@ -313,69 +720,124 @@ function typeChange(v,k){
 }
 function toc(){
  return reader(sheet('目录',between(icon('SkipPrevious',30)+wrap('accent grow',track(38))+icon('SkipNext',30),'height:60px')+
- between('<small>共 18 章</small>'+row(icon('Search')+icon('Download')+icon('SwapVert'),'gap:24px'),'height:46px')+
+ between('<small>共 18 章</small>'+row(icon('Search')+icon('Download')+icon('MyLocation')+icon('SwapVert'),'gap:24px'),'height:46px')+
  ['第五章　渡口','第六章　归途','第七章　山雨','第八章　风铃','第九章　旧时'].map((name,i)=>item('',name,'',i==2?icon('Check'):i<2?icon('DownloadDone',20):'','min-height:52px;'+(i==2?'font-weight:600;color:var(--accentLT)':''))).join('')))
 }
 function aloud(){
- return reader(sheet('朗读',between('第七章　山雨'+'<span class="accent">停止朗读</span>')+wrap('transport','<span>上章</span><b>上段</b>'+wrap('mainkey center',icon('Pause',38),'height:64px;width:64px')+'<b>下段</b><span>下章</span>')+jump('语速','1.2×')+jump('声音','系统朗读')+jump('定时','读完本章')+item('','跟随翻页','',wrap('switch on',''))))
-}
-function me(){
- return heading('我的','')+group(jump('听书设置','','Headphones')+jump('音乐设置','','MusicNote')+jump('读书设置','','MenuBook'),'内容')+
- group(jump('下载管理','','Download')+item(icon('Tune'),'内容偏好','',row('<small>听书</small>'+icon('KeyboardArrowDown',18)))+jump('外观','','Palette')+item(icon('Language'),'语言','',row('<small>简体中文</small>'+icon('KeyboardArrowDown',18))),'通用')+
- wrap('',group(jump('备份与恢复','','CloudUpload')+jump('关于','','Info')),'margin-top:20px')+nav(4)
-}
-function settings(){
- return toolbar('听书设置','ArrowBack','')+wrap('',group(item(icon('Person',30),'喜马拉雅账号','管理账号与听时',chevron,'min-height:76px')),'margin-top:20px')+
- group(item('','上传收听进度','',wrap('switch',''))+jump('剧集缓存','238 MB'),'播放')+
- group(item('','无文稿时自动转文字','',wrap('switch on',''))+jump('专辑角色词表','3 个专辑')+jump('已生成文稿','26 集'),'语音转文字')+wrap('muted','前台听书且没有官方文稿时，使用已下载的语音包生成文稿。','font-size:14px;padding:10px 16px')
-}
-function bookOptions(mode=''){
- const result=toolbar('读书设置','ArrowBack','')+group(jump('主题与排版','米色 · 20')+item('','翻页方式','',row('<small>覆盖</small>'+icon('KeyboardArrowDown',18)))+jump('阅读操作'),'阅读')+
- group(jump('朗读','系统 · 1.2×')+jump('书源','启用 4 个'),'朗读与书源')+
- group(item('','预存后续章节','',row('<small>5 章</small>'+icon('KeyboardArrowDown',18)))+item('','同时缓存章节数','',row('<small>3 章</small>'+icon('KeyboardArrowDown',18)))+item('','已用空间','',`<small>126 MB</small>`)+item('',`<span style="color:var(--error)">清理缓存</span>`),'章节缓存')
- if(mode=='menu')return result+wrap('frost', ['覆盖','滑动','淡入','滚动','无动画'].map((s,i)=>item('',s,'',i?'':icon('Check'),'min-height:48px;'+(i?'':'color:var(--accentLT)'))).join(''),'position:absolute;right:28px;top:254px;width:208px;padding:6px 16px;border-radius:20px;box-shadow:0 8px 38px #0d222b30')
- return result+shade+wrap('group',`<h3>清理所有章节缓存？</h3><div class="muted" style="margin:14px 0 22px">将移除所有书的离线章节。再次阅读时需要重新加载。</div>`+between('<b>取消</b><b style="color:var(--error)">清理缓存</b>','height:48px;justify-content:flex-end;gap:32px'),'z-index:5;position:absolute;left:30px;right:30px;top:290px;padding:24px 24px 14px;border-radius:26px')
-}
-function lyrics(){
- return toolbar('Solstice','KeyboardArrowDown')+row(art(1,56)+stack('Solstice','Echo Bay'),'margin-top:16px')+
- wrap('','海上的风<br>停在夏日的窗前<br>我循着一束光<br><span style="color:var(--ink);font-weight:720">海浪记得那年夏天</span><br>也记得你走过的海岸<br>沙砾落在指尖<br>时间走得很慢','margin:54px 0 38px;color:var(--sub);font-size:24px;font-weight:480;line-height:2.2')+
- track(53)+wrap('transport',icon('Repeat',29)+icon('SkipPrevious',42)+wrap('mainkey center',icon('Pause',44))+icon('SkipNext',42)+icon('QueueMusic',29))
-}
-function compact(){
- const episodes=chapters.concat(['雾中小岛','山顶的白房子','明天去看海'])
- return toolbar('灯塔来信','ArrowBack','MoreHoriz')+between('<b>节目　<span class="muted">24 集</span></b>'+row(icon('SwapVert')+icon('Search')+icon('Download'),'gap:23px'),'height:56px;border-bottom:1px solid var(--line)')+
- episodes.map((t,i)=>item(i===2?icon('Equalizer',22):wrap('muted',String(i+1).padStart(2,'0'),'width:22px'),t,(23+i)+' 分钟',icon('Download',22),i==2?'color:var(--accentLT)':'')).join('')+navMini()
+ return reader(sheet('朗读',between('第七章　山雨'+'<span class="accent">停止朗读</span>')+wrap('transport','<span>上章</span><b>上段</b>'+wrap('mainkey center',icon('Pause',38),'height:64px;width:64px')+'<b>下段</b><span>下章</span>')+jump('语速','1.2×')+jump('音调','1.0')+jump('声音','系统朗读')+jump('管理语音')+jump('定时','读完本章')+toggle('跟随翻页',true)+toggle('自动下一章',true)))
 }
 function queue(){
  return player()+sheet('播放队列',between('<small>灯塔来信 · 24 集</small>'+center(icon('MyLocation',19)+'当前集','font-size:14px;color:var(--accentLT)'),'margin:0 0 12px')+
  chapters.map((t,i)=>item(i===2?icon('Equalizer',22):wrap('muted',String(i+1).padStart(2,'0'),'width:22px'),t,'',`<small>${23+i}:00</small>`,'min-height:58px;'+(i==2?'color:var(--accentLT)':''))).join(''))
 }
-function channel(){
- return discover()+sheet('推荐频道',item('','<b>人文</b>','',icon('Check'),'color:var(--accentLT);min-height:48px')+
- wrap('picks',`<div class="selected">全部</div><div>文学</div><div>艺术</div><div>历史</div>`,'margin:0 0 12px')+['故事','有声书','音乐','儿童'].map(t=>item('',t,'',icon('KeyboardArrowDown',20),'min-height:54px;border-top:1px solid var(--line)')).join(''))
+
+function me(){
+ return heading('我的','')+scroll(wrap('group',wrap('field',between('<b>内容偏好</b><small>默认打开</small>','margin-bottom:8px')+pickSeg('pref',['听书','音乐','读书'])),'margin-bottom:16px')+group(jumps('听书设置','','Headphones',`setRight(0)`)+jumps('音乐设置','','MusicNote',`setRight(1)`)+jumps('读书设置','','MenuBook',`setRight(2)`))+
+ jumpGroup('通用',jumps('下载管理','','Download')+jumps('外观','','Color',`setRight(3)`)+item(badge('Language'),'语言','',wrap('value','简体中文'+icon('KeyboardArrowDown',17))))+
+ wrap('',group(jumps('备份与恢复','','Cloud')+jumps('关于','','Info')),'margin:16px 0'),'padNav settingsList')+nav(4)
 }
-function search(){
- return row(icon('ArrowBack')+wrap('filter row grow',icon('Search',22)+'<span class="grow">灯塔</span>'+icon('Close',20)),'height:64px')+
- wrap('row topics line','全部<b>专辑</b><span>声音</span>主播','padding-bottom:8px;margin-bottom:14px')+
- [[0,'灯塔来信','南岛电台 · 24 集'],[5,'寻找北方的灯塔','林见 · 19 集'],[3,'灯塔下的夜航','晚风剧社 · 11 集']].map(([i,title,sub])=>item(art(i,52),title,sub,chevron)).join('')
+const back=t=>toolbar(t,'ArrowBack','')
+const danger=t=>item('',`<span class="danger">${t}</span>`)
+function settings(){
+ if(scenario===1)return back('音乐设置')+scroll(group(item(badge('MusicNote'),'插件','已安装 4 个',chevron))+
+  jumpGroup('音质',setting('默认播放音质','超高品质')+setting('下载音质','高品质'))+
+  jumpGroup('存储',item('','缓存空间','已用 384 MB，共 2 GB',chevron)),'settingsList')
+ if(scenario===2)return bookSettings()
+ if(scenario===3)return back('外观')+scroll(group(wrap('field',pickSeg('theme',['跟随系统','浅色','深色']))+toggle('纯黑',false,'深色主题下使用纯黑背景'))+
+ jumpGroup('颜色',toggle('壁纸取色')+wrap('field',between('主题色'+muted('自定义 ›'))+wrap('tiles',['#31786a','#d24754','#008486','#3b79b7','#8351c4','#d27621','#c24385','#b98623','#768191'].map((c,i)=>center(i===0?icon('Check'):'',`background:${c};width:36px;height:36px;margin:auto;border-radius:50%;color:white`)).join(''),'grid-template-columns:repeat(5,1fr);margin-top:16px')))+
+ jumpGroup('文字',jumps('字号','100%')),'settingsList')
+ return back('听书设置')+scroll(group(item(badge('Person'),'喜马拉雅账号','主账号 · 海风',chevron)+toggle('上传收听进度',true,'同步到喜马拉雅账号'))+
+ jumpGroup('播放',item('','剧集缓存','已用 238 MB，共 1 GB',chevron))+
+ jumpGroup('语音转文字',toggle('无文稿时自动转文字',false,'前台听书时使用离线语音识别包')+item('','离线语音识别包','未下载',wrap('accent','下载'))+jumps('专辑角色词表','3 个专辑')+item('','已生成文稿','26 集 · 48 MB',wrap('accent','清理'))),'settingsList')
+}
+function bookSettings(){
+ return back('读书设置')+scroll(group(jumps('书源','已启用 4/6')+item('','朗读','系统语音 · 1.2×',chevron))+
+ jumpGroup('阅读',jumps('主题与排版','米白 · 20 号字','',`show('阅读');pick(1)`)+setting('翻页方式','覆盖')+toggle('音量键翻页',true)+toggle('屏幕常亮')+toggle('全屏隐藏状态栏',true)+item('','恢复默认排版'))+
+ jumpGroup('章节缓存',setting('预存后续章节','后 5 章')+setting('同时缓存章节数','3 章')+item('','已用空间','',muted('126 MB'))+danger('清理缓存')),'settingsList')
+}
+function options(alert){
+ const menu=wrap('frost', ['覆盖','滑动','淡入','滚动','无动画'].map((s,i)=>item('',s,'',i?'':icon('Check'),'min-height:48px;'+(i?'':'color:var(--accentLT)'))).join(''),'position:absolute;right:28px;top:378px;width:208px;padding:6px 16px;border-radius:20px;box-shadow:0 8px 38px #0d222b30')
+ return bookSettings()+(alert?shade+wrap('dialog','<h3>清理所有章节缓存？</h3>'+wrap('muted','将移除所有书的离线章节。再次阅读时需要重新加载。','margin:14px 0 22px')+between('<b>取消</b><b style="color:var(--error)">清理缓存</b>','height:48px;justify-content:flex-end;gap:32px')):menu)
+}
+function glyphs(second){
+ const rows=second?[['队列','QueueMusic'],['书签列表','BookmarkBorder'],['加入歌单','PlaylistAdd'],['定时','Timer'],['搜索','Search'],['下载','Download'],['调节','Tune'],['书源','LibraryBooks'],['返回','ArrowBack'],['目录','Toc']]:['Headphones','MusicNote','MenuBook','History','Person'].map((n,i)=>[['听书','音乐','读书','听过','我的'][i],n])
+ return heading(second?'常用操作':'一级导航','')+scroll(wrap('glyphs',wrap('sampleRow','<div>用途</div><div>原图</div><div>新稿</div>')+rows.map(([s,n])=>wrap('sampleRow',`<span>${s}</span>`+icon(n,24,true)+icon(n,24))).join(''))+(second?'':segment('选中状态','')+wrap('tiles',rows.map(([t,n])=>wrap('accent',icon('F'+n,28)+t)).join(''))+segment('设置入口','')+row(['Headphones','MusicNote','MenuBook','Color','Download','Cloud'].map(badge).join(''))))
+}
+function readerTools(){
+ const bar=between(icon('SkipPrevious')+wrap('grow',track(38))+icon('SkipNext'),'height:48px;margin-bottom:6px')+between(['Toc','Headphones','DarkMode','Tune','MenuBook'].map((n,j)=>wrap('stack',center(icon(n,24))+['目录','朗读','夜间','设置','已在书架'][j],'text-align:center;min-width:48px;font-size:13px')).join(''))
+ return reader(wrap('bottom',wrap('frost',bar,'padding:8px 16px 14px')))
+}
+const slider=(t,v)=>between(t+`<input type="range" aria-label="${t}" disabled value="48"><small>${v}</small>`,'gap:16px')
+function readerSettings(){
+ const labels=['米白','浅色','护眼青','深灰','羊皮纸','柔黄','浅灰','纯黑']
+ const themes=wrap('tiles',colors.map(([bg,fg],i)=>`<button aria-label="${labels[i]}" data-paper="${i}" onclick="typeChange(font,${i})" style="color:${fg};background:${bg};font-size:16px;height:48px;border-radius:14px">文</button>`).join(''),'grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 3px 14px')
+ const pages=[
+  slider('亮度','跟随系统')+between('主题'+wrap('accent','新建　管理'),'height:48px')+themes+between('跟随系统'+muted('编辑当前主题'))+setting('翻页方式','覆盖'),
+  between('字号'+`<b id="size">${font}</b>`,'height:42px')+wrap('slider',btn(icon('Remove'),`typeChange(Math.max(12,font-1),paper)`)+`<input id="fontRange" type="range" min="12" max="36" value="${font}" aria-label="字号" oninput="typeChange(+this.value,paper)">`+btn(icon('Add'),`typeChange(Math.min(36,font+1),paper)`))+pickSeg('weight',['细体','常规','中粗','粗体'])+slider('行距','1.6')+slider('段距','8')+slider('字距','0'),
+  setting('首行缩进','两字')+toggle('两端对齐',true)+toggle('章节标题居中')+slider('左右边距','20')+slider('顶部边距','16')+slider('底部边距','16'),
+  toggle('音量键翻页',true)+toggle('屏幕常亮')+toggle('全屏隐藏状态栏',true)+toggle('显示顶部章节名')+toggle('显示底部页码与进度',true)+slider('预存后续章节','5 章')+item('','恢复默认排版')]
+ return reader(wrap('sheet readDeck',deck('type',['外观','排版','版式','更多'],i=>scroll(pages[i]),'',1)))
+}
+function downloads(){
+ const head=back('下载管理')+between('已用 2.8 GB<small>可用 32 GB</small>','margin-top:14px')+wrap('accent',track(14),'margin:10px 0 14px')
+ return head+deck('down',['已下载 26','下载中 3'],i=>i?scroll(results([[0,'潮水退去以后','下载中 · 38%'],[1,'Solstice','已暂停'],[3,'夜航','失败 · 重试']],icon('MoreHoriz'))):filters('done',['听书','音乐'])+scroll(results(positions.done?[[1,'Solstice','12 MB']]:[[0,'灯塔来信','22 集'],[3,'夜航','3 集']])))
+}
+function musicSettings(){return back('插件')+between('<b>已安装 4 个</b>'+row(icon('Add')+icon('Refresh')+icon('MoreHoriz'),'gap:24px'),'height:56px')+scroll(platforms.map((v,i)=>item('',v.name,'示例版本 1.'+i,wrap('switch on','')+icon('MoreHoriz'),'min-height:80px')).join(''))}
+function detailNew(collapsed=false){
+ const headingArea=collapsed?'':wrap('pageCover',art(0,142)+'<h2>灯塔来信</h2><small>南岛电台 ›</small>'+wrap('cta center',icon('LibraryAdd')+'订阅','margin-top:8px'))
+ return back(collapsed?'灯塔来信':'')+headingArea+deck(collapsed?'albumScroll':'album',['简介','节目','评价'],i=>{
+  if(i===0)return scroll('<p>沿着海岸线，寻找灯塔和守灯人的故事。</p>'+segment('主播的其他专辑')+grid([3,2,4])+segment('听友还听')+grid([0,4,2]),'padNav')
+  if(i===2)return filters('review',['热门','最新'])+scroll(item('','海风','每一封信都是一段旅途。')+item('','松子','喜欢安静的叙述。'))
+  return between('<small>共 24 集</small>'+row(icon('SwapVert')+icon('Search')+icon('Download'),'gap:24px'),'height:52px')+scroll(chapters.map((t,j)=>item(j===2?icon('Equalizer',22):muted('0'+(j+1)),t,(23+j)+' 分钟',icon('Download',22),j===2?'color:var(--accentLT)':'')).join(''),'padNav')
+ },'',1)+navMini()
+}
+function personPage(artist){
+ const name=artist?'Echo Bay':'南岛电台'
+ return back('')+wrap('pageCover',wrap('center',icon('Person',44),'background:var(--wash);color:var(--accentLT);width:88px;height:88px;border-radius:50%')+`<h2>${name}</h2>`+(artist?'<small>示例来源 A</small>':'<small>主播 · 24 个节目</small><b class="accent">关注</b>'))+
+ deck(artist?'artist':'anchor',artist?['单曲','专辑']:['专辑','节目'],i=>scroll(artist?(i?results([[1,'Solstice','Echo Bay'],[5,'海的声音','Echo Bay']]):between('播放全部'+icon('MoreHoriz'),'height:52px')+results([[1,'Solstice','Echo Bay'],[4,'林间','Echo Bay']],icon('MoreHoriz'))):i?chapters.map((t,j)=>item('',t,'第 '+(j+1)+' 集 · 灯塔来信',chevron)).join(''):wrap('filter row',icon('Search')+'搜索专辑','margin:12px 0')+results([[0,'灯塔来信','24 集'],[5,'无声之海','18 集']])))
+}
+function bookDetail(){
+ return between(icon('ArrowBack')+row(icon('Download')+icon('MoreHoriz'),'gap:24px'),'height:52px')+
+ wrap('wideCard',art(4,112,155)+wrap('grow',`<h2>春山集</h2><small>林秋白</small>`+row('示例书源 A · 换源','margin:12px 0;font-size:14px')+between(wrap('cta center','继续阅读','padding:0 14px')+icon('LibraryAdd'))))+
+ deck('bookDetail',['简介','目录'],i=>scroll(i?each(18,j=>item('','第 '+(j+1)+' 章'+(j===6?'　山雨':''),'',j<7?icon('DownloadDone'):'')):segment('内容简介','')+'<p>一段沿山路重返故乡的旅程。</p>'+muted('共 18 章')))
+}
+function localSearch(){
+ return query('海')+scroll(['听书','专辑','单曲','歌单'].map((t,i)=>segment(t+'  1','')+results([[[5,'海上的风','主播 · 林见'],[0,'海岸来信','南岛电台'],[1,'夏日海岸','Echo Bay'],[3,'听海','12 首']][i]])).join(''))
 }
 const sets=[
- ['浏览与详情','推荐先展示一件作品，频道收在右侧。进入专辑后，封面移到中间，操作围绕节目列表展开。',['听书 · 一级浏览','ocean',discover],['专辑 · 节目列表','ocean',detail]],
- ['音乐与书架','音乐靠方封的大小组织浏览顺序。书架把上次读到的位置放在最前面。',['音乐 · 发现','',music],['读书 · 书架','',shelf]],
- ['听过与我的','把最近能接着听的内容和偏好设置分开。播放时，迷你条与导航共用一个底板。',['听过 · 播放中','',history],['我的 · 无播放','settings',me]],
- ['播放','听书把 15 秒跳转放到手指最容易够到的位置。音乐放大封面，切歌、喜欢和歌词更近。',['听书 · 时间和章节','ocean',()=>player()],['音乐 · 封面和歌曲','song',()=>player(true)]],
- ['调节','可试着拖动刻度、点加减或选择倍速。定时把当前任务、结束条件和快捷时长分开。',['倍速 · 即时试听的布局','ocean',speed],['定时 · 正在运行','ocean',timer]],
- ['阅读','轻点正文只唤出四个工具。排版面板可以拖动字号，也可以点纸张色样看原文变化。',['正文 · 工具已展开','read',()=>reader()],['排版 · 原文预览','read',typeset]],
- ['目录与朗读','跳章时才出现章节滑杆。进入朗读后，播放和停止分开，参数以当前值展示。',['目录 · 当前位置','read',toc],['朗读 · 持续播放','read',aloud]],
- ['二级设置','从我的逐级进入，喜马拉雅账号只在听书设置内常驻。子页用文字和当前值组织，减少装饰。',['我的 · 设置目录','settings',me],['听书设置 · 账号归属','settings',settings]],
- ['菜单与确认','翻页方式就在触点附近选。清理离线章节会造成数据损失，单独确认范围。',['读书设置 · 就地单选','settings',()=>bookOptions('menu')],['读书设置 · 破坏性确认','settings',()=>bookOptions('alert')]],
- ['频道与搜索','从首页的频道名称展开筛选。搜索时输入接管标题区，结果直接排在类型下面。',['听书 · 频道与筛选','ocean',channel],['听书 · 搜索结果','',search]],
- ['长列表','详情的封面和标题滚走后只留紧凑栏。队列从当前播放位置开始，避免重新寻找。',['专辑 · 滚动后','',compact],['听书 · 队列','ocean',queue]],
- ['歌词','从封面进入歌词，保留曲目、时间轴和主控，减少来回切换。',['播放 · 封面','song',()=>player(true)],['播放 · 歌词','song',lyrics]]
+ ['播放器','横滑整页或点顶部文字切换。音乐关掉评论后只保留两页。可点更多查看操作和来源。',['听书','ocean',()=>player()],['音乐','song',()=>player(true)],['支持评论','不支持评论','长标题']],
+ ['音乐来源','点来源名称换源，试试先选 B 再去榜单。右侧搜索会按来源切换结果类型和默认页。',['音乐发现','',music],['音乐搜索','',musicSearch],['多来源 · 长名称','单来源','无可用来源','仅能搜索','加载中']],
+ ['听书频道','上层切换推荐、分类和排行。推荐下横滑浏览 12 个示例频道，频道内还可单独切换筛选。',['听书首页','',listen],['听书搜索','',audioSearch],['多频道与筛选','无子分类','加载失败']],
+ ['设置','点左侧入口或下方选项查看子页。读书设置可以向下滚动到缓存和清理操作。',['我的','settings',me],['设置详情','settings',settings],['听书设置','音乐设置','读书设置','外观']],
+ ['图标','按实际显示尺寸对比。导航保留文字，图形采用统一的圆角线条，播放主控保留实心。',['导航图标','',()=>glyphs(false)],['工具图标','',()=>glyphs(true)]],
+ ['阅读','横滑切换四个设置页。试调排版页字号，再到外观页换纸色，正文会随之更新。',['阅读工具','read',readerTools],['阅读设置','read',readerSettings]],
+ ['调节','倍速支持拖动、点选和精调。右侧显示定时运行时的布局。',['倍速','ocean',speed],['定时','ocean',timer]],
+ ['听过与下载','听书有六个入口，音乐保留自建与收藏歌单。下载管理可左右切页，已下载可切换内容类型。',['听过','',history],['下载管理','',downloads],['听书已登录','听书未登录']],
+ ['书架与书源','保留书源入口、视图切换和有可用书源时的搜索。搜索标明已查来源数与每本书的来源。',['书架','',shelf],['搜索或书源','',books],['有书源','无书源 · 有藏书','空书架']],
+ ['详情与队列','专辑首屏和收起后均保留三个横滑页。可切换右侧查看队列面板。',['专辑','ocean',()=>detailNew()],['收起后或队列','ocean',()=>scenario?queue():detailNew(true)],['收起后','播放队列']],
+ ['菜单与确认','翻页方式就近选择，清理章节缓存需要确认影响范围。',['翻页方式','settings',()=>options(false)],['清理确认','settings',()=>options(true)]],
+ ['目录与朗读','目录展示章节状态和定位操作。朗读控制区分切章和切段，面板可向下滚动。',['目录','read',toc],['朗读','read',aloud]],
+ ['人物页','主播的专辑可搜索，歌手则以单曲为首个页面。两者保留各自的横滑页。',['主播','ocean',()=>personPage(false)],['歌手','',()=>personPage(true)]],
+ ['书籍与本地搜索','书籍详情保留来源、换源与目录。听过的本地搜索按结果分组，不使用音乐来源筛选。',['书籍详情','',bookDetail],['听过搜索','',localSearch]],
+ ['来源管理','音乐插件和小说书源独立管理，列表展示可用状态。下方来源均为虚构数据。',['插件','',musicSettings],['书源','',()=>between(icon('ArrowBack')+'<b>书源</b>'+row(icon('Search')+icon('Add')),'height:56px')+filters('sources',['全部','文学','小说','其他'])+scroll('<small>已启用 4/6</small>'+each(6,i=>item('','示例书源 '+(i+1),['文学','小说','其他'][i%3],wrap('switch'+(i<4?' on':''),'')+icon('MoreHoriz'))))]]
 ]
-let active=0, side=0
+let active=0,side=0,scenario=0
+positions.weight=1
 function fit(){
- document.querySelectorAll('.phone').forEach(p=>{const w=p.parentElement.getBoundingClientRect().width;if(w)p.style.transform=`scale(${w/390})`})
+ document.querySelectorAll('.phone').forEach(p=>{
+  const w=p.parentElement.getBoundingClientRect().width
+  if(!w)return
+  p.style.transform=`scale(${w/p.offsetWidth})`
+  p.querySelectorAll('[data-deck]').forEach(d=>{
+   const track=d.querySelector('.slides')
+   track.scrollLeft=Number(d.dataset.start)*(track.clientWidth+10)
+   sync(d,+d.dataset.start)
+  })
+  p.querySelectorAll('.strip.filters,.strip.major').forEach(list=>{
+   const b=list.querySelector('.chosen')
+   if(b)list.scrollLeft=Math.max(0,b.offsetLeft-list.firstElementChild.offsetLeft-list.clientWidth/2+b.offsetWidth/2)
+  })
+ })
 }
 function pick(i){
  side=i
@@ -383,17 +845,24 @@ function pick(i){
  document.querySelectorAll('#switch button').forEach((b,k)=>b.setAttribute('aria-pressed',k===side))
  fit()
 }
+function setRight(i){scenario=i;side=1;redraw()}
 function show(i){
- active=(i+sets.length)%sets.length
- let [name,note,...pair]=sets[active]
+ if(typeof i==='string')i=sets.findIndex(s=>s[0]===i)
+ active=(i+sets.length)%sets.length;side=0;scenario=0;redraw()
+}
+function redraw(){
+ const [title,note,a,b,states=[]]=sets[active],pair=[a,b]
  el('note').textContent=note
  document.querySelectorAll('.tabs button').forEach((b,k)=>b.setAttribute('aria-pressed',k===active))
- el('panes').innerHTML=pair.map(([label,cls,screen])=>`<figure><div class="frame"><div class="phone ${cls}">${status}${screen()}<div class="handle"></div></div></div><figcaption>${label}</figcaption></figure>`).join('')
- el('switch').innerHTML=pair.map(([label],j)=>`<button onclick="pick(${j})">${label.split(' · ')[0]}${pair[0][0].split(' · ')[0]===pair[1][0].split(' · ')[0]?' · '+label.split(' · ')[1]:''}</button>`).join('')
- setRate(rate)
- typeChange(font,paper)
- pick(0)
+ el('states').innerHTML=states.map((s,i)=>`<button aria-pressed="${i===scenario}" onclick="scenario=${i};redraw()">${s}</button>`).join('')
+ el('panes').innerHTML=pair.map(([label,cls,screen])=>`<figure><div class="frame"><div class="phone ${cls}">${status}${flow(screen(),'viewport')}<div class="handle"></div></div></div><figcaption>${label}</figcaption></figure>`).join('')
+ el('switch').innerHTML=pair.map(([label],j)=>btn(label,`pick(${j})`)).join('')
+ bindDecks();setRate(rate);typeChange(font,paper);pick(side)
+ document.querySelectorAll('.layer .circle').forEach(b=>b.onclick=()=>{positions.allTags=0;b.closest('.layer').remove()})
+ document.querySelectorAll('.phone .veil').forEach(b=>b.addEventListener('pointerdown',e=>e.stopPropagation()))
+ if(title==='菜单与确认')document.querySelectorAll('.settingsList')[1].scrollTop=1000
 }
+el('width').onclick=()=>{el('width').setAttribute('aria-pressed',document.body.classList.toggle('narrow'));fit()}
 document.querySelector('.tabs').innerHTML=sets.map(([n],i)=>`<button onclick="show(${i})">${n}</button>`).join('')
 el('dark').onclick=()=>el('dark').setAttribute('aria-pressed',document.body.classList.toggle('night'))
 el('guide').onclick=()=>el('guide').setAttribute('aria-pressed',document.body.classList.toggle('guides'))
