@@ -1,11 +1,10 @@
 package io.github.marckuku.listentime.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,27 +17,36 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmSheet
-import io.github.marckuku.listentime.ui.icons.XmIcons
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.account.*
 import io.github.marckuku.listentime.core.designsystem.*
-import kotlinx.coroutines.launch
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmSheet
+import io.github.marckuku.listentime.ui.components.BrowsePage
+import io.github.marckuku.listentime.ui.components.SettingsAvatarBadge
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SettingsToneBadge
+import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.quietToggleable
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
+import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AccountScaffold(title: Int, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(title)) }, navigationIcon = {
-        IconButton(onClick = onBack) { Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back)) }
-    }) }, contentWindowInsets = WindowInsets(0, 0, 0, 0), content = content)
+internal fun AccountScaffold(title: Int, onBack: () -> Unit, content: @Composable () -> Unit) {
+    BrowsePage(stringResource(title), onBack) {
+        content()
+    }
 }
 
 @Composable
@@ -52,8 +60,8 @@ internal fun AccountsContent(
     var rewardPrompt by rememberSaveable { mutableStateOf<RewardPrompt?>(null) }
     var rewardTarget by rememberSaveable { mutableStateOf<String?>(null) }
     val accounts = (state as? AccountsState.Ready)?.accounts.orEmpty()
-    AccountScaffold(R.string.account_manage, onBack) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+    AccountScaffold(R.string.account_manage, onBack) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth(),
                 contentPadding = PaddingValues(XmLayout.PagePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { AccountOperationFeedback(busy, errorCode) }
@@ -119,19 +127,24 @@ internal fun AccountsContent(
 private fun AccountRow(account: AccountSummary, avatar: String?, busy: Boolean, onPrimary: () -> Unit, onRemove: () -> Unit,
     onRefresh: () -> Unit, onImport: () -> Unit, onClaim: () -> Unit, onResume: () -> Unit) {
     var actions by remember { mutableStateOf(false) }
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp),
+    val palette = rememberSettingsSplicedPalette()
+    Surface(shape = RoundedCornerShape(18.dp), color = palette.cardSurface) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-            AccountAvatar(avatar)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(accountName(account), style = MaterialTheme.typography.titleMedium)
+            SettingsAvatarBadge(
+                url = avatar,
+                fallbackText = account.uid.take(1),
+                tone = if (account.expired || account.rewardPaused) SettingsTone.Danger else SettingsTone.Listen,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(accountName(account), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (account.primary) Text(stringResource(R.string.account_primary), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary)
                     Text(stringResource(R.string.account_device, account.deviceHint), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(stringResource(R.string.account_quota_value, quotaText(account)), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.account_quota_value, quotaText(account)), style = MaterialTheme.typography.bodyMedium)
                 Text(if (account.expired) stringResource(R.string.account_expired) else checkedText(account),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (account.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -171,16 +184,26 @@ private fun AccountActions(account: AccountSummary, onDismiss: () -> Unit, onPri
 
 @Composable
 private fun AccountAction(icon: ImageVector, @StringRes label: Int, destructive: Boolean = false, onClick: () -> Unit) {
-    val colors = if (destructive) {
-        val error = MaterialTheme.colorScheme.error
-        ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = error, leadingIconColor = error)
-    } else {
-        ListItemDefaults.colors(containerColor = Color.Transparent)
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsToneBadge(
+            icon = icon,
+            tone = if (destructive) SettingsTone.Danger else SettingsTone.Neutral,
+        )
+        Text(
+            text = stringResource(label),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (destructive) scheme.error else scheme.onSurface,
+        )
     }
-    ListItem(
-        headlineContent = { Text(stringResource(label)) }, leadingContent = { Icon(icon, contentDescription = null) },
-        colors = colors, modifier = Modifier.clickable(onClick = onClick),
-    )
 }
 
 @Composable
@@ -231,21 +254,29 @@ private fun RewardConfirmation(prompt: RewardPrompt, uid: String, onConfirm: () 
 
 @Composable
 private fun SwitchRow(@StringRes title: Int, @StringRes summary: Int, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-        .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-        .padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val palette = rememberSettingsSplicedPalette()
+    Surface(shape = RoundedCornerShape(18.dp), color = palette.cardSurface) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .quietToggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsToneBadge(icon = XmIcons.Outlined.Redeem, tone = SettingsTone.Listen)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(title), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(summary), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            XmSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
 @Composable
 internal fun PrimaryAccountOption(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+        .quietToggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
         .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Spacer(Modifier.width(12.dp))

@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.*
 import androidx.navigation3.ui.NavDisplay
+import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.XmApplication
 import io.github.marckuku.listentime.account.AccountViewModel
 import io.github.marckuku.listentime.browse.AlbumViewModel
@@ -72,6 +73,8 @@ import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.ui.components.ImportSheetSheet
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.settings.ContentPreference
+import io.github.marckuku.listentime.settings.ThemeColors
+import io.github.marckuku.listentime.settings.ThemeMode
 import io.github.marckuku.listentime.settings.setAppLanguage
 import io.github.marckuku.listentime.update.UpdateService
 import io.github.marckuku.listentime.ui.screens.*
@@ -442,6 +445,7 @@ internal fun XmAppContent(
                                     onAbout = { navigator.push(AppRoute.About) },
                                     contentPreference = contentPreference, onContentPreference = onContentPreference,
                                     bookManager = bookManager,
+                                    updates = updates,
                                     onBookSources = { navigator.push(AppRoute.BookSources) },
                                     onBookSearch = { navigator.push(AppRoute.BookSearch) },
                                     onOpenBookDetail = { b -> openBookDetail(b) },
@@ -592,6 +596,12 @@ internal fun XmAppContent(
                         val app = LocalContext.current.applicationContext as XmApplication
                         Surface(Modifier.fillMaxSize()) {
                             ListenSettingsPage(
+                                accounts = accountState,
+                                accountAvatars = accounts?.avatars.orEmpty(),
+                                accountBusy = accounts?.busy == true,
+                                accountErrorCode = accounts?.errorCode,
+                                onAccounts = { navigator.push(AppRoute.Accounts) },
+                                onLogin = ::openPhone,
                                 uploader = playback?.historyUpload,
                                 episodeCache = app.episodeCache,
                                 speech = app.speech,
@@ -862,6 +872,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
     contentPreference: ContentPreference = ContentPreference.Listen, onContentPreference: (ContentPreference) -> Unit = {},
     libraryTab: (@Composable () -> Unit)? = null,
     bookManager: BookManager? = null,
+    updates: UpdateService? = null,
     onBookSources: () -> Unit = {},
     onBookSearch: () -> Unit = {},
     onOpenBookDetail: (Book) -> Unit = {},
@@ -879,14 +890,60 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
             }
             Destination.Library -> if (library != null && libraryTab != null) libraryTab() else EmptyTab(destination.label, destination.icon)
             Destination.Me -> {
+                val app = LocalContext.current.applicationContext as? XmApplication
                 val configuration = LocalConfiguration.current
                 val language = remember(configuration) { AppLanguage.current() }
                 var showLanguage by rememberSaveable { mutableStateOf(false) }
+                val musicSummary = installed?.let { list ->
+                    val enabled = list.count { it.enabled }
+                    if (enabled > 0) stringResource(R.string.settings_me_plugins_summary, enabled)
+                    else stringResource(R.string.settings_me_plugins_empty)
+                }
+                val bookSourcesState = bookManager?.sources?.collectAsStateWithLifecycle()?.value
+                val bookSummary = bookSourcesState?.let { list ->
+                    if (list.isEmpty()) stringResource(R.string.book_settings_sources_empty)
+                    else stringResource(R.string.book_settings_sources_hint, list.count { it.enabled && it.isTextSource() }, list.size)
+                }
+                val appearanceState = app?.appearance?.state?.collectAsStateWithLifecycle()?.value
+                val appearanceSummary = appearanceState?.let { state ->
+                    val modeLabel = stringResource(
+                        when (state.themeMode) {
+                            ThemeMode.System -> R.string.appearance_theme_system
+                            ThemeMode.Light -> R.string.appearance_theme_light
+                            ThemeMode.Dark -> R.string.appearance_theme_dark
+                        },
+                    )
+                    val colorLabel = if (state.dynamicColor) {
+                        stringResource(R.string.appearance_wallpaper)
+                    } else {
+                        val preset = ThemeColors.Presets.firstOrNull { it.color == state.seedColor }
+                        stringResource(
+                            when {
+                                state.seedColor == null -> ThemeColors.Default.label
+                                preset != null -> preset.label
+                                else -> ThemeColors.Custom.label
+                            },
+                        )
+                    }
+                    stringResource(R.string.settings_appearance_mode_color, modeLabel, colorLabel)
+                }
                 MeScreen(
-                    accounts, onAccounts, onLogin, language = language,
-                    onLanguage = { showLanguage = true }, onDownloads = onDownloads,
-                    onAppearance = onAppearance, onListen = onListenSettings, onMusic = onMusicSettings, onBook = onBookSettings, onBackup = onBackup, onAbout = onAbout,
-                    preference = contentPreference, onPreference = onContentPreference,
+                    viewModel = accounts,
+                    language = language,
+                    preference = contentPreference,
+                    onPreference = onContentPreference,
+                    onLanguage = { showLanguage = true },
+                    onAppearance = onAppearance,
+                    onDownloads = onDownloads,
+                    onListen = onListenSettings,
+                    onMusic = onMusicSettings,
+                    onBook = onBookSettings,
+                    onBackup = onBackup,
+                    onAbout = onAbout,
+                    musicSummary = musicSummary,
+                    bookSummary = bookSummary,
+                    appearanceSummary = appearanceSummary,
+                    versionLabel = updates?.versionLabel?.let { "v$it" },
                 )
                 if (showLanguage) LanguageDialog(language, { showLanguage = false; setAppLanguage(it) }, { showLanguage = false })
             }

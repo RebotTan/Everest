@@ -3,7 +3,6 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -17,8 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.ui.icons.XmIcons
+import coil3.compose.AsyncImage
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.account.AccountViewModel
 import io.github.marckuku.listentime.core.account.*
@@ -26,13 +24,12 @@ import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.ui.Destination
-import coil3.compose.AsyncImage
+import io.github.marckuku.listentime.ui.components.quietSelectable
+import io.github.marckuku.listentime.ui.icons.XmIcons
 
 @Composable
 fun MeScreen(
     viewModel: AccountViewModel?,
-    onManage: () -> Unit,
-    onLogin: () -> Unit,
     language: AppLanguage,
     preference: ContentPreference,
     onPreference: (ContentPreference) -> Unit,
@@ -44,25 +41,45 @@ fun MeScreen(
     onBook: () -> Unit = {},
     onBackup: () -> Unit,
     onAbout: () -> Unit,
+    musicSummary: String? = null,
+    bookSummary: String? = null,
+    appearanceSummary: String? = null,
+    downloadsSummary: String? = null,
+    versionLabel: String? = null,
 ) {
     val state = viewModel?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
     val primary = (state as? AccountsState.Ready)?.accounts?.firstOrNull { it.primary }
+    val listenSummary = when (state) {
+        AccountsState.Loading -> stringResource(R.string.settings_me_listen_loading)
+        AccountsState.Unavailable -> stringResource(R.string.settings_me_listen_error)
+        is AccountsState.Ready -> primary?.let { accountName(it) } ?: stringResource(R.string.settings_me_listen_signed_out)
+    }
     TabScaffold(Destination.Me.label) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            Column(Modifier.align(Alignment.TopCenter).widthIn(max = XmLayout.ContentWidth)
-                .fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = XmLayout.ItemGap),
-                verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap)) {
-                if (state is AccountsState.Loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding))
-                Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { AccountOperationFeedback(viewModel?.busy == true, viewModel?.errorCode) }
-                // 添加账号 only when the list is readable and empty; an unreadable list opens 账号, where Retry lives.
-                val addable = state is AccountsState.Ready && primary == null
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(padding),
+        ) {
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .widthIn(max = XmLayout.ContentWidth)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 6.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap),
+            ) {
                 SettingsGroups(
-                    accountTitle = if (addable) R.string.account_add else R.string.account_manage,
-                    accountName = primary?.let { accountName(it) },
+                    listenSummary = listenSummary,
+                    musicSummary = musicSummary,
+                    bookSummary = bookSummary,
+                    appearanceSummary = appearanceSummary,
+                    downloadsSummary = downloadsSummary,
+                    versionEndLabel = versionLabel,
                     language = language,
                     preference = preference,
                     onPreference = onPreference,
-                    onAccounts = if (addable) onLogin else onManage,
                     onLanguage = onLanguage,
                     onDownloads = onDownloads,
                     onListen = onListen,
@@ -96,24 +113,35 @@ internal fun languageLabel(language: AppLanguage): String = stringResource(when 
 /** 语言: the three choices in a radio dialog, applied as one is picked. */
 @Composable
 internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Unit, onDismiss: () -> Unit) {
-    XmAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.setting_language)) },
-        text = { Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-            AppLanguage.entries.forEach { option ->
-                Row(Modifier.fillMaxWidth().selectable(option == selected, role = Role.RadioButton, onClick = { onSelect(option) })
-                    .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = option == selected, onClick = null)
-                    Spacer(Modifier.width(16.dp))
-                    Text(languageLabel(option))
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setting_language)) },
+        text = {
+            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                AppLanguage.entries.forEach { option ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .quietSelectable(option == selected, role = Role.RadioButton, onClick = { onSelect(option) })
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = option == selected, onClick = null)
+                        Spacer(Modifier.width(16.dp))
+                        Text(languageLabel(option))
+                    }
                 }
             }
-        } }, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @XmPreviews
 @Composable
 private fun MeScreenPreview() = XmPreview {
     MeScreen(
-        null, onManage = {}, onLogin = {}, language = AppLanguage.System,
+        null, language = AppLanguage.System,
         preference = ContentPreference.Listen, onPreference = {}, onLanguage = {},
         onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {}, onBackup = {}, onAbout = {},
     )

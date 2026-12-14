@@ -1061,4 +1061,38 @@
     <string name="book_tts_summary_http">%1$s · %2$.1f×</string>
     <string name="book_tts_search_voice">Search voices</string>
     <string name="book_tts_import">Import</string>
+
+    <!-- UI v4.0 Settings Hub & Spliced Pages -->
+    <string name="settings_content_section">Content</string>
+    <string name="settings_general_section">General</string>
+    <string name="settings_data_other_section">Data &amp; more</string>
+    <string name="settings_me_plugins_summary">%1$d enabled</string>
+    <string name="settings_me_plugins_empty">Manage plugins</string>
+    <string name="settings_me_listen_loading">Checking account…</string>
+    <string name="settings_me_listen_error">Account unavailable</string>
+    <string name="settings_me_listen_signed_out">Not signed in</string>
+    <string name="settings_listen_account_sync">Account &amp; sync</string>
+    <string name="settings_ximalaya_account">Ximalaya account</string>
+    <string name="settings_ximalaya_primary_summary">Primary %1$s · %2$s</string>
+    <string name="settings_ximalaya_expired_summary">Account %1$s · Expired, tap to renew</string>
+    <string name="settings_ximalaya_signed_out_hint">Sign in to sync library and use listening quota</string>
+    <string name="settings_ximalaya_error_hint">Could not load accounts; tap to retry</string>
+    <string name="settings_ximalaya_loading_hint">Checking accounts and quota…</string>
+    <string name="settings_storage_cache">Storage &amp; cache</string>
+    <string name="settings_episode_cache_hint">Auto-cleans least recently heard episodes</string>
+    <string name="settings_cache_limit_pill">Cap %1$s</string>
+    <string name="settings_cache_limit_dialog_title">Episode cache limit</string>
+    <string name="settings_cache_limit_dialog_hint">Used %1$s. Oldest cached audio is removed automatically above this limit.</string>
+    <string name="settings_cache_limit_dialog_hint_unknown">Oldest cached audio is removed automatically above this limit.</string>
+    <string name="settings_cache_used_ratio">Used %1$s / %2$s</string>
+    <string name="settings_cache_percent">%1$d%%</string>
+    <string name="settings_action_clear_cache">Clear cache</string>
+    <string name="settings_action_done">Done</string>
+    <string name="settings_action_download">Download</string>
+    <string name="settings_action_sync_now">Sync now</string>
+    <string name="settings_action_retry">Retry</string>
+    <string name="settings_action_clear">Clear</string>
+    <string name="settings_speech_glossary_summary_short">%1$d albums</string>
+    <string name="settings_speech_glossaries_hint">Refine proper-noun recognition</string>
+    <string name="settings_appearance_mode_color">%1$s · %2$s</string>
 </resources>
