@@ -384,7 +384,6 @@ internal fun BookCacheSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
         }
     }
 }
@@ -618,7 +617,6 @@ internal fun BookExportSheet(
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
         }
     }
 }

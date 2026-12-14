@@ -19,13 +19,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,7 +50,6 @@ import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
@@ -60,7 +57,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -99,7 +95,6 @@ import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmTextField
@@ -162,15 +157,14 @@ internal fun BookReaderSettingsSheet(
     val pagerState = rememberPagerState(initialPage = 0) { tabLabels.size }
     val pagerScope = rememberCoroutineScope()
 
-    ReaderSettingsPanel(onDismiss) {
+    BookPanelSheet(
+        onDismiss = onDismiss,
+        contentPadding = PaddingValues(top = 16.dp, bottom = 10.dp),
+    ) {
         val motion = MaterialTheme.motionScheme
         val animations = rememberAnimationsEnabled()
         val raisedSurface = sheetRaisedSurfaceColor()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 10.dp),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = CircleShape,
@@ -895,7 +889,7 @@ private fun ThemePresetEditorSheet(
         bgDimAlpha = bgDimAlpha,
     )
 
-    ReaderSettingsPanel(onDismiss) {
+    BookPanelSheet(onDismiss) {
         BookSheetHeader(title = stringResource(if (isNew) R.string.book_preset_new else R.string.book_preset_edit)) {
             Button(onClick = { save(isNew) }) {
                 Text(stringResource(R.string.book_preset_save))
@@ -906,7 +900,7 @@ private fun ThemePresetEditorSheet(
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Live typography preview card
@@ -1075,7 +1069,7 @@ private fun ThemePresetManageSheet(
     onCreateNew: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ReaderSettingsPanel(onDismiss) {
+    BookPanelSheet(onDismiss) {
         BookSheetHeader(
             title = stringResource(R.string.book_manage_themes),
             action = {
@@ -1088,7 +1082,7 @@ private fun ThemePresetManageSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 420.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(presets, key = { _, p -> p.id }) { idx, preset ->
@@ -1437,20 +1431,5 @@ internal fun ReaderSlider(
                 Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(5.dp).background(tint))
             }
         },
-    )
-}
-
-@Composable
-private fun ReaderSettingsPanel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    XmSheet(
-        onDismissRequest = onDismiss,
-        floating = true,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
-        content = content,
     )
 }

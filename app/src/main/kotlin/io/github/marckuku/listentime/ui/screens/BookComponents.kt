@@ -421,7 +421,6 @@ internal fun BookSwitchSourceSheet(
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -493,10 +492,17 @@ internal fun BookSheetHeader(
     supporting: String? = null,
     action: @Composable () -> Unit = {},
 ) {
-    Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+    Box(Modifier.padding(start = 16.dp, end = 12.dp, bottom = 10.dp)) {
         SheetHeader(title, supporting, action)
     }
 }
+
+internal data class BookSheetAction(
+    val icon: ImageVector,
+    val label: String,
+    val highlighted: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 /**
  * Floating rounded sheet matching the unified v4.0 sheet design across Book panels.
@@ -504,6 +510,7 @@ internal fun BookSheetHeader(
 @Composable
 internal fun BookPanelSheet(
     onDismiss: () -> Unit,
+    contentPadding: PaddingValues = PaddingValues(top = 16.dp, bottom = 16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     XmSheet(
@@ -515,8 +522,14 @@ internal fun BookPanelSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        content = content,
-    )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+            content = content,
+        )
+    }
 }
 
 /**
@@ -538,8 +551,83 @@ internal fun BookPanelCard(
     }
 }
 
+@Composable
+internal fun BookActionTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val fg = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant
+    Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (highlighted) colors.primaryContainer else colors.surfaceContainer)
+            .clickable(onClick = onClick)
+            .heightIn(min = 60.dp)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = fg)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+internal fun BookActionGridCard(
+    actions: List<BookSheetAction>,
+    modifier: Modifier = Modifier,
+) {
+    BookPanelCard(modifier = modifier, contentPadding = PaddingValues(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            actions.forEach { item ->
+                BookActionTile(
+                    icon = item.icon,
+                    label = item.label,
+                    highlighted = item.highlighted,
+                    onClick = item.onClick,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
 /**
- * Compact, well-proportioned header for book management sheets.
+ * Shared floating sheet for horizontal tile-based quick actions (e.g. import source / TTS import).
+ */
+@Composable
+internal fun BookActionSheet(
+    title: String,
+    actions: List<BookSheetAction>,
+    onDismiss: () -> Unit,
+    supporting: String? = null,
+    headerAction: @Composable () -> Unit = {},
+) {
+    BookPanelSheet(onDismiss = onDismiss) {
+        BookCompactHeader(title = title, supporting = supporting, action = headerAction)
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            BookActionGridCard(actions = actions)
+        }
+    }
+}
+
+/**
+ * Compact, well-proportioned header for book management sheets, flush with 16.dp panel cards.
  */
 @Composable
 internal fun BookCompactHeader(
@@ -550,7 +638,7 @@ internal fun BookCompactHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

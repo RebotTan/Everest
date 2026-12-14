@@ -63,7 +63,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -230,8 +229,8 @@ private fun BookTtsManagerBody(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = if (inSheet) 4.dp else 12.dp,
-            bottom = 24.dp + if (inSheet) 0.dp else navBottom,
+            top = if (inSheet) 0.dp else 12.dp,
+            bottom = if (inSheet) 0.dp else 24.dp + navBottom,
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -456,62 +455,46 @@ private fun BookTtsManagerBody(
         }
     }
 
-    // Add HTTP TTS action sheet (matches BookSourcesScreen's tonal tile sheet)
+    // Add HTTP TTS action sheet (reuses unified BookActionSheet component)
     if (showAddSheet) {
-        BookPanelSheet(onDismiss = onDismissAddSheet) {
-            BookCompactHeader(title = stringResource(R.string.book_tts_http_add))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                BookPanelCard(contentPadding = PaddingValues(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TtsImportTile(
-                            icon = XmIcons.Outlined.Edit,
-                            label = stringResource(R.string.book_tts_http_new),
-                            onClick = {
-                                onDismissAddSheet()
-                                creatingNew = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        TtsImportTile(
-                            icon = XmIcons.Outlined.FileOpen,
-                            label = stringResource(R.string.book_sources_import_file),
-                            onClick = {
-                                onDismissAddSheet()
-                                filePicker.launch(arrayOf("application/json", "text/*", "*/*"))
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        TtsImportTile(
-                            icon = XmIcons.Outlined.Link,
-                            label = stringResource(R.string.book_sources_import_url),
-                            onClick = {
-                                onDismissAddSheet()
-                                showUrlImport = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        TtsImportTile(
-                            icon = XmIcons.Outlined.ContentPaste,
-                            label = stringResource(R.string.book_sources_import_paste),
-                            onClick = {
-                                onDismissAddSheet()
-                                showPasteImport = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
+        BookActionSheet(
+            title = stringResource(R.string.book_tts_http_add),
+            actions = listOf(
+                BookSheetAction(
+                    icon = XmIcons.Outlined.Edit,
+                    label = stringResource(R.string.book_tts_http_new),
+                    onClick = {
+                        onDismissAddSheet()
+                        creatingNew = true
+                    },
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.FileOpen,
+                    label = stringResource(R.string.book_sources_import_file),
+                    onClick = {
+                        onDismissAddSheet()
+                        filePicker.launch(arrayOf("application/json", "text/*", "*/*"))
+                    },
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.Link,
+                    label = stringResource(R.string.book_sources_import_url),
+                    onClick = {
+                        onDismissAddSheet()
+                        showUrlImport = true
+                    },
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.ContentPaste,
+                    label = stringResource(R.string.book_sources_import_paste),
+                    onClick = {
+                        onDismissAddSheet()
+                        showPasteImport = true
+                    },
+                ),
+            ),
+            onDismiss = onDismissAddSheet,
+        )
     }
 
     // System Engine picker dialog
@@ -663,7 +646,6 @@ private fun BookTtsManagerBody(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
     }
 
@@ -834,37 +816,6 @@ private fun BookTtsManagerBody(
 }
 
 @Composable
-private fun TtsImportTile(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .background(colors.surfaceContainer)
-            .clickable(onClick = onClick)
-            .heightIn(min = 58.dp)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.onSurfaceVariant)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
 private fun HttpTtsEditorSheet(
     initial: HttpTtsSource?,
     onCopyJson: (() -> Unit)?,
@@ -967,7 +918,6 @@ private fun HttpTtsEditorSheet(
             ) {
                 Text(stringResource(R.string.book_preset_save))
             }
-            Spacer(Modifier.height(14.dp))
         }
     }
 }

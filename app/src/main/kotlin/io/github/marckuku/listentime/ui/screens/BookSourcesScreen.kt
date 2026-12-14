@@ -313,50 +313,36 @@ fun BookSourcesScreen(
     }
 
     if (showImportSheet) {
-        BookPanelSheet(onDismiss = { showImportSheet = false }) {
-            BookCompactHeader(title = stringResource(R.string.book_source_import_title))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            ) {
-                BookPanelCard(contentPadding = PaddingValues(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SourceImportTile(
-                            icon = XmIcons.Outlined.FileOpen,
-                            label = stringResource(R.string.book_sources_import_file),
-                            onClick = {
-                                showImportSheet = false
-                                filePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        SourceImportTile(
-                            icon = XmIcons.Outlined.Link,
-                            label = stringResource(R.string.book_sources_import_url),
-                            onClick = {
-                                showImportSheet = false
-                                showUrlDialog = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        SourceImportTile(
-                            icon = XmIcons.Outlined.ContentPaste,
-                            label = stringResource(R.string.book_sources_import_paste),
-                            onClick = {
-                                showImportSheet = false
-                                showPasteDialog = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
+        BookActionSheet(
+            title = stringResource(R.string.book_source_import_title),
+            actions = listOf(
+                BookSheetAction(
+                    icon = XmIcons.Outlined.FileOpen,
+                    label = stringResource(R.string.book_sources_import_file),
+                    onClick = {
+                        showImportSheet = false
+                        filePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.Link,
+                    label = stringResource(R.string.book_sources_import_url),
+                    onClick = {
+                        showImportSheet = false
+                        showUrlDialog = true
+                    },
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.ContentPaste,
+                    label = stringResource(R.string.book_sources_import_paste),
+                    onClick = {
+                        showImportSheet = false
+                        showPasteDialog = true
+                    },
+                ),
+            ),
+            onDismiss = { showImportSheet = false },
+        )
     }
 
     if (showUrlDialog) {
@@ -478,36 +464,6 @@ fun BookSourcesScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun SourceImportTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .background(colors.surfaceContainer)
-            .clickable(onClick = onClick)
-            .heightIn(min = 66.dp)
-            .padding(vertical = 12.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.onSurfaceVariant)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -56,7 +56,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -253,7 +252,7 @@ private fun BookShelfActionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Card 1: Book summary card (tapping opens detail directly).
@@ -324,19 +323,15 @@ private fun BookShelfActionSheet(
             }
 
             // Card 2: Quick management 4-tile tonal grid.
-            BookPanelCard(contentPadding = PaddingValues(10.dp)) {
-                val cachePct = activeTask?.let { (it.progress * 100f).toInt().coerceIn(0, 100) }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BookActionTile(
+            val cachePct = activeTask?.let { (it.progress * 100f).toInt().coerceIn(0, 100) }
+            BookActionGridCard(
+                actions = listOf(
+                    BookSheetAction(
                         icon = XmIcons.Outlined.Info,
                         label = stringResource(R.string.book_action_info),
                         onClick = onDetail,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BookActionTile(
+                    ),
+                    BookSheetAction(
                         icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Backup,
                         label = if (cachePct != null) {
                             stringResource(R.string.book_progress_percent, cachePct)
@@ -345,22 +340,19 @@ private fun BookShelfActionSheet(
                         },
                         highlighted = activeTask != null,
                         onClick = onCache,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BookActionTile(
+                    ),
+                    BookSheetAction(
                         icon = XmIcons.Outlined.Description,
                         label = stringResource(R.string.book_action_export),
                         onClick = onExport,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BookActionTile(
+                    ),
+                    BookSheetAction(
                         icon = XmIcons.Outlined.ChangeCircle,
                         label = stringResource(R.string.book_action_source),
                         onClick = onSwitchSource,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+                    ),
+                ),
+            )
 
             // Card 3: Visually separated destructive action.
             BookPanelCard(
@@ -389,42 +381,7 @@ private fun BookShelfActionSheet(
                     )
                 }
             }
-
-            Spacer(Modifier.height(6.dp))
         }
-    }
-}
-
-@Composable
-private fun BookActionTile(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    highlighted: Boolean = false,
-) {
-    val colors = MaterialTheme.colorScheme
-    val fg = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant
-    Column(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .background(if (highlighted) colors.primaryContainer else colors.surfaceContainer)
-            .clickable(onClick = onClick)
-            .heightIn(min = 58.dp)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = fg)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 
