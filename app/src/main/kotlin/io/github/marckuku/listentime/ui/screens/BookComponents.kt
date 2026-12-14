@@ -47,12 +47,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +69,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -98,9 +97,10 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookJson
 import io.github.marckuku.listentime.core.book.model.SearchBook
-import io.github.marckuku.listentime.core.designsystem.XmSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlin.math.roundToInt
 
@@ -323,9 +323,7 @@ internal fun BookSwitchSourceSheet(
             },
         )
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (searching || switching) {
@@ -492,9 +490,11 @@ internal fun BookSheetHeader(
     supporting: String? = null,
     action: @Composable () -> Unit = {},
 ) {
-    Box(Modifier.padding(start = 16.dp, end = 12.dp, bottom = 10.dp)) {
-        SheetHeader(title, supporting, action)
-    }
+    FloatingSheetHeader(
+        title = title,
+        supporting = supporting,
+        action = action,
+    )
 }
 
 internal data class BookSheetAction(
@@ -505,45 +505,39 @@ internal data class BookSheetAction(
 )
 
 /**
- * Floating rounded sheet matching the unified v4.0 sheet design across Book panels.
+ * Floating rounded sheet delegating to the app-wide [FloatingSheet] shell so all sheets share identical geometry.
  */
 @Composable
 internal fun BookPanelSheet(
     onDismiss: () -> Unit,
-    contentPadding: PaddingValues = PaddingValues(top = 16.dp, bottom = 16.dp),
+    contentPadding: PaddingValues = PaddingValues(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 18.dp),
+    verticalSpacing: Dp = 12.dp,
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    XmSheet(
-        onDismissRequest = onDismiss,
-        floating = true,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
+    FloatingSheet(
+        onDismiss = onDismiss,
+        contentPadding = contentPadding,
+        verticalSpacing = verticalSpacing,
+        scrollable = scrollable,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(contentPadding),
-            content = content,
-        )
+        content()
     }
 }
 
 /**
- * Clean surface card inside [BookPanelSheet], mirroring `SheetSectionCard` in reader settings.
+ * Clean raised surface card inside [BookPanelSheet].
  */
 @Composable
 internal fun BookPanelCard(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.surface,
+    color: Color = sheetRaisedSurfaceColor(),
+    shape: Shape = RoundedCornerShape(18.dp),
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = color,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -560,55 +554,59 @@ internal fun BookActionTile(
     highlighted: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val fg = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant
-    Column(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .background(if (highlighted) colors.primaryContainer else colors.surfaceContainer)
-            .clickable(onClick = onClick)
-            .heightIn(min = 60.dp)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    val bg = if (highlighted) colors.primary else colors.surfaceContainerHigh
+    val fg = if (highlighted) colors.onPrimary else colors.onSurface
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 66.dp),
+        shape = RoundedCornerShape(15.dp),
+        color = bg,
+        contentColor = fg,
+        shadowElevation = if (highlighted) 2.dp else 0.dp,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = fg)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
 @Composable
-internal fun BookActionGridCard(
+internal fun BookActionRow(
     actions: List<BookSheetAction>,
     modifier: Modifier = Modifier,
 ) {
-    BookPanelCard(modifier = modifier, contentPadding = PaddingValues(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            actions.forEach { item ->
-                BookActionTile(
-                    icon = item.icon,
-                    label = item.label,
-                    highlighted = item.highlighted,
-                    onClick = item.onClick,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        actions.forEach { item ->
+            BookActionTile(
+                icon = item.icon,
+                label = item.label,
+                highlighted = item.highlighted,
+                onClick = item.onClick,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
 
 /**
- * Shared floating sheet for horizontal tile-based quick actions (e.g. import source / TTS import).
+ * Shared floating sheet for horizontal tile-based quick actions (source import, TTS import, etc.).
  */
 @Composable
 internal fun BookActionSheet(
@@ -620,14 +618,12 @@ internal fun BookActionSheet(
 ) {
     BookPanelSheet(onDismiss = onDismiss) {
         BookCompactHeader(title = title, supporting = supporting, action = headerAction)
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            BookActionGridCard(actions = actions)
-        }
+        BookActionRow(actions = actions)
     }
 }
 
 /**
- * Compact, well-proportioned header for book management sheets, flush with 16.dp panel cards.
+ * Unified floating sheet header (`titleLarge` SemiBold + trailing dismiss button) matching Player sheets.
  */
 @Composable
 internal fun BookCompactHeader(
@@ -635,33 +631,11 @@ internal fun BookCompactHeader(
     supporting: String? = null,
     action: @Composable () -> Unit = {},
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!supporting.isNullOrBlank()) {
-                Text(
-                    text = supporting,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        action()
-    }
+    FloatingSheetHeader(
+        title = title,
+        supporting = supporting,
+        action = action,
+    )
 }
 
 /**

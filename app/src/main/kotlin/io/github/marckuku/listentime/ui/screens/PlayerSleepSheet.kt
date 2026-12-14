@@ -14,16 +14,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,17 +38,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.SleepTimerState
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.HoldStepPill
-import io.github.marckuku.listentime.ui.components.SheetDismissButton
 import io.github.marckuku.listentime.ui.components.SheetPillAction
 import io.github.marckuku.listentime.ui.components.formatDuration
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
@@ -120,32 +115,15 @@ internal fun PlayerSleepSheet(
         else -> null
     }
 
-    XmSheet(
-        onDismissRequest = onDismiss,
+    FloatingSheet(
+        onDismiss = onDismiss,
         sheetState = sheet,
-        containerColor = scheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-        floating = true,
-    ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    stringResource(R.string.player_sleep),
-                    Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                SheetDismissButton { runAndDismiss {} }
-            }
+        scrollable = true,
+    ) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(R.string.player_sleep),
+            onDismiss = dismiss,
+        )
 
             AnimatedVisibility(
                 visible = statusText != null,
@@ -345,6 +323,5 @@ internal fun PlayerSleepSheet(
                     )
                 }
             }
-        }
     }
 }

@@ -160,6 +160,7 @@ internal fun BookReaderSettingsSheet(
     BookPanelSheet(
         onDismiss = onDismiss,
         contentPadding = PaddingValues(top = 16.dp, bottom = 10.dp),
+        verticalSpacing = 0.dp,
     ) {
         val motion = MaterialTheme.motionScheme
         val animations = rememberAnimationsEnabled()
@@ -170,7 +171,7 @@ internal fun BookReaderSettingsSheet(
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 18.dp),
             ) {
                 CompositionLocalProvider(LocalRippleConfiguration provides null) {
                     Row(
@@ -249,7 +250,7 @@ internal fun BookReaderSettingsSheet(
                             .fillMaxWidth()
                             .heightIn(max = 460.dp)
                             .verticalScroll(scrollState)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         when (page) {
@@ -899,8 +900,7 @@ private fun ThemePresetEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Live typography preview card
@@ -1082,7 +1082,7 @@ private fun ThemePresetManageSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 420.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(presets, key = { _, p -> p.id }) { idx, preset ->

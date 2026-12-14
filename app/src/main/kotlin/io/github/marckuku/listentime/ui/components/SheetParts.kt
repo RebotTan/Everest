@@ -5,28 +5,42 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,10 +55,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** How long a value must stay put before it is applied, so holding a stepper button applies once, not at every step. */
 private const val SettleMillis = 350L
@@ -233,6 +250,110 @@ internal fun HoldStepPill(
     ) {
         Box(contentAlignment = Alignment.Center) {
             content()
+        }
+    }
+}
+
+internal val LocalFloatingSheetDismiss = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Shared v4.0 floating rounded sheet container (`surfaceContainerLow`, 18dp horizontal / 16dp top / 18dp bottom
+ * padding) so player, reader, and book-management sheets share identical geometry and dismiss motion.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FloatingSheet(
+    onDismiss: () -> Unit,
+    sheetState: SheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    ),
+    contentPadding: PaddingValues = PaddingValues(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 18.dp),
+    verticalSpacing: Dp = 12.dp,
+    scrollable: Boolean = false,
+    content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val dismissWithAnimation: () -> Unit = {
+        scope.launch {
+            sheetState.hide()
+            onDismiss()
+        }
+    }
+    XmSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        floating = true,
+    ) {
+        CompositionLocalProvider(LocalFloatingSheetDismiss provides dismissWithAnimation) {
+            val baseModifier = Modifier.fillMaxWidth().let {
+                if (scrollable) it.verticalScroll(rememberScrollState()) else it
+            }
+            Column(
+                modifier = baseModifier.padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            ) {
+                content(dismissWithAnimation)
+            }
+        }
+    }
+}
+
+/**
+ * Unified v4.0 floating sheet header: `titleLarge` SemiBold title, optional inline badge and supporting subtitle,
+ * optional trailing action, and a compact close button wired to smooth sheet dismissal.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FloatingSheetHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    titleBadge: (@Composable () -> Unit)? = null,
+    action: @Composable () -> Unit = {},
+    onDismiss: (() -> Unit)? = LocalFloatingSheetDismiss.current,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (titleBadge != null) titleBadge()
+            }
+            if (!supporting.isNullOrBlank()) {
+                Text(
+                    text = supporting,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        action()
+        if (onDismiss != null) {
+            SheetDismissButton(onClick = onDismiss)
         }
     }
 }

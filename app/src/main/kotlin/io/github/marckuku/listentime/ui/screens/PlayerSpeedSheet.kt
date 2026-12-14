@@ -9,22 +9,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
@@ -37,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +40,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -56,17 +48,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.PlaybackMaxSpeed
 import io.github.marckuku.listentime.core.media.PlaybackMinSpeed
 import io.github.marckuku.listentime.ui.components.ApplyWhenSettled
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.HoldStepPill
-import io.github.marckuku.listentime.ui.components.SheetDismissButton
 import io.github.marckuku.listentime.ui.components.SheetPillAction
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** The common speeds, in hundredths, as a symmetrical 2×3 preset grid below the tuner card. */
@@ -111,7 +102,7 @@ internal fun stepSpeedHundredths(current: Int, deltaSign: Int, range: IntRange):
  * and a 2×3 preset grid one tap away. Holding −0.05 or +0.05 runs through steps and commits smoothly after settling;
  * preset taps and slider release commit immediately while leaving the sheet open for live auditioning.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlayerSpeedSheet(
     speed: Float,
@@ -129,7 +120,6 @@ internal fun PlayerSpeedSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    val coroutineScope = rememberCoroutineScope()
     fun commit(value: Int) {
         if (value != hundredths(speed)) onSpeed(value / 100f)
     }
@@ -143,54 +133,33 @@ internal fun PlayerSpeedSheet(
     val speedText = stringResource(R.string.player_speed_value, hundredthsLabel(shown))
     val fontScale = LocalDensity.current.fontScale
 
-    XmSheet(
-        onDismissRequest = onDismiss,
+    FloatingSheet(
+        onDismiss = onDismiss,
         sheetState = sheet,
-        containerColor = scheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-        floating = true,
-    ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FlowRow(
-                    Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        speedName,
-                        Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (scope != null) {
-                        val scopeFull = stringResource(scope)
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.surfaceContainerHighest,
-                            modifier = Modifier.semantics { contentDescription = scopeFull },
-                        ) {
-                            Text(
-                                stringResource(R.string.player_speed_scope_tag),
-                                Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+        scrollable = true,
+    ) { dismiss ->
+        FloatingSheetHeader(
+            title = speedName,
+            titleBadge = scope?.let { scopeRes ->
+                {
+                    val scopeFull = stringResource(scopeRes)
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHighest,
+                        modifier = Modifier.semantics { contentDescription = scopeFull },
+                    ) {
+                        Text(
+                            stringResource(R.string.player_speed_scope_tag),
+                            Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
+            },
+            action = {
                 AnimatedVisibility(
                     visible = shown != NormalHundredths,
                     enter = fadeIn(if (animations) motion.fastEffectsSpec() else snap()),
@@ -207,13 +176,9 @@ internal fun PlayerSpeedSheet(
                         contentColor = scheme.onSurface,
                     )
                 }
-                SheetDismissButton {
-                    coroutineScope.launch {
-                        sheet.hide()
-                        onDismiss()
-                    }
-                }
-            }
+            },
+            onDismiss = dismiss,
+        )
 
             // Inner tactile tuner card: −0.05 / big tabular readout / +0.05 + 0.05× snap slider + tick labels
             Surface(
@@ -355,6 +320,5 @@ internal fun PlayerSpeedSheet(
                     }
                 }
             }
-        }
     }
 }

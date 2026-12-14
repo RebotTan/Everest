@@ -227,8 +227,8 @@ private fun BookTtsManagerBody(
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
+            start = if (inSheet) 0.dp else 16.dp,
+            end = if (inSheet) 0.dp else 16.dp,
             top = if (inSheet) 0.dp else 12.dp,
             bottom = if (inSheet) 0.dp else 24.dp + navBottom,
         ),
@@ -569,12 +569,12 @@ private fun BookTtsManagerBody(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(vertical = 4.dp),
                 )
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
             ) {
                 item(key = "default_voice") {
                     val isDefault = settings.ttsSystemVoiceName.isBlank()
@@ -850,8 +850,7 @@ private fun HttpTtsEditorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             BookPanelCard {

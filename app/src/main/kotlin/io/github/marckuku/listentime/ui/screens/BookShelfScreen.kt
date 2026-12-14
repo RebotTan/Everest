@@ -249,137 +249,131 @@ private fun BookShelfActionSheet(
     val progressPct = progressPercent(book)
 
     BookPanelSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        // Card 1: Book summary card (tapping opens detail directly).
+        BookPanelCard(
+            contentPadding = PaddingValues(0.dp),
         ) {
-            // Card 1: Book summary card (tapping opens detail directly).
-            BookPanelCard(
-                contentPadding = PaddingValues(0.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onDetail)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onDetail)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    BookCover(
-                        title = book.name,
-                        coverUrl = book.coverUrl,
-                        author = book.author,
-                        modifier = Modifier.size(width = 46.dp, height = 64.dp),
-                        cornerRadius = 8.dp,
-                        elevation = 2.dp,
+                BookCover(
+                    title = book.name,
+                    coverUrl = book.coverUrl,
+                    author = book.author,
+                    modifier = Modifier.size(width = 46.dp, height = 64.dp),
+                    cornerRadius = 8.dp,
+                    elevation = 2.dp,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = book.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val meta = listOfNotNull(
+                        book.author.takeIf { it.isNotBlank() },
+                        book.originName.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+                    if (meta.isNotEmpty()) {
                         Text(
-                            text = book.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val meta = listOfNotNull(
-                            book.author.takeIf { it.isNotBlank() },
-                            book.originName.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (meta.isNotEmpty()) {
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        val statusLine = when {
-                            activeTask != null -> stringResource(
-                                R.string.book_cache_running,
-                                activeTask.completed,
-                                activeTask.totalTarget,
-                            )
-                            progressPct != null -> stringResource(R.string.book_progress_percent, progressPct)
-                            else -> stringResource(R.string.book_unread)
-                        }
-                        Text(
-                            text = statusLine,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (activeTask != null) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.85f),
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Icon(
-                        XmIcons.Outlined.ChevronRight,
-                        contentDescription = stringResource(R.string.book_detail_view_info),
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
-            // Card 2: Quick management 4-tile tonal grid.
-            val cachePct = activeTask?.let { (it.progress * 100f).toInt().coerceIn(0, 100) }
-            BookActionGridCard(
-                actions = listOf(
-                    BookSheetAction(
-                        icon = XmIcons.Outlined.Info,
-                        label = stringResource(R.string.book_action_info),
-                        onClick = onDetail,
-                    ),
-                    BookSheetAction(
-                        icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Backup,
-                        label = if (cachePct != null) {
-                            stringResource(R.string.book_progress_percent, cachePct)
-                        } else {
-                            stringResource(R.string.book_action_cache)
-                        },
-                        highlighted = activeTask != null,
-                        onClick = onCache,
-                    ),
-                    BookSheetAction(
-                        icon = XmIcons.Outlined.Description,
-                        label = stringResource(R.string.book_action_export),
-                        onClick = onExport,
-                    ),
-                    BookSheetAction(
-                        icon = XmIcons.Outlined.ChangeCircle,
-                        label = stringResource(R.string.book_action_source),
-                        onClick = onSwitchSource,
-                    ),
-                ),
-            )
-
-            // Card 3: Visually separated destructive action.
-            BookPanelCard(
-                color = colors.errorContainer.copy(alpha = 0.42f),
-                contentPadding = PaddingValues(0.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onRemove)
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        XmIcons.Outlined.Delete,
-                        contentDescription = null,
-                        tint = colors.error,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    val statusLine = when {
+                        activeTask != null -> stringResource(
+                            R.string.book_cache_running,
+                            activeTask.completed,
+                            activeTask.totalTarget,
+                        )
+                        progressPct != null -> stringResource(R.string.book_progress_percent, progressPct)
+                        else -> stringResource(R.string.book_unread)
+                    }
                     Text(
-                        text = stringResource(R.string.book_detail_remove_shelf),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.error,
+                        text = statusLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (activeTask != null) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Icon(
+                    XmIcons.Outlined.ChevronRight,
+                    contentDescription = stringResource(R.string.book_detail_view_info),
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        // Quick management 4-tile tonal row directly on floating sheet (matches speed/sleep sheets).
+        val cachePct = activeTask?.let { (it.progress * 100f).toInt().coerceIn(0, 100) }
+        BookActionRow(
+            actions = listOf(
+                BookSheetAction(
+                    icon = XmIcons.Outlined.Info,
+                    label = stringResource(R.string.book_action_info),
+                    onClick = onDetail,
+                ),
+                BookSheetAction(
+                    icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Backup,
+                    label = if (cachePct != null) {
+                        stringResource(R.string.book_progress_percent, cachePct)
+                    } else {
+                        stringResource(R.string.book_action_cache)
+                    },
+                    highlighted = activeTask != null,
+                    onClick = onCache,
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.Description,
+                    label = stringResource(R.string.book_action_export),
+                    onClick = onExport,
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.ChangeCircle,
+                    label = stringResource(R.string.book_action_source),
+                    onClick = onSwitchSource,
+                ),
+            ),
+        )
+
+        // Visually separated destructive action.
+        BookPanelCard(
+            color = colors.errorContainer.copy(alpha = 0.42f),
+            shape = RoundedCornerShape(16.dp),
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onRemove)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    XmIcons.Outlined.Delete,
+                    contentDescription = null,
+                    tint = colors.error,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.book_detail_remove_shelf),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.error,
+                )
             }
         }
     }
