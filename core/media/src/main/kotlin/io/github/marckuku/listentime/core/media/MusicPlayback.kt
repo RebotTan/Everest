@@ -79,6 +79,11 @@ class MusicPlayback(
     private var sleepJob: Job? = null
     /** Downloads the playing song whole into the cache, so seeking within it needs no new request. */
     private var preloading: Job? = null
+    private var transitionWakeLock: TransitionWakeLock? = null
+    private var autoAdvancing = false
+
+    internal val isTransitioning: Boolean
+        get() = autoAdvancing || (mutableState.value.phase == PlaybackPhase.Preparing && mutableState.value.wantsToPlay)
     /** Caches the next song once the playing one is nearly over, so it starts without waiting. */
     private var prefetching: Job? = null
     /** The opening ([revision]) whose next song was already fetched, so each song asks once. */
@@ -127,8 +132,20 @@ class MusicPlayback(
                     if (retryCached()) return@launch
                     fail(request, SongUnavailable)
                 }
-                player.playbackState == Player.STATE_ENDED -> scope.launch(Dispatchers.Main) {
-                    if (request == revision && isCurrent(player) && player.playbackState == Player.STATE_ENDED) engine.value?.let(::finishSong)
+                player.playbackState == Player.STATE_ENDED -> {
+                    val willAdvance = !mutableSleep.value.atEpisodeEnd
+                    if (willAdvance) {
+                        autoAdvancing = true
+                        transitionWakeLock?.acquire()
+                    }
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (request == revision && isCurrent(player) && player.playbackState == Player.STATE_ENDED) {
+                            engine.value?.let(::finishSong)
+                        } else if (willAdvance) {
+                            autoAdvancing = false
+                            if (!mutableState.value.wantsToPlay) transitionWakeLock?.release()
+                        }
+                    }
                 }
                 else -> publish(player)
             }
@@ -137,8 +154,9 @@ class MusicPlayback(
 
     init { restore() }
 
-    internal fun attach(player: ExoPlayer) {
+    internal fun attach(player: ExoPlayer, transitionWakeLock: TransitionWakeLock? = null) {
         check(engine.value == null)
+        this.transitionWakeLock = transitionWakeLock
         player.addListener(listener)
         engine.value = player
         clock = scope.launch {
@@ -173,6 +191,9 @@ class MusicPlayback(
         engine.value = null
         opened = null
         openedSong = null
+        autoAdvancing = false
+        transitionWakeLock?.release()
+        transitionWakeLock = null
         clock?.cancel()
         val current = mutableState.value
         if (current.song != null && current.phase != PlaybackPhase.Failed) {
@@ -348,11 +369,15 @@ class MusicPlayback(
         if (current.song == null) return
         val player = engine.value
         if (player != null && isCurrent(player)) {
+            autoAdvancing = false
+            transitionWakeLock?.release()
             player.pause()
             publish(player)
         } else if (current.wantsToPlay) {
             // A song still looking for its link stops looking; play asks again.
             revision++
+            autoAdvancing = false
+            transitionWakeLock?.release()
             loading?.cancel()
             mutableState.value = current.copy(phase = PlaybackPhase.Paused, wantsToPlay = false)
         }
@@ -428,6 +453,8 @@ class MusicPlayback(
     private fun open(song: MusicItem, positionMs: Long = 0) {
         history?.flush()
         val request = ++revision
+        autoAdvancing = false
+        transitionWakeLock?.acquire()
         loading?.cancel()
         stopEpisodes()
         unload()
@@ -564,6 +591,8 @@ class MusicPlayback(
         player.setMediaSource(factory.createMediaSource(item), positionMs)
         player.prepare()
         player.playWhenReady = play
+        autoAdvancing = false
+        transitionWakeLock?.release()
         mutableState.value = MusicPlaybackState(
             song, if (play) PlaybackPhase.Buffering else PlaybackPhase.Paused, wantsToPlay = play,
             positionMs = positionMs, durationMs = (song.durationSeconds * 1_000).toLong().coerceAtLeast(0),
@@ -572,8 +601,11 @@ class MusicPlayback(
         publish(player)
     }
 
-    private fun finishSong(player: ExoPlayer) {        failures = 0
+    private fun finishSong(player: ExoPlayer) {
+        failures = 0
         if (mutableSleep.value.atEpisodeEnd) {
+            autoAdvancing = false
+            transitionWakeLock?.release()
             cancelSleepTimer()
             player.pause()
             player.seekTo(0)
@@ -582,11 +614,18 @@ class MusicPlayback(
             return
         }
         if (mutableQueue.value.mode == MusicPlayMode.Single) {
+            autoAdvancing = false
+            transitionWakeLock?.release()
             player.seekTo(0)
             player.play()
             publish(player)
         } else {
+            val prevKey = list.currentKey
             skip(1, automatic = true)
+            if (list.currentKey == prevKey && mutableState.value.phase != PlaybackPhase.Preparing) {
+                autoAdvancing = false
+                transitionWakeLock?.release()
+            }
         }
     }
 
@@ -607,6 +646,8 @@ class MusicPlayback(
     /** MusicFree's `handlePlayFail`: show the error, then try the next song after 500 ms. */
     private fun fail(request: Long, code: String) {
         if (request != revision) return
+        autoAdvancing = false
+        transitionWakeLock?.release()
         unload()
         val current = mutableState.value
         mutableState.value = current.copy(phase = PlaybackPhase.Failed, wantsToPlay = false, errorCode = code)
@@ -621,6 +662,8 @@ class MusicPlayback(
     /** Shows [song] as current, paused and not loaded. */
     private fun show(song: MusicItem) {
         revision++
+        autoAdvancing = false
+        transitionWakeLock?.release()
         loading?.cancel()
         unload()
         fromCache = null

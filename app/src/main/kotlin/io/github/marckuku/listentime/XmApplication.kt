@@ -99,6 +99,41 @@ class XmApplication : Application(), PlaybackOwner {
     val transcript by lazy { XmlyTranscript(http) }
     /** On-device speech-to-text transcripts, offline recognition pack and per-album glossaries. */
     val speech by lazy { TranscriptManager(this, processScope) }
+    /** Legado-compatible book sources, bookshelf, chapter cache and reader preferences. */
+    val books by lazy {
+        io.github.marckuku.listentime.core.book.BookManager(filesDir).apply {
+            cacheDownloader.onForegroundNeeded = {
+                io.github.marckuku.listentime.book.BookCacheService.start(this@XmApplication)
+            }
+        }
+    }
+
+    /** Novel read-aloud controller (System TTS + Legado-compatible HTTP TTS), coordinated with [arbiter]. */
+    val bookReadAloud: io.github.marckuku.listentime.book.BookReadAloudController by lazy {
+        io.github.marckuku.listentime.book.BookReadAloudController(
+            context = this,
+            bookManager = books,
+            onWillStartPlayback = {
+                if (arbiter.nowPlaying.value.wantsToPlay) {
+                    arbiter.pause()
+                }
+            },
+            onForegroundNeeded = {
+                io.github.marckuku.listentime.book.BookReadAloudService.start(this@XmApplication)
+            },
+        ).also { controller ->
+            processScope.launch {
+                var wasPlayingMedia = arbiter.nowPlaying.value.wantsToPlay
+                arbiter.nowPlaying.collect { now ->
+                    val playingMedia = now.wantsToPlay
+                    if (playingMedia && !wasPlayingMedia && controller.state.value.isSpeaking) {
+                        controller.pause()
+                    }
+                    wasPlayingMedia = playingMedia
+                }
+            }
+        }
+    }
     /** Automatically transcribes the active audiobook episode in the foreground when no official manuscript exists. */
     val autoTranscript by lazy {
         io.github.marckuku.listentime.speech.AutoTranscriptCoordinator(

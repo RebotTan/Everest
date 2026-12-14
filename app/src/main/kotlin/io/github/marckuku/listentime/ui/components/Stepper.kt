@@ -81,7 +81,7 @@ internal fun Stepper(
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
-        StepButton(XmIcons.Filled.Add, stringResource(R.string.stepper_increase, name), value < range.last, large) {
+        StepButton(XmIcons.Outlined.Add, stringResource(R.string.stepper_increase, name), value < range.last, large) {
             onValue(up.coerceIn(range))
         }
     }

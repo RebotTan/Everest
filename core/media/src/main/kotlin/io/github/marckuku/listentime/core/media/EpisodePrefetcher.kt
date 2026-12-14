@@ -3,10 +3,10 @@ package io.github.marckuku.listentime.core.media
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
-import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.ContentMetadata
 import io.github.marckuku.listentime.core.protocol.PlaybackAuthorization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +14,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -144,7 +146,9 @@ internal class EpisodePrefetcher(
             }
         } catch (cancelled: CancellationException) {
             ready.link.cancel()
-            throw cancelled
+            // Cancellation of the speculative task alone must not cancel an active play command.
+            currentCoroutineContext().ensureActive()
+            null
         } catch (_: Exception) {
             null
         } finally {
@@ -163,11 +167,13 @@ internal class EpisodePrefetcher(
     private suspend fun writeHeadToCache(key: String, url: String) = cacheWrite.withLock {
         val factory = transport?.cacheFactory ?: return@withLock
         val cache = factory.cache ?: return@withLock
-        if (cache.isCached(key, 0, C.LENGTH_UNSET.toLong())) return@withLock
-        if (cache.isCached(key, 0, PrefetchHeadBytes)) return@withLock
+        // SimpleCache.isCached requires a non-negative length even for a partially cached item.
+        val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
+        val headBytes = if (length > 0) minOf(length, PrefetchHeadBytes) else PrefetchHeadBytes
+        if (cache.isCached(key, 0, headBytes)) return@withLock
         val activeWriter = CacheWriter(
             factory.createDataSourceForDownloading(),
-            DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).setLength(PrefetchHeadBytes).build(),
+            DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).setLength(headBytes).build(),
             null,
             null,
         )

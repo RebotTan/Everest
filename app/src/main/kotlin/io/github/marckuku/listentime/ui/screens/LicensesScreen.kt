@@ -73,6 +73,13 @@ internal fun LicensesPage(onOpenText: (License) -> Unit, onBack: () -> Unit) {
                     )
                     SettingsDivider()
                     SettingsRow(
+                        stringResource(R.string.licenses_legado),
+                        icon = XmIcons.Outlined.MenuBook,
+                        supporting = stringResource(R.string.license_gpl3),
+                        onClick = { openUrl(context, "https://github.com/HapeLee/legado-with-MD3") },
+                    )
+                    SettingsDivider()
+                    SettingsRow(
                         stringResource(R.string.licenses_downloader),
                         icon = XmIcons.Outlined.CloudUpload,
                         supporting = stringResource(License.Agpl.label),

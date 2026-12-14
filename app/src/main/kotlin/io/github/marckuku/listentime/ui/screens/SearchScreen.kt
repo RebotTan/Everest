@@ -139,22 +139,21 @@ internal fun SearchFieldRow(
     onClear: () -> Unit,
     submit: (String) -> Unit,
 ) {
-        Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.Top) {
-            IconButton(onBack, Modifier.padding(top = 4.dp)) {
-                Icon(XmIcons.Filled.ArrowBack, stringResource(R.string.action_back))
-            }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
             TextField(
                 state = query,
                 modifier = Modifier.weight(1f).padding(vertical = 4.dp).focusRequester(focusRequester),
                 placeholder = { Text(stringResource(hint), maxLines = 1) },
-                leadingIcon = { Icon(XmIcons.Filled.Search, contentDescription = null) },
+                leadingIcon = {
+                    IconButton(onBack) { Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back)) }
+                },
                 trailingIcon = {
                     if (query.text.isNotEmpty()) {
                         IconButton({
                             query.setTextAndPlaceCursorAtEnd("")
                             onClear()
                             focusRequester.requestFocus()
-                        }) { Icon(XmIcons.Filled.Close, stringResource(R.string.search_clear)) }
+                        }) { Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear)) }
                     }
                 },
                 supportingText = if (invalid) {
@@ -173,7 +172,12 @@ internal fun SearchFieldRow(
                     errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ),
             )
-            TextButton({ submit(query.text.toString()) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.search_submit)) }
+            FilledTonalIconButton(
+                onClick = { submit(query.text.toString()) },
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+            ) {
+                Icon(XmIcons.Outlined.Search, stringResource(R.string.search_submit))
+            }
         }
 }
 

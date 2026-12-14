@@ -144,7 +144,7 @@ internal fun MusicDetailScreen(
                 val all = songs.items.isNotEmpty() && songs.items.all { it.key in selected }
                 IconButton(onClick = { selected = if (all) emptySet() else songs.items.mapTo(HashSet()) { it.key } }) {
                     Icon(
-                        XmIcons.Filled.DoneAll, stringResource(R.string.history_select_all),
+                        XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all),
                         tint = if (all) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                     )
                 }

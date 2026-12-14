@@ -127,7 +127,7 @@ fun RecentScreen(
                         IconButton(onClick = {
                             selected = if (allSelected) emptySet() else rows.mapTo(HashSet()) { it.albumId }
                         }) {
-                            Icon(XmIcons.Filled.DoneAll, stringResource(R.string.history_select_all))
+                            Icon(XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all))
                         }
                     }
                 },
@@ -182,7 +182,7 @@ fun RecentScreen(
                 }
             }
             SelectionToolbar(selecting) {
-                ToolbarAction(R.string.history_remove, XmIcons.Outlined.DeleteOutline, selected.isNotEmpty(), deleteSelected)
+                ToolbarAction(R.string.history_remove, XmIcons.Outlined.Delete, selected.isNotEmpty(), deleteSelected)
             }
             }
         }

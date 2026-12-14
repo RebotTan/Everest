@@ -1,6 +1,9 @@
 package io.github.marckuku.listentime.core.media
 
 import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -87,11 +90,11 @@ internal fun prefetchTransport(context: Context, cache: EpisodeMediaCache): Pref
     return PrefetchTransport(cacheSourceFactory(context, factory, cache, enableLiveTap = false), client)
 }
 
-/**
- * Short-lived partial wake lock covering the gap between `STATE_ENDED` (when ExoPlayer drops its own wake lock)
- * and the next chapter reaching `prepare()`/`play()`, so screen-off chapter transitions cannot stall under Doze.
- */
+/** Bridges the gap between ExoPlayer's own locks while an episode or song is being replaced. */
 internal class TransitionWakeLock(context: Context) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val expire = Runnable { release() }
+
     private val wakeLock: PowerManager.WakeLock? = runCatching {
         context.applicationContext
             .getSystemService(PowerManager::class.java)
@@ -99,18 +102,32 @@ internal class TransitionWakeLock(context: Context) {
             ?.apply { setReferenceCounted(false) }
     }.getOrNull()
 
+    private val wifiLock: WifiManager.WifiLock? = runCatching {
+        // Match ExoPlayer. LOW_LATENCY only applies with the screen on and the app in the foreground.
+        @Suppress("DEPRECATION")
+        val mode = WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        context.applicationContext
+            .getSystemService(WifiManager::class.java)
+            ?.createWifiLock(mode, "listentime:chapter-transition-wifi")
+            ?.apply { setReferenceCounted(false) }
+    }.getOrNull()
+
     fun acquire(timeoutMs: Long = DefaultTimeoutMs) {
-        val lock = wakeLock ?: return
-        runCatching { lock.acquire(timeoutMs) }
+        runCatching { wakeLock?.acquire(timeoutMs) }
+        runCatching { if (wifiLock?.isHeld == false) wifiLock.acquire() }
+        // Unlike a partial wake lock, a Wi-Fi lock has no native timeout.
+        handler.removeCallbacks(expire)
+        handler.postDelayed(expire, timeoutMs)
     }
 
     fun release() {
-        val lock = wakeLock ?: return
-        runCatching { if (lock.isHeld) lock.release() }
+        handler.removeCallbacks(expire)
+        runCatching { if (wifiLock?.isHeld == true) wifiLock.release() }
+        runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
     }
 
     companion object {
-        private const val DefaultTimeoutMs = 15_000L
+        private const val DefaultTimeoutMs = 30_000L
     }
 }
 

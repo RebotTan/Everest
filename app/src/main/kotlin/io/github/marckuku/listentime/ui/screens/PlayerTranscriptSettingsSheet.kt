@@ -171,7 +171,7 @@ internal fun PlayerTranscriptSettingsSheet(
                     SettingsDivider()
                     SettingsRow(
                         title = stringResource(R.string.transcript_speech_delete),
-                        icon = XmIcons.Outlined.DeleteOutline,
+                        icon = XmIcons.Outlined.Delete,
                         onClick = {
                             speech.deleteTranscript(trackId)
                             if (hasOfficialTranscript) onPreferGenerated(false)

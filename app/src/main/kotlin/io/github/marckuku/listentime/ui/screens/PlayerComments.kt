@@ -228,7 +228,7 @@ private fun CommentRow(comment: TrackComment, own: Boolean, locale: Locale, onLi
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (own) IconButton(onClick = onDelete) {
-                    Icon(XmIcons.Outlined.DeleteOutline, stringResource(R.string.comment_delete), Modifier.size(SmallIcon), tint = scheme.onSurfaceVariant)
+                    Icon(XmIcons.Outlined.Delete, stringResource(R.string.comment_delete), Modifier.size(SmallIcon), tint = scheme.onSurfaceVariant)
                 }
                 LikeButton(comment.liked, comment.likes, onLike)
             }

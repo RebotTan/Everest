@@ -45,6 +45,7 @@ internal sealed interface AppRoute : NavKey {
     @Serializable data object ListenSettings : AppRoute
     @Serializable data object SpeechGlossaries : AppRoute
     @Serializable data object MusicSettings : AppRoute
+    @Serializable data object BookSettings : AppRoute
     /** 备份与恢复, opened from 应用 settings. */
     @Serializable data object Backup : AppRoute
     /** 关于, opened from 应用 settings: the version, updates and licences. */
@@ -53,6 +54,11 @@ internal sealed interface AppRoute : NavKey {
     @Serializable data class Licenses(val license: String? = null) : AppRoute
     @Serializable data object Accounts : AppRoute
     @Serializable data object Plugins : AppRoute
+    @Serializable data object BookSources : AppRoute
+    @Serializable data object BookTts : AppRoute
+    @Serializable data object BookSearch : AppRoute { const val contentKey = "book-search" }
+    @Serializable data class BookDetail(val bookJson: String) : AppRoute
+    @Serializable data class BookReader(val bookJson: String, val chapterIndex: Int = -1) : AppRoute
     @Serializable data object PhoneLogin : AppRoute
     @Serializable data class ImportLogin(val recoveryIdentity: String? = null) : AppRoute
 }

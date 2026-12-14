@@ -6,12 +6,15 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -57,3 +60,13 @@ internal fun openTransform(direction: Int, spatial: FiniteAnimationSpec<IntOffse
 internal fun backTransform(direction: Int, spatial: FiniteAnimationSpec<IntOffset>, effects: FiniteAnimationSpec<Float>): ContentTransform =
     (slideInHorizontally(spatial) { -it * direction / 3 } + fadeIn(effects)) togetherWith
         (slideOutHorizontally(spatial) { it * direction } + fadeOut(effects))
+
+/** Fallback book-open transform (hinged at the left spine) when no cover rect is available. */
+internal fun bookOpenTransform(effects: FiniteAnimationSpec<Float>): ContentTransform =
+    (scaleIn(effects, initialScale = 0.86f, transformOrigin = TransformOrigin(0f, 0.5f)) + fadeIn(effects)) togetherWith
+        fadeOut(effects)
+
+/** Fallback book-close transform (folding back toward the left spine) for predictive back or detail exits. */
+internal fun bookCloseTransform(effects: FiniteAnimationSpec<Float>): ContentTransform =
+    fadeIn(effects) togetherWith
+        (scaleOut(effects, targetScale = 0.86f, transformOrigin = TransformOrigin(0f, 0.5f)) + fadeOut(effects))

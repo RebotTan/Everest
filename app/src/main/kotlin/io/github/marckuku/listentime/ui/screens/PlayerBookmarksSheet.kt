@@ -314,7 +314,7 @@ private fun BookmarkOptions(busy: Boolean, onEdit: () -> Unit, onDelete: () -> U
             Icon(XmIcons.Outlined.Edit, stringResource(R.string.bookmark_edit_note), tint = tint)
         }
         IconButton(onClick = onDelete, enabled = !busy) {
-            Icon(XmIcons.Outlined.DeleteOutline, stringResource(R.string.bookmark_delete_action), tint = tint)
+            Icon(XmIcons.Outlined.Delete, stringResource(R.string.bookmark_delete_action), tint = tint)
         }
     }
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.marckuku.listentime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.1.10"
+        versionCode = 12
+        versionName = "0.2.0"
     }
 
     androidResources {
@@ -55,6 +55,14 @@ android {
     }
 
     packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/INDEX.LIST",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE.md",
+                "META-INF/NOTICE.md",
+            )
+        }
         jniLibs {
             // Compress native libs in the APK and drop C/C++ FFI libs unused by Kotlin JNI.
             useLegacyPackaging = true
@@ -81,6 +89,8 @@ dependencies {
     implementation(project(":core:download"))
     implementation(project(":core:plugin"))
     implementation(project(":core:speech"))
+    implementation(project(":core:book"))
+    implementation(libs.androidx.media3.exoplayer)
     implementation(libs.okhttp)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3.navigation.suite)

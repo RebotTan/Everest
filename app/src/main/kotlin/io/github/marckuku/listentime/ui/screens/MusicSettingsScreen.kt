@@ -24,7 +24,7 @@ internal fun MusicSettingsPage(
         SettingsPage {
             SettingsCard {
                 SettingsRow(
-                    stringResource(R.string.plugins_title), icon = XmIcons.Outlined.QueueMusic,
+                    stringResource(R.string.plugins_title), icon = XmIcons.Outlined.Extension,
                     supporting = pluginCount?.takeIf { it > 0 }?.toString(),
                     onClick = onPlugins,
                 )

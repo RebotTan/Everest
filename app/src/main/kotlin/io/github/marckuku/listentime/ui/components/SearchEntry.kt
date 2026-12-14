@@ -47,7 +47,7 @@ private const val ROTATE_MILLIS = 4000L
 
 /** The bar that opens search. While it is shown it cycles through the hot words, one at a time. */
 @Composable
-fun SearchEntry(hotWords: List<HotWord>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SearchEntry(hotWords: List<HotWord>, onClick: () -> Unit, modifier: Modifier = Modifier, hint: String = stringResource(R.string.search_hint)) {
     var index by remember(hotWords) { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(hotWords) {
@@ -60,7 +60,7 @@ fun SearchEntry(hotWords: List<HotWord>, onClick: () -> Unit, modifier: Modifier
             }
         }
     }
-    val text = hotWords.getOrNull(index)?.display ?: stringResource(R.string.search_hint)
+    val text = hotWords.getOrNull(index)?.display ?: hint
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Box(modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -69,7 +69,7 @@ fun SearchEntry(hotWords: List<HotWord>, onClick: () -> Unit, modifier: Modifier
             shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(XmIcons.Filled.Search, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 AnimatedContent(
                     text, Modifier.padding(start = 8.dp).clipToBounds(), label = "hotWord",
                     transitionSpec = {

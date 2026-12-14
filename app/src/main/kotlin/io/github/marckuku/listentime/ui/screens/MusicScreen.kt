@@ -63,7 +63,7 @@ fun MusicScreen(
             ModeSwitch(MusicMode.entries, mode, { stringResource(it.label) }, { mode = it }, Modifier.weight(1f))
             if (current != null) SourcePicker(supporting, current.platform, onSource)
             if (onSearch != null && usable.isNotEmpty()) {
-                IconButton(onSearch) { Icon(XmIcons.Filled.Search, stringResource(R.string.search_submit)) }
+                IconButton(onSearch) { Icon(XmIcons.Outlined.Search, stringResource(R.string.search_submit)) }
             }
             Spacer(Modifier.width(4.dp))
         }

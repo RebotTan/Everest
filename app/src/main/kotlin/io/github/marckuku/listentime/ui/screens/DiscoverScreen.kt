@@ -122,7 +122,7 @@ internal fun DiscoverContent(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     ModeSwitch(DiscoverMode.entries, mode, { stringResource(it.label) }, { mode = it }, Modifier.weight(1f))
                     IconButton(actions.onSearch, Modifier.padding(end = 4.dp)) {
-                        Icon(XmIcons.Filled.Search, stringResource(R.string.search_submit))
+                        Icon(XmIcons.Outlined.Search, stringResource(R.string.search_submit))
                     }
                 }
             }
