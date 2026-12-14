@@ -11,13 +11,16 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
+import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.SearchBook
+import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.book.model.normalizeBookKey
 import io.github.marckuku.listentime.core.book.store.BookSearchHistoryStore
 import io.github.marckuku.listentime.core.book.store.BookSourceStore
 import io.github.marckuku.listentime.core.book.store.BookshelfStore
 import io.github.marckuku.listentime.core.book.store.ChapterCache
+import io.github.marckuku.listentime.core.book.store.HttpTtsStore
 import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +65,7 @@ class BookManager(rootDir: File) {
     val shelfStore = BookshelfStore(bookDir)
     val chapterCache = ChapterCache(bookDir)
     val readerSettingsStore = ReaderSettingsStore(bookDir)
+    val httpTtsStore = HttpTtsStore(bookDir)
     val cacheDownloader = BookCacheDownloader(
         sourceStore = sourceStore,
         chapterCache = chapterCache,
@@ -70,6 +74,7 @@ class BookManager(rootDir: File) {
     val searchHistoryStore = BookSearchHistoryStore(bookDir)
 
     val sources: StateFlow<List<BookSource>> = sourceStore.sources
+    val httpTtsSources: StateFlow<List<HttpTtsSource>> = httpTtsStore.sources
     val shelf: StateFlow<List<Book>> = shelfStore.books
     val readerSettings: StateFlow<ReaderSettings> = readerSettingsStore.settings
     val searchHistory: StateFlow<List<String>> = searchHistoryStore.history
@@ -138,6 +143,48 @@ class BookManager(rootDir: File) {
         SourceJsScopeCache.clear(sourceUrl)
         BookRateLimiter.clear(sourceUrl)
         sourceStore.remove(sourceUrl)
+    }
+
+    fun importHttpTtsFromText(rawJson: String): BookSourceImportResult =
+        httpTtsStore.importJson(rawJson)
+
+    suspend fun importHttpTtsFromUrl(url: String): Result<BookSourceImportResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = url.trim()
+            require(BookNetworkUtils.isAbsUrl(trimmed)) { "Invalid URL" }
+            val req = Request.Builder()
+                .url(trimmed)
+                .header("User-Agent", DEFAULT_BOOK_USER_AGENT)
+                .get()
+                .build()
+            val body = BookHttpClient.defaultClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                BookNetworkUtils.decodeResponse(resp, "UTF-8")
+            }
+            httpTtsStore.importJson(body)
+        }
+    }
+
+    fun saveHttpTts(source: HttpTtsSource): HttpTtsSource {
+        SourceJsScopeCache.clear(source.getKey())
+        BookRateLimiter.clear(source.getKey())
+        return httpTtsStore.upsert(source)
+    }
+
+    fun removeHttpTts(id: Long) {
+        val key = "httpTts:$id"
+        SourceJsScopeCache.clear(key)
+        BookRateLimiter.clear(key)
+        httpTtsStore.remove(id)
+        if (readerSettingsStore.settings.value.ttsHttpSourceId == id) {
+            val nextId = httpTtsStore.sources.value.firstOrNull()?.id
+            readerSettingsStore.update { cur ->
+                cur.copy(
+                    ttsHttpSourceId = nextId,
+                    ttsEngineType = if (nextId == null) TtsEngineType.System else cur.ttsEngineType,
+                )
+            }
+        }
     }
 
     fun setSourceEnabled(sourceUrl: String, enabled: Boolean) {

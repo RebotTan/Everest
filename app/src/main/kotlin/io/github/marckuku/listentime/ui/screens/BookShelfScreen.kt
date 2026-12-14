@@ -528,7 +528,7 @@ private fun ShelfTile(
             text = book.name,
             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
             fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(2.dp))

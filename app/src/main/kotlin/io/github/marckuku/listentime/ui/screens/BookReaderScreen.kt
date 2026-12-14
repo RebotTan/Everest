@@ -133,6 +133,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.book.BookReadAloudController
+import io.github.marckuku.listentime.book.ReadAloudState
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
@@ -268,6 +270,7 @@ fun BookReaderScreen(
     initialBook: Book,
     startChapterIndex: Int = -1,
     bookManager: BookManager,
+    readAloud: BookReadAloudController? = null,
     openSettled: Boolean = true,
     isClosing: Boolean = false,
     onBack: () -> Unit,
@@ -276,6 +279,7 @@ fun BookReaderScreen(
     val shelfBooks by bookManager.shelf.collectAsStateWithLifecycle()
     val cacheVersion by bookManager.chapterCacheVersion.collectAsStateWithLifecycle()
     val cacheTasks by bookManager.cacheTasks.collectAsStateWithLifecycle()
+    val readAloudState = readAloud?.state?.collectAsStateWithLifecycle()?.value ?: ReadAloudState()
     val palette = resolveActivePalette(settings)
 
     var book by remember(initialBook.bookUrl) {
@@ -310,8 +314,13 @@ fun BookReaderScreen(
     var showToc by remember { mutableStateOf(false) }
     var showCache by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showReadAloudSheet by remember { mutableStateOf(false) }
+    var showTtsManager by remember { mutableStateOf(false) }
     var showSwitchSource by remember { mutableStateOf(false) }
     var switchingSource by remember { mutableStateOf(false) }
+    var visibleStartParaIndex by remember(book.bookUrl) { mutableIntStateOf(-1) }
+    var pendingManualTtsSync by remember(book.bookUrl) { mutableStateOf(false) }
+    val isReadingThisBook = readAloudState.isReadingBook(book.bookUrl)
 
     var volumeTurnNext by remember { mutableStateOf<(() -> Unit)?>(null) }
     var volumeTurnPrev by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -376,7 +385,11 @@ fun BookReaderScreen(
         }
     }
 
-    val volEnabled by rememberUpdatedState(settings.volumeKeyTurnPage && !showChrome && !showSettings && !showToc)
+    val volEnabled by rememberUpdatedState(
+        settings.volumeKeyTurnPage &&
+            !showChrome && !showSettings && !showToc && !showReadAloudSheet && !showTtsManager &&
+            !(isReadingThisBook && readAloudState.isSpeaking),
+    )
     val latestNext by rememberUpdatedState(volumeTurnNext)
     val latestPrev by rememberUpdatedState(volumeTurnPrev)
     DisposableEffect(view) {
@@ -496,6 +509,37 @@ fun BookReaderScreen(
         }
     }
 
+    // Keep the reader synchronized when background/auto read-aloud advances to another chapter.
+    LaunchedEffect(isReadingThisBook, readAloudState.chapterIndex, chapters.size) {
+        if (!isReadingThisBook || chapters.isEmpty()) return@LaunchedEffect
+        val targetIdx = readAloudState.chapterIndex.coerceIn(0, chapters.lastIndex)
+        if (targetIdx != chapterIndex) {
+            jumpToLastPage = false
+            targetCharPos = readAloudState.charOffset
+            reloadNonce = 0
+            val targetCh = chapters[targetIdx]
+            val cached = bookManager.readCachedChapterContent(book.bookUrl, targetCh)
+            if (cached != null) {
+                loadedChapter = LoadedChapter(targetIdx, targetCh.title, cached)
+                loading = false
+                chapterSwitching = false
+                loadError = false
+            }
+            chapterIndex = targetIdx
+        }
+    }
+
+    // When the user manually jumps chapters while reading aloud, keep TTS synced to the new chapter.
+    LaunchedEffect(pendingManualTtsSync, loadedChapter?.index, loadedChapter?.text) {
+        if (!pendingManualTtsSync) return@LaunchedEffect
+        val cur = loadedChapter ?: return@LaunchedEffect
+        if (cur.index != chapterIndex) return@LaunchedEffect
+        pendingManualTtsSync = false
+        if (isReadingThisBook && readAloud != null && readAloudState.chapterIndex != cur.index) {
+            readAloud.syncManualChapter(cur.index, cur.title, cur.text, startParaIndex = -1)
+        }
+    }
+
     fun goChapter(nextIdx: Int, endOfChapter: Boolean = false) {
         if (chapters.isEmpty() || chapterSwitching) return
         if (nextIdx < 0) {
@@ -523,6 +567,7 @@ fun BookReaderScreen(
         jumpToLastPage = endOfChapter
         targetCharPos = 0
         reloadNonce = 0
+        if (isReadingThisBook) pendingManualTtsSync = true
         val targetCh = chapters[resolved]
         val cached = bookManager.readCachedChapterContent(book.bookUrl, targetCh)
         if (cached != null) {
@@ -612,6 +657,11 @@ fun BookReaderScreen(
             }
 
             displayed != null -> {
+                val activeSpeakingPara = if (isReadingThisBook && readAloudState.chapterIndex == displayed.index) {
+                    readAloudState.paraIndex
+                } else {
+                    null
+                }
                 if (settings.pageAnim == PageAnimMode.Scroll) {
                     ScrollChapterSurface(
                         bookName = book.name,
@@ -624,14 +674,23 @@ fun BookReaderScreen(
                         totalChapters = chapters.size,
                         chapterProgressPct = chapterProgressPct,
                         chromeVisible = showChrome,
+                        speakingParaIndex = activeSpeakingPara,
+                        followSpeaking = isReadingThisBook && settings.ttsFollowPage,
+                        onVisibleParaChanged = { visibleStartParaIndex = it },
                         onToggleChrome = { showChrome = !showChrome },
                         onDismissChrome = { showChrome = false },
                         onBindVolumeKeys = { prev, next ->
                             volumeTurnPrev = prev
                             volumeTurnNext = next
                         },
-                        onPrevChapter = { goChapter(displayed.index - 1, endOfChapter = false) },
-                        onNextChapter = { goChapter(displayed.index + 1, endOfChapter = false) },
+                        onPrevChapter = {
+                            val dest = displayed.index - 1
+                            goChapter(dest, endOfChapter = false)
+                        },
+                        onNextChapter = {
+                            val dest = displayed.index + 1
+                            goChapter(dest, endOfChapter = false)
+                        },
                     )
                 } else {
                     PagedChapterSurface(
@@ -653,6 +712,9 @@ fun BookReaderScreen(
                         startAtLastPage = jumpToLastPage,
                         chapterLoading = chapterSwitching || loading,
                         chromeVisible = showChrome,
+                        speakingParaIndex = activeSpeakingPara,
+                        followSpeaking = isReadingThisBook && settings.ttsFollowPage,
+                        onVisibleParaChanged = { visibleStartParaIndex = it },
                         onToggleChrome = { showChrome = !showChrome },
                         onDismissChrome = { showChrome = false },
                         onBindVolumeKeys = { prev, next ->
@@ -753,10 +815,31 @@ fun BookReaderScreen(
                 palette = palette,
                 isDark = palette.isDark,
                 onShelf = onShelf,
+                readAloudActive = isReadingThisBook,
                 onSelectChapter = { idx -> goChapter(idx, endOfChapter = false) },
                 onOpenToc = {
                     showChrome = false
                     showToc = true
+                },
+                onReadAloud = {
+                    val tts = readAloud ?: return@ReaderBottomBar
+                    showChrome = false
+                    if (isReadingThisBook) {
+                        showReadAloudSheet = true
+                    } else {
+                        val cur = displayed
+                        if (cur != null) {
+                            tts.start(
+                                book = book,
+                                chapters = chapters,
+                                chapterIndex = cur.index,
+                                chapterTitle = cur.title,
+                                chapterBody = cur.text,
+                                startParaIndex = visibleStartParaIndex,
+                            )
+                            showReadAloudSheet = true
+                        }
+                    }
                 },
                 onToggleQuickTheme = {
                     bookManager.updateReaderSettings { cur ->
@@ -813,6 +896,17 @@ fun BookReaderScreen(
                     color = palette.muted,
                 )
             }
+        } else if (isReadingThisBook && readAloud != null && !showChrome && !showToc) {
+            ReaderReadAloudPill(
+                state = readAloudState,
+                palette = palette,
+                onTogglePlayPause = readAloud::togglePlayPause,
+                onOpenControls = { showReadAloudSheet = true },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(end = 16.dp, bottom = 38.dp),
+            )
         }
 
         // Full-screen sliding TOC drawer with live search and cached-chapter badges.
@@ -854,6 +948,23 @@ fun BookReaderScreen(
             settingsStore = bookManager.readerSettingsStore,
             onUpdate = { transform -> bookManager.updateReaderSettings(transform) },
             onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showReadAloudSheet && readAloud != null) {
+        BookReadAloudSheet(
+            bookManager = bookManager,
+            readAloud = readAloud,
+            onOpenEngineManager = { showTtsManager = true },
+            onDismiss = { showReadAloudSheet = false },
+        )
+    }
+
+    if (showTtsManager && readAloud != null) {
+        BookTtsManagerSheet(
+            bookManager = bookManager,
+            readAloud = readAloud,
+            onDismiss = { showTtsManager = false },
         )
     }
 
@@ -937,6 +1048,9 @@ private fun PagedChapterSurface(
     startAtLastPage: Boolean,
     chapterLoading: Boolean,
     chromeVisible: Boolean,
+    speakingParaIndex: Int?,
+    followSpeaking: Boolean,
+    onVisibleParaChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onDismissChrome: () -> Unit,
     onBindVolumeKeys: (prev: () -> Unit, next: () -> Unit) -> Unit,
@@ -1213,8 +1327,24 @@ private fun PagedChapterSurface(
                 hasNext && p == prevOffset + pages.size -> onNextChapter()
                 else -> {
                     val realIdx = (p - prevOffset).coerceIn(0, pages.lastIndex)
-                    onPageChanged(pages[realIdx].startCharOffset)
+                    val slice = pages[realIdx]
+                    onPageChanged(slice.startCharOffset)
+                    val firstPara = slice.lines.firstOrNull()?.paraIndex ?: -1
+                    onVisibleParaChanged(firstPara)
                 }
+            }
+        }
+
+        // Auto-turn to the page containing the currently spoken paragraph when follow-page is enabled.
+        LaunchedEffect(speakingParaIndex, followSpeaking, pages.size, prevOffset) {
+            if (!followSpeaking || speakingParaIndex == null || pages.isEmpty()) return@LaunchedEffect
+            val matchingRealPage = pages.indexOfFirst { slice ->
+                slice.lines.any { it.paraIndex == speakingParaIndex }
+            }
+            if (matchingRealPage < 0) return@LaunchedEffect
+            val dest = (matchingRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
+            if (pagerState.currentPage != dest && !pagerState.isScrollInProgress) {
+                turnTo(dest)
             }
         }
 
@@ -1452,7 +1582,33 @@ private fun PagedChapterSurface(
                                 availWidthPx = availWidthPx,
                             )
                         }
+                        val speakHighlightColor = MaterialTheme.colorScheme.primary.copy(
+                            alpha = if (palette.isDark) 0.22f else 0.12f,
+                        )
+                        val speakPadH = with(density) { 6.dp.toPx() }
+                        val speakPadV = with(density) { 2.dp.toPx() }
+                        val speakCorner = with(density) { 8.dp.toPx() }
+                        val highlightLines = if (speakingParaIndex != null && renderChapterIndex == chapterIndex) {
+                            renderSlice.lines.filter { it.paraIndex == speakingParaIndex }
+                        } else {
+                            emptyList()
+                        }
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (highlightLines.isNotEmpty()) {
+                                val topY = contentTopPx + highlightLines.first().yPx - speakPadV
+                                val lastLine = highlightLines.last()
+                                val lastStep = if (lastLine.isTitle) targetTitleStepPx else targetLineStepPx
+                                val bottomY = contentTopPx + lastLine.yPx + lastStep - speakPadV
+                                drawRoundRect(
+                                    color = speakHighlightColor,
+                                    topLeft = Offset((hPadPx - speakPadH).coerceAtLeast(0f), topY),
+                                    size = Size(
+                                        (availWidthPx + speakPadH * 2f).coerceAtMost(size.width),
+                                        (bottomY - topY).coerceAtLeast(lastStep),
+                                    ),
+                                    cornerRadius = CornerRadius(speakCorner, speakCorner),
+                                )
+                            }
                             for (run in pageRuns) {
                                 drawText(run.layout, topLeft = run.topLeft)
                             }
@@ -1565,6 +1721,9 @@ private fun ScrollChapterSurface(
     totalChapters: Int,
     chapterProgressPct: Float,
     chromeVisible: Boolean,
+    speakingParaIndex: Int?,
+    followSpeaking: Boolean,
+    onVisibleParaChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onDismissChrome: () -> Unit,
     onBindVolumeKeys: (prev: () -> Unit, next: () -> Unit) -> Unit,
@@ -1582,6 +1741,17 @@ private fun ScrollChapterSurface(
     val resources = LocalResources.current
     val snackbar = LocalAppSnackbar.current
     LaunchedEffect(chapterIndex, title) { listState.scrollToItem(0) }
+    LaunchedEffect(listState.firstVisibleItemIndex) {
+        // item 0 is title (-1), item 1..N are body paragraphs (0..N-1).
+        onVisibleParaChanged((listState.firstVisibleItemIndex - 1).coerceAtLeast(-1))
+    }
+    LaunchedEffect(speakingParaIndex, followSpeaking, paragraphs.size) {
+        if (!followSpeaking || speakingParaIndex == null) return@LaunchedEffect
+        val targetItem = if (speakingParaIndex < 0) 0 else (speakingParaIndex + 1).coerceIn(0, paragraphs.size)
+        if (!listState.isScrollInProgress) {
+            listState.animateScrollToItem(targetItem)
+        }
+    }
 
     var selectedParaIdx by remember(chapterIndex, title) { mutableStateOf<Int?>(null) }
     var selectedRange by remember(chapterIndex, title) { mutableStateOf<IntRange?>(null) }
@@ -1670,36 +1840,52 @@ private fun ScrollChapterSurface(
             verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp),
         ) {
             item(key = "title") {
+                val titleSpeaking = speakingParaIndex == -1
+                val hl = MaterialTheme.colorScheme.primary.copy(alpha = if (palette.isDark) 0.22f else 0.12f)
                 Text(
                     text = title,
                     style = titleStyle,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (titleSpeaking) hl else Color.Transparent)
+                        .padding(horizontal = if (titleSpeaking) 6.dp else 0.dp, vertical = if (titleSpeaking) 4.dp else 0.dp)
+                        .padding(bottom = 8.dp),
                 )
             }
             items(paragraphs.size, key = { it }) { idx ->
                 val isSelectedPara = selectedParaIdx == idx
-                UniformParagraphCanvas(
-                    paraIndex = idx,
-                    text = paragraphs[idx],
-                    style = bodyLineStyle,
-                    targetLineStepPx = targetLineStepPx,
-                    justify = settings.justifyText,
-                    measurer = measurer,
-                    widthPx = availWidthPx,
-                    selection = if (isSelectedPara) selectedRange else null,
-                    onLongPressSelect = { boxes, range ->
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onDismissChrome()
-                        selectedParaBoxes = boxes
-                        selectedParaIdx = idx
-                        selectedRange = range
-                    },
-                    onSelectionChange = { newRange -> selectedRange = newRange },
-                    onDismissSelection = {
-                        selectedParaIdx = null
-                        selectedRange = null
-                    },
-                )
+                val isSpeakingPara = speakingParaIndex == idx
+                val hl = MaterialTheme.colorScheme.primary.copy(alpha = if (palette.isDark) 0.22f else 0.12f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isSpeakingPara) hl else Color.Transparent),
+                ) {
+                    UniformParagraphCanvas(
+                        paraIndex = idx,
+                        text = paragraphs[idx],
+                        style = bodyLineStyle,
+                        targetLineStepPx = targetLineStepPx,
+                        justify = settings.justifyText,
+                        measurer = measurer,
+                        widthPx = availWidthPx,
+                        selection = if (isSelectedPara) selectedRange else null,
+                        onLongPressSelect = { boxes, range ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onDismissChrome()
+                            selectedParaBoxes = boxes
+                            selectedParaIdx = idx
+                            selectedRange = range
+                        },
+                        onSelectionChange = { newRange -> selectedRange = newRange },
+                        onDismissSelection = {
+                            selectedParaIdx = null
+                            selectedRange = null
+                        },
+                    )
+                }
             }
             item(key = "nav") {
                 Row(
@@ -1842,8 +2028,10 @@ private fun ReaderBottomBar(
     palette: ReaderPalette,
     isDark: Boolean,
     onShelf: Boolean,
+    readAloudActive: Boolean,
     onSelectChapter: (Int) -> Unit,
     onOpenToc: () -> Unit,
+    onReadAloud: () -> Unit,
     onToggleQuickTheme: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleShelf: () -> Unit,
@@ -1943,6 +2131,12 @@ private fun ReaderBottomBar(
                         label = stringResource(R.string.book_reader_toc),
                         color = palette.text,
                         onClick = onOpenToc,
+                    )
+                    ReaderBarAction(
+                        icon = if (readAloudActive) XmIcons.Filled.Headphones else XmIcons.Outlined.Headphones,
+                        label = stringResource(R.string.book_reader_read_aloud),
+                        color = if (readAloudActive) MaterialTheme.colorScheme.primary else palette.text,
+                        onClick = onReadAloud,
                     )
                     ReaderBarAction(
                         icon = if (isDark) XmIcons.Outlined.LightMode else XmIcons.Outlined.DarkMode,

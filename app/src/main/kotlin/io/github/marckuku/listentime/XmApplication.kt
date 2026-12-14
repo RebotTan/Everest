@@ -107,6 +107,33 @@ class XmApplication : Application(), PlaybackOwner {
             }
         }
     }
+
+    /** Novel read-aloud controller (System TTS + Legado-compatible HTTP TTS), coordinated with [arbiter]. */
+    val bookReadAloud: io.github.marckuku.listentime.book.BookReadAloudController by lazy {
+        io.github.marckuku.listentime.book.BookReadAloudController(
+            context = this,
+            bookManager = books,
+            onWillStartPlayback = {
+                if (arbiter.nowPlaying.value.wantsToPlay) {
+                    arbiter.pause()
+                }
+            },
+            onForegroundNeeded = {
+                io.github.marckuku.listentime.book.BookReadAloudService.start(this@XmApplication)
+            },
+        ).also { controller ->
+            processScope.launch {
+                var wasPlayingMedia = arbiter.nowPlaying.value.wantsToPlay
+                arbiter.nowPlaying.collect { now ->
+                    val playingMedia = now.wantsToPlay
+                    if (playingMedia && !wasPlayingMedia && controller.state.value.isSpeaking) {
+                        controller.pause()
+                    }
+                    wasPlayingMedia = playingMedia
+                }
+            }
+        }
+    }
     /** Automatically transcribes the active audiobook episode in the foreground when no official manuscript exists. */
     val autoTranscript by lazy {
         io.github.marckuku.listentime.speech.AutoTranscriptCoordinator(

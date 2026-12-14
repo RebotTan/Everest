@@ -449,6 +449,14 @@ data class ReaderSettings(
     val showFooterInfo: Boolean = true,
     val prefetchChapterCount: Int = 3,
     val cacheConcurrency: Int = 6,
+    val ttsEngineType: TtsEngineType = TtsEngineType.System,
+    val ttsSystemEnginePkg: String = "",
+    val ttsSystemVoiceName: String = "",
+    val ttsHttpSourceId: Long? = null,
+    val ttsSpeechRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    val ttsAutoNextChapter: Boolean = true,
+    val ttsFollowPage: Boolean = true,
 ) {
     fun resolvedPresets(): List<ReaderThemePreset> =
         themePresets.ifEmpty { DefaultReaderPresets.builtIn() }

@@ -636,12 +636,25 @@ internal fun XmAppContent(
                             }
                         }
                     }
+                    entry<AppRoute.BookTts> {
+                        val app = LocalContext.current.applicationContext as? XmApplication
+                        Surface(Modifier.fillMaxSize()) {
+                            if (bookManager != null && app != null) {
+                                BookTtsSourcesScreen(
+                                    bookManager = bookManager,
+                                    readAloud = app.bookReadAloud,
+                                    onBack = { navigator.pop() },
+                                )
+                            }
+                        }
+                    }
                     entry<AppRoute.BookSettings> {
                         Surface(Modifier.fillMaxSize()) {
                             if (bookManager != null) {
                                 BookSettingsPage(
                                     bookManager = bookManager,
                                     onOpenSources = { navigator.push(AppRoute.BookSources) },
+                                    onOpenTts = { navigator.push(AppRoute.BookTts) },
                                     onBack = { navigator.pop() },
                                 )
                             }
@@ -746,11 +759,13 @@ internal fun XmAppContent(
                 bookOpenRect = null
             },
         ) { openSettled ->
+            val app = LocalContext.current.applicationContext as? XmApplication
             BackHandler(enabled = !bookReaderClosing) { closeBookReader() }
             BookReaderScreen(
                 initialBook = readerBook,
                 startChapterIndex = readerRoute.chapterIndex,
                 bookManager = bookManager,
+                readAloud = app?.bookReadAloud,
                 openSettled = openSettled,
                 isClosing = bookReaderClosing,
                 onBack = ::closeBookReader,

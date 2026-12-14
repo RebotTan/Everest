@@ -90,6 +90,7 @@ dependencies {
     implementation(project(":core:plugin"))
     implementation(project(":core:speech"))
     implementation(project(":core:book"))
+    implementation(libs.androidx.media3.exoplayer)
     implementation(libs.okhttp)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3.navigation.suite)

@@ -40,6 +40,7 @@ import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.PageAnimMode
 import io.github.marckuku.listentime.core.book.model.ReadMode
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
+import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
@@ -75,9 +76,11 @@ internal fun ReaderSettings.withPageMode(mode: PageAnimMode) =
 internal fun BookSettingsPage(
     bookManager: BookManager,
     onOpenSources: () -> Unit,
+    onOpenTts: () -> Unit,
     onBack: () -> Unit,
 ) {
     val sources by bookManager.sources.collectAsStateWithLifecycle()
+    val httpTtsSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
 
@@ -108,6 +111,20 @@ internal fun BookSettingsPage(
                         stringResource(R.string.book_settings_sources_hint, enabledCount, sources.size)
                     },
                     onClick = onOpenSources,
+                )
+                SettingsDivider()
+                val activeHttpTts = httpTtsSources.firstOrNull { it.id == settings.ttsHttpSourceId }
+                    ?: httpTtsSources.firstOrNull()
+                val ttsSummary = if (settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null) {
+                    stringResource(R.string.book_tts_summary_http, activeHttpTts.name, settings.ttsSpeechRate)
+                } else {
+                    stringResource(R.string.book_tts_summary_system, settings.ttsSpeechRate)
+                }
+                SettingsRow(
+                    title = stringResource(R.string.book_tts_settings_title),
+                    icon = XmIcons.Outlined.Headphones,
+                    supporting = ttsSummary,
+                    onClick = onOpenTts,
                 )
             }
 
@@ -202,6 +219,14 @@ internal fun BookSettingsPage(
                                     immersiveStatusBar = it.immersiveStatusBar,
                                     prefetchChapterCount = it.prefetchChapterCount,
                                     cacheConcurrency = it.cacheConcurrency,
+                                    ttsEngineType = it.ttsEngineType,
+                                    ttsSystemEnginePkg = it.ttsSystemEnginePkg,
+                                    ttsSystemVoiceName = it.ttsSystemVoiceName,
+                                    ttsHttpSourceId = it.ttsHttpSourceId,
+                                    ttsSpeechRate = it.ttsSpeechRate,
+                                    ttsPitch = it.ttsPitch,
+                                    ttsAutoNextChapter = it.ttsAutoNextChapter,
+                                    ttsFollowPage = it.ttsFollowPage,
                                 )
                             }
                             scope.launch {

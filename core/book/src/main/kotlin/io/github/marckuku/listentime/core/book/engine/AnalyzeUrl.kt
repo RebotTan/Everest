@@ -60,11 +60,20 @@ internal object SourceJsScopeCache {
  *
  * Ported rule for rule from the reference implementation; see NOTICE.
  */
+data class BinaryResponse(
+    val url: String,
+    val bytes: ByteArray,
+    val code: Int,
+    val contentType: String?,
+)
+
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 class AnalyzeUrl(
     private val mUrl: String,
     private val key: String? = null,
     private val page: Int? = null,
+    private val speakText: String? = null,
+    private val speakSpeed: Int? = null,
     private var baseUrl: String = "",
     private val source: BaseBookSource? = null,
     private val ruleData: RuleDataInterface? = null,
@@ -151,6 +160,8 @@ class AnalyzeUrl(
                 when (trimmed) {
                     "key" -> key.orEmpty()
                     "page" -> (page ?: 1).toString()
+                    "speakText" -> speakText.orEmpty()
+                    "speakSpeed" -> (speakSpeed ?: 10).toString()
                     else -> {
                         val jsEval = evalJS(expr)
                         formatJsScalar(jsEval)
@@ -325,6 +336,33 @@ class AnalyzeUrl(
         throw lastError ?: IllegalStateException("Request failed: $url")
     }
 
+    suspend fun getBinaryResponseAwait(): BinaryResponse = withContext(Dispatchers.IO) {
+        var lastError: Exception? = null
+        val attempts = retry + 1
+        val request = buildRequest()
+        val client = BookHttpClient.clientFor(enabledCookieJar, callTimeout)
+        for (attempt in 0 until attempts) {
+            coroutineContext.ensureActive()
+            try {
+                BookRateLimiter.acquire(source)
+                client.newCall(request).execute().use { resp ->
+                    val bytes = resp.body.bytes()
+                    return@withContext BinaryResponse(
+                        url = resp.request.url.toString(),
+                        bytes = bytes,
+                        code = resp.code,
+                        contentType = resp.header("Content-Type"),
+                    )
+                }
+            } catch (e: Exception) {
+                coroutineContext.ensureActive()
+                lastError = e
+                if (attempt + 1 < attempts) delay(250L * (attempt + 1))
+            }
+        }
+        throw lastError ?: IllegalStateException("Request failed: $url")
+    }
+
     private fun buildRequest(): Request {
         val finalUrl = if (method == "GET" && encodedQuery != null) {
             "$urlNoQuery?$encodedQuery"
@@ -370,6 +408,8 @@ class AnalyzeUrl(
             b["cache"] = BookMemoryCache
             b["page"] = page ?: 1
             b["key"] = key.orEmpty()
+            b["speakText"] = speakText.orEmpty()
+            b["speakSpeed"] = speakSpeed ?: 10
             b["source"] = source
             b["book"] = ruleData
             b["chapter"] = chapter
