@@ -89,7 +89,9 @@ private fun replace(
     text: String, rule: ReplaceRule, book: Book?, chapter: BookChapter?, context: CoroutineContext,
 ): Change? {
     val pattern = if (rule.isRegex) rule.pattern else Pattern.quote(rule.pattern)
-    val matcher = synchronized(patterns) { patterns.getOrPut(pattern) { Pattern.compile(pattern) } }.matcher(text)
+    val matcher = synchronized(patterns) {
+        patterns.getOrPut(pattern) { Pattern.compile(pattern, Pattern.MULTILINE) }
+    }.matcher(text)
     if (!matcher.find()) return null
     val js = if (rule.isRegex && rule.replacement.startsWith("@js:"))
         RhinoScriptEngine.compile(rule.replacement.drop(4)) else null
