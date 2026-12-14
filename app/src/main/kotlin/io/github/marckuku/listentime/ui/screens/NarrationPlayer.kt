@@ -2,18 +2,13 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.ui.graphics.graphicsLayer
-import io.github.marckuku.listentime.ui.components.SettlingPager
-import io.github.marckuku.listentime.ui.components.PlayingMarkSize
-import io.github.marckuku.listentime.ui.components.SheetHeader
-import io.github.marckuku.listentime.core.designsystem.XmLayout
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -35,14 +31,20 @@ import io.github.marckuku.listentime.book.ReadAloudPhase
 import io.github.marckuku.listentime.book.ReadAloudState
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
+import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.NowPlaying
 import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.ui.components.DetailArtworkBackdrop
-import io.github.marckuku.listentime.ui.components.PlayingBars
+import io.github.marckuku.listentime.ui.components.SettlingPager
+import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun ReaderSettings.narrationEmphasis(): Color =
+    ttsHighlightColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
 
 @Composable
 internal fun NarrationPlayer(
@@ -57,6 +59,7 @@ internal fun NarrationPlayer(
     val state by controller.state.collectAsStateWithLifecycle()
     val settings by manager.readerSettings.collectAsStateWithLifecycle()
     val book = controller.currentBook ?: return
+    val emphasis = settings.narrationEmphasis()
     val timer = controller.sleepTimer
     val sleep by timer.state.collectAsStateWithLifecycle()
     val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden,
@@ -94,17 +97,16 @@ internal fun NarrationPlayer(
                         }
                     }) else null,
                 )
-                val controls: @Composable () -> Unit = {
-                    NarrationControls(state, now, settings.ttsSpeechRate, sleep, controller, { tool = it }) {
-                        close {
-                            val current = controller.state.value
-                            onRead(book.copy(durChapterIndex = current.chapterIndex, durChapterPos = current.charOffset))
-                        }
+                val read = {
+                    close {
+                        val current = controller.state.value
+                        onRead(book.copy(durChapterIndex = current.chapterIndex, durChapterPos = current.charOffset))
                     }
                 }
                 SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                     if (page == 0) {
-                        PlayerLayout(
+                        PreviewPlayerLayout(
+                            portrait = true,
                             cover = {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     val scale by animateFloatAsState(
@@ -120,12 +122,24 @@ internal fun NarrationPlayer(
                                         cornerRadius = 16.dp, elevation = CoverElevation, author = book.author)
                                 }
                             },
-                            controls = controls,
+                            info = {
+                                PlayerHeadline(
+                                    state.chapterTitle, state.bookName,
+                                    if (state.paraIndex < 0) state.paragraphs.firstOrNull() else state.spokenText,
+                                    onOpenSubtitle = read,
+                                    onOpenText = { scope.launch { if (animated) pager.animateScrollToPage(1) else pager.scrollToPage(1) } },
+                                    subtitleAction = R.string.narration_read, textAction = R.string.narration_text,
+                                    emphasis = emphasis,
+                                )
+                            },
+                            controls = {
+                                NarrationControls(state, now, settings.ttsSpeechRate, sleep, controller, { tool = it }, read)
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else PlayerPageFrame {
                         Column(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding)) {
-                            NarrationText(state, controller, Modifier.weight(1f))
+                            NarrationText(state, controller, emphasis, Modifier.weight(1f))
                             NarrationTransport(now, controller, state)
                             Spacer(Modifier.height(PlayerBottomPadding))
                         }
@@ -134,9 +148,9 @@ internal fun NarrationPlayer(
             }
         }
         val dismiss = { tool = null }
-        when (val selected = tool) {
+        when (tool) {
             null -> Unit
-            NarrationTool.Contents -> NarrationQueue(controller, dismiss)
+            NarrationTool.Contents -> NarrationQueue(controller, manager, dismiss)
             NarrationTool.Manager -> BookTtsManagerSheet(manager, controller, dismiss)
             NarrationTool.Speed -> PlayerSpeedSheet(
                 speed = settings.ttsSpeechRate, scope = null, narration = true, onDismiss = dismiss,
@@ -151,8 +165,7 @@ internal fun NarrationPlayer(
                 onOff = timer::cancel, onDismiss = dismiss, onAddMinutes = { timer.extend(it) },
                 endPreset = R.string.book_tts_sleep_chapter, endStatus = R.string.narration_chapter_end,
             )
-            NarrationTool.More -> NarrationMoreSheet(controller, now.canSeek, { tool = it }, dismiss)
-            else -> NarrationToolSheet(selected, manager, controller, { tool = NarrationTool.Manager }, dismiss)
+            NarrationTool.Reading -> NarrationToolSheet(manager, controller, { tool = NarrationTool.Manager }, dismiss)
         }
     }
 }
@@ -168,12 +181,11 @@ private fun NarrationControls(
     onRead: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        PlayerHeading(state.chapterTitle, state.bookName, R.string.narration_read, onRead)
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(Modifier.fillMaxWidth()) {
             PlayerAction(XmIcons.Outlined.MenuBook, R.string.narration_read, onRead)
-            PlayerAction(XmIcons.Outlined.RecordVoiceOver, R.string.narration_voice, { onTool(NarrationTool.Voice) })
-            PlayerAction(XmIcons.Outlined.Close, R.string.book_tts_stop, controller::stop)
-            PlayerAction(XmIcons.Outlined.MoreHoriz, R.string.player_more, { onTool(NarrationTool.More) })
+            PlayerAction(XmIcons.Outlined.Tune, R.string.narration_options, { onTool(NarrationTool.Reading) })
+            PlayerAction(XmIcons.Outlined.RecordVoiceOver, R.string.book_tts_manage_engines, { onTool(NarrationTool.Manager) })
+            PlayerAction(XmIcons.Filled.Replay, R.string.player_go_to_start, controller::restartChapter, enabled = now.canSeek)
         }
         NarrationTransport(now, controller, state)
         if (state.phase == ReadAloudPhase.Error) {
@@ -183,6 +195,7 @@ private fun NarrationControls(
             hasQueue = state.totalChapters > 0, speed = speed, sleep = sleep,
             onOpenQueue = { onTool(NarrationTool.Contents) },
             onOpenSpeed = { onTool(NarrationTool.Speed) },
+            onStop = controller::stop,
             onOpenSleep = { onTool(NarrationTool.Timer) },
             modifier = Modifier.padding(top = 16.dp),
             queueLabel = R.string.book_reader_toc, queueIcon = XmIcons.Outlined.Toc,
@@ -217,7 +230,7 @@ private fun NarrationTransport(now: NowPlaying, controller: BookReadAloudControl
 }
 
 @Composable
-private fun NarrationText(state: ReadAloudState, controller: BookReadAloudController, modifier: Modifier) {
+private fun NarrationText(state: ReadAloudState, controller: BookReadAloudController, emphasis: Color, modifier: Modifier) {
     val list = rememberLazyListState()
     val dragging by list.interactionSource.collectIsDraggedAsState()
     var follow by remember(state.chapterIndex) { mutableStateOf(true) }
@@ -252,7 +265,7 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
                     }.padding(vertical = 10.dp),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (current) emphasis else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -263,52 +276,36 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
 }
 
 @Composable
-internal fun NarrationQueue(controller: BookReadAloudController, onDismiss: () -> Unit) {
+internal fun NarrationQueue(controller: BookReadAloudController, manager: BookManager, onDismiss: () -> Unit) {
+    val settings by manager.readerSettings.collectAsStateWithLifecycle()
+    val emphasis = settings.narrationEmphasis()
     val state by controller.state.collectAsStateWithLifecycle()
     val chapters = controller.currentChapters
     val list = rememberLazyListState(initialFirstVisibleItemIndex = state.chapterIndex)
     val scope = rememberCoroutineScope()
-    val sheet = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    XmSheet(
-        onDismissRequest = onDismiss, sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) {
-                SheetHeader(stringResource(R.string.book_reader_toc)) {
-                    IconButton(onClick = { scope.launch { list.scrollToItem(state.chapterIndex) } }) {
-                        Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
-                    }
-                }
+    QueuePanel(onDismiss, list, header = {
+        SheetHeader(stringResource(R.string.book_reader_toc)) {
+            IconButton(onClick = { scope.launch { list.scrollToItem(state.chapterIndex) } }) {
+                Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
             }
-            LazyColumn(
-                Modifier.fillMaxWidth().fillMaxHeight(.6f), state = list,
-                contentPadding = PaddingValues(bottom = XmLayout.ItemGap),
+        }
+    }) {
+        items(chapters.size) { index ->
+            val chapter = chapters[index]
+            val current = index == state.chapterIndex
+            ListItem(
+                onClick = { controller.jumpToChapter(index); onDismiss() },
+                enabled = !chapter.isVolume,
+                modifier = Modifier.fillMaxWidth().queueDivider(index < chapters.lastIndex).semantics { selected = current },
+                leadingContent = {
+                    QueueNumber(if (chapter.isVolume) null else (index + 1).toString(), current,
+                        paused = !state.isSpeaking, emphasis = emphasis)
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             ) {
-                items(chapters.size) { index ->
-                    val chapter = chapters[index]
-                    val current = index == state.chapterIndex
-                    ListItem(
-                        onClick = { controller.jumpToChapter(index); onDismiss() },
-                        enabled = !chapter.isVolume,
-                        modifier = Modifier.fillMaxWidth().semantics { selected = current },
-                        leadingContent = {
-                            when {
-                                current && state.isSpeaking -> PlayingBars(Modifier.size(PlayingMarkSize))
-                                current -> Icon(XmIcons.Filled.Pause, stringResource(R.string.book_tts_paused), Modifier.size(PlayingMarkSize))
-                                !chapter.isVolume -> Text((index + 1).toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    ) {
-                        Text(chapter.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            color = if (current) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                            fontWeight = if (current || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal)
-                    }
-                }
+                Text(chapter.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = if (current) emphasis else LocalContentColor.current,
+                    fontWeight = if (current || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }

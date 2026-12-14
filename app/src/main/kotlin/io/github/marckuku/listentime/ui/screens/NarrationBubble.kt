@@ -111,7 +111,7 @@ internal fun NarrationBubble(
                 ) else Modifier).padding(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (expanded && right) BubbleActions(state, { touch++; onToggle() }, onStop)
+                if (expanded) BubbleToggle(state) { touch++; onToggle() }
                 val label = stringResource(if (expanded) R.string.player_open else R.string.narration_expand)
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
@@ -131,22 +131,21 @@ internal fun NarrationBubble(
                             Modifier.size(24.dp).background(Color.Black.copy(alpha = .64f), CircleShape).padding(3.dp), Color.White)
                     }
                 }
-                if (expanded && !right) BubbleActions(state, { touch++; onToggle() }, onStop)
+                if (expanded) IconButton(onClick = onStop) {
+                    Icon(XmIcons.Outlined.Close, stringResource(R.string.book_tts_stop))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BubbleActions(state: ReadAloudState, onToggle: () -> Unit, onStop: () -> Unit) {
+private fun BubbleToggle(state: ReadAloudState, onToggle: () -> Unit) {
     IconButton(onClick = onToggle) {
         when {
             state.phase == ReadAloudPhase.Error -> Icon(XmIcons.Outlined.Refresh, stringResource(R.string.action_retry))
             state.isSpeaking -> Icon(XmIcons.Filled.Pause, stringResource(R.string.book_tts_pause))
             else -> Icon(XmIcons.Filled.PlayArrow, stringResource(R.string.book_tts_resume))
         }
-    }
-    IconButton(onClick = onStop) {
-        Icon(XmIcons.Outlined.Close, stringResource(R.string.book_tts_stop))
     }
 }

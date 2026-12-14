@@ -1008,6 +1008,8 @@
     <string name="narration_read">Read</string>
     <string name="narration_expand">Expand read-aloud controls</string>
     <string name="narration_locate">Current paragraph</string>
+    <string name="narration_highlight">Read-aloud highlight</string>
+    <string name="recent_novels">Novels</string>
     <string name="narration_options">Reading options</string>
     <string name="book_tts_title">Read aloud</string>
     <string name="book_tts_settings_title">Read aloud &amp; HTTP TTS</string>

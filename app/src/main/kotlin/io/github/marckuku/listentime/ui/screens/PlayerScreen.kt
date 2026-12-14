@@ -780,6 +780,7 @@ internal fun ListeningTools(
     @StringRes speedLabelRes: Int = R.string.player_speed,
     @StringRes endLabel: Int = R.string.player_sleep_episode_end_short,
     queueIcon: ImageVector = XmIcons.Outlined.QueueMusic,
+    onStop: (() -> Unit)? = null,
 ) {
     val sleepLabel = sleep.remainingMs?.let { formatDuration(it / 1000.0) }
         ?: stringResource(if (sleep.atEpisodeEnd) endLabel else R.string.player_sleep)
@@ -792,6 +793,7 @@ internal fun ListeningTools(
             onOpenSpeed,
             highlighted = speed != 1f,
         )
+        if (onStop != null) ToolButton(XmIcons.Outlined.Close, stringResource(R.string.book_tts_stop), onStop)
         ToolButton(
             if (sleep.active) XmIcons.Filled.Timer else XmIcons.Outlined.Timer,
             sleepLabel,

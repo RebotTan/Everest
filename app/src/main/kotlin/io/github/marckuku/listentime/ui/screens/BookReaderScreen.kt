@@ -254,6 +254,7 @@ private fun findReadableNeighbor(chapters: List<BookChapter>, fromIndex: Int, de
 
 /** Pre-measured text layout run positioned on a page so animation frames do zero TextMeasurer work. */
 private data class PositionedTextRun(
+    val paraIndex: Int,
     val layout: TextLayoutResult,
     val topLeft: Offset,
 )
@@ -1589,35 +1590,12 @@ private fun PagedChapterSurface(
                                 availWidthPx = availWidthPx,
                             )
                         }
-                        val speakHighlightColor = MaterialTheme.colorScheme.primary.copy(
-                            alpha = if (palette.isDark) 0.22f else 0.12f,
-                        )
-                        val speakPadH = with(density) { 6.dp.toPx() }
-                        val speakPadV = with(density) { 2.dp.toPx() }
-                        val speakCorner = with(density) { 8.dp.toPx() }
-                        val highlightLines = if (speakingParaIndex != null && renderChapterIndex == chapterIndex) {
-                            renderSlice.lines.filter { it.paraIndex == speakingParaIndex }
-                        } else {
-                            emptyList()
-                        }
+                        val emphasis = settings.narrationEmphasis()
+                        val activePara = speakingParaIndex.takeIf { renderChapterIndex == chapterIndex }
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            if (highlightLines.isNotEmpty()) {
-                                val topY = contentTopPx + highlightLines.first().yPx - speakPadV
-                                val lastLine = highlightLines.last()
-                                val lastStep = if (lastLine.isTitle) targetTitleStepPx else targetLineStepPx
-                                val bottomY = contentTopPx + lastLine.yPx + lastStep - speakPadV
-                                drawRoundRect(
-                                    color = speakHighlightColor,
-                                    topLeft = Offset((hPadPx - speakPadH).coerceAtLeast(0f), topY),
-                                    size = Size(
-                                        (availWidthPx + speakPadH * 2f).coerceAtMost(size.width),
-                                        (bottomY - topY).coerceAtLeast(lastStep),
-                                    ),
-                                    cornerRadius = CornerRadius(speakCorner, speakCorner),
-                                )
-                            }
                             for (run in pageRuns) {
-                                drawText(run.layout, topLeft = run.topLeft)
+                                drawText(run.layout, topLeft = run.topLeft,
+                                    color = if (run.paraIndex == activePara) emphasis else Color.Unspecified)
                             }
                         }
 
@@ -1829,33 +1807,22 @@ private fun ScrollChapterSurface(
             verticalArrangement = Arrangement.spacedBy(settings.paragraphSpacingDp.dp),
         ) {
             item(key = "title") {
-                val titleSpeaking = speakingParaIndex == -1
-                val hl = MaterialTheme.colorScheme.primary.copy(alpha = if (palette.isDark) 0.22f else 0.12f)
                 Text(
                     text = title,
                     style = titleStyle,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (titleSpeaking) hl else Color.Transparent)
-                        .padding(horizontal = if (titleSpeaking) 6.dp else 0.dp, vertical = if (titleSpeaking) 4.dp else 0.dp)
-                        .padding(bottom = 8.dp),
+                    color = if (speakingParaIndex == -1) settings.narrationEmphasis() else Color.Unspecified,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 )
             }
             items(paragraphs.size, key = { it }) { idx ->
                 val isSelectedPara = selectedParaIdx == idx
                 val isSpeakingPara = speakingParaIndex == idx
-                val hl = MaterialTheme.colorScheme.primary.copy(alpha = if (palette.isDark) 0.22f else 0.12f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSpeakingPara) hl else Color.Transparent),
-                ) {
+                val emphasis = settings.narrationEmphasis()
+                Box(Modifier.fillMaxWidth()) {
                     UniformParagraphCanvas(
                         paraIndex = idx,
                         text = paragraphs[idx],
-                        style = bodyLineStyle,
+                        style = if (isSpeakingPara) bodyLineStyle.copy(color = emphasis) else bodyLineStyle,
                         targetLineStepPx = targetLineStepPx,
                         justify = settings.justifyText,
                         measurer = measurer,
@@ -2669,28 +2636,28 @@ private fun buildPageTextRuns(
             } else {
                 hPadPx
             }
-            out.add(PositionedTextRun(layout, Offset(x, y)))
+            out.add(PositionedTextRun(line.paraIndex, layout, Offset(x, y)))
         } else if (line.justify) {
             val units = splitJustifyUnits(line.text)
             if (units.size < 2) {
-                out.add(PositionedTextRun(measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
+                out.add(PositionedTextRun(line.paraIndex, measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
             } else {
                 val layouts = units.map { measurer.measure(it, bodyStyle) }
                 val totalAdvance = layouts.sumOf { it.getLineRight(0).toDouble() }.toFloat()
                 val slack = availWidthPx.toFloat() - totalAdvance
                 if (slack <= 0.5f || totalAdvance < availWidthPx * 0.58f) {
-                    out.add(PositionedTextRun(measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
+                    out.add(PositionedTextRun(line.paraIndex, measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
                 } else {
                     val gap = slack / (units.size - 1)
                     var curX = hPadPx
                     for (ul in layouts) {
-                        out.add(PositionedTextRun(ul, Offset(curX, y)))
+                        out.add(PositionedTextRun(line.paraIndex, ul, Offset(curX, y)))
                         curX += ul.getLineRight(0) + gap
                     }
                 }
             }
         } else {
-            out.add(PositionedTextRun(measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
+            out.add(PositionedTextRun(line.paraIndex, measurer.measure(line.text, bodyStyle), Offset(hPadPx, y)))
         }
     }
     return out

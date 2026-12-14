@@ -218,6 +218,7 @@ internal fun BookSettingsPage(
                                     keepScreenOn = it.keepScreenOn,
                                     immersiveStatusBar = it.immersiveStatusBar,
                                     prefetchChapterCount = it.prefetchChapterCount,
+                                    ttsHighlightColor = it.ttsHighlightColor,
                                     cacheConcurrency = it.cacheConcurrency,
                                     ttsEngineType = it.ttsEngineType,
                                     ttsSystemEnginePkg = it.ttsSystemEnginePkg,

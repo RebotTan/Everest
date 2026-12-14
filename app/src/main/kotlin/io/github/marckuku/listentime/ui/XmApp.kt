@@ -241,7 +241,10 @@ internal fun XmAppContent(
     val shownTrack = (holding?.item as? Playable.Episode)?.track?.id
     val trackFlow = remember(playback) { playback?.state?.map { it.selection?.track?.id }?.distinctUntilChanged() }
     val playingTrack = if (arbiter != null) shownTrack else trackFlow?.collectAsStateWithLifecycle(null)?.value
-    val nowPlaying = if (playingSong != null) NowPlaying(songKey = playingSong.key) else NowPlaying(trackId = playingTrack)
+    val nowPlaying = NowPlaying(
+        songKey = playingSong?.key, trackId = playingTrack.takeIf { playingSong == null },
+        narrationKey = holding?.takeIf { it.holder == PlaybackHolder.Narration }?.item?.key,
+    )
     val installedPlugins = plugins?.plugins?.collectAsStateWithLifecycle()?.value.orEmpty()
 
     val tabOrder = tabs(contentPreference)
@@ -742,8 +745,8 @@ internal fun XmAppContent(
             // left pending and opening on its own later, and so is one asked for what has since stopped being shown.
             val nowKind = holding?.holder
             LaunchedEffect(nowKind) { if (nowKind == null || nowKind != miniQueue) miniQueue = null }
-            if (miniQueue == PlaybackHolder.Narration && readAloud != null) {
-                NarrationQueue(readAloud) { miniQueue = null }
+            if (miniQueue == PlaybackHolder.Narration && readAloud != null && bookManager != null) {
+                NarrationQueue(readAloud, bookManager) { miniQueue = null }
             } else if (miniQueue == PlaybackHolder.Song && musicPlayer != null) {
                 io.github.marckuku.listentime.ui.screens.MusicQueueSheet(
                     musicPlayer.playback, onClear = { miniQueue = null; musicPlayer.playback.clear() },

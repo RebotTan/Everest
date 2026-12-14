@@ -38,6 +38,7 @@ class LibraryViewModel(
     private val anchors: XmlyAnchor,
     private val actions: LibraryActions,
     private val names: BookmarkNames,
+    val resumeNarration: (ListenRecord) -> Unit,
 ) : ViewModel() {
     /**
      * Local history, newest first: one row per album for 听书 (the episode last played from it) and one per song.
@@ -147,7 +148,7 @@ class LibraryViewModel(
             initializer {
                 LibraryViewModel(
                     app.listens, app.bookmarks, app.accounts, app.history, app.library, app.anchor, app.libraryActions,
-                    app.bookmarkNames,
+                    app.bookmarkNames, { app.bookReadAloud.resumeHistory(it) },
                 )
             }
         }

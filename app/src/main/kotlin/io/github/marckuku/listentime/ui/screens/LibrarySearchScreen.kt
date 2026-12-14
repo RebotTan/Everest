@@ -55,18 +55,19 @@ private class SheetHit(val id: String, val name: String, val cover: String?, val
 
 /** What the whole library holds for one keyword: this device's 听书 history, 我喜欢, the user's sheets and 收藏. */
 private class Found(
+    val novels: List<ListenRecord>,
     val episodes: List<ListenRecord>,
     val albums: List<ListenRecord>,
     val songs: List<MusicItem>,
     val sheets: List<SheetHit>,
 ) {
-    val empty get() = episodes.isEmpty() && albums.isEmpty() && songs.isEmpty() && sheets.isEmpty()
+    val empty get() = novels.isEmpty() && episodes.isEmpty() && albums.isEmpty() && songs.isEmpty() && sheets.isEmpty()
 }
 
 private fun String.matches(keyword: String) = contains(keyword, ignoreCase = true)
 
 private fun search(keyword: String, likesName: String, history: List<ListenRecord>, liked: List<MusicItem>, sheets: List<UserSheet>, starred: List<MusicSheet>): Found {
-    if (keyword.isBlank()) return Found(emptyList(), emptyList(), emptyList(), emptyList())
+    if (keyword.isBlank()) return Found(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
     val heard = history.filter { it.kind == ContentKind.Episode }
     val episodes = heard.filter { it.trackTitle.matches(keyword) || it.albumTitle.matches(keyword) }
     // One row per album: the newest episode heard from it stands for the album.
@@ -78,7 +79,9 @@ private fun search(keyword: String, likesName: String, history: List<ListenRecor
         sheets.filter { it.name.matches(keyword) }.forEach { add(SheetHit(it.id, it.name, it.coverUrl, it.songs.size, null)) }
         starred.filter { it.title.matches(keyword) }.forEach { add(SheetHit("", it.title, it.coverUrl, it.worksNum ?: 0, it)) }
     }
-    return Found(episodes, albums, songs, own)
+    val novels = history.filter { it.kind == ContentKind.Narration &&
+        (it.albumTitle.matches(keyword) || it.trackTitle.matches(keyword) || it.anchor.matches(keyword)) }
+    return Found(novels, episodes, albums, songs, own)
 }
 
 /**
@@ -145,6 +148,16 @@ internal fun LibrarySearchScreen(
                 item(key = "albums-head") { SectionHead(R.string.music_tab_albums, found.albums.size) }
                 items(found.albums, key = { "album:${it.albumId}" }) { record ->
                     ListingRow(record.coverUrl, record.albumTitle, record.anchor, "", onOpen = { onOpenAlbum(record.albumId) }, large = true)
+                }
+            }
+            if (found.novels.isNotEmpty()) {
+                item(key = "novels-head") { SectionHead(R.string.recent_novels, found.novels.size) }
+                items(found.novels, key = { it.albumId }) { record ->
+                    ListingRow(
+                        record.coverUrl, record.albumTitle, record.trackTitle, record.anchor,
+                        onOpen = { viewModel.resumeNarration(record) }, novel = true,
+                        highlighted = nowPlaying.matches(record),
+                    )
                 }
             }
             if (found.songs.isNotEmpty()) {

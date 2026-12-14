@@ -326,7 +326,7 @@ internal fun ListingRow(
     large: Boolean = false,
     roomy: Boolean = false,
     highlighted: Boolean = false,
-    /** Marks the cover as 听书 or 音乐 where both kinds share a list. */
+    novel: Boolean = false,
     kind: ContentKind? = null,
     onLongClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
@@ -339,8 +339,10 @@ internal fun ListingRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
     ) {
-        Box(Modifier.size(if (roomy) 64.dp else if (large) 56.dp else 48.dp)) {
+        val size = if (roomy) 64.dp else if (large) 56.dp else 48.dp
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
             when {
+                novel -> BookCover(title, cover, Modifier.size(size * .75f, size), cornerRadius = 5.dp, elevation = 0.dp)
                 circle -> Avatar(cover, Modifier.matchParentSize())
                 music -> MusicCover(cover, Modifier.matchParentSize(), shape)
                 else -> Cover(cover, Modifier.matchParentSize(), shape)
@@ -386,7 +388,9 @@ internal fun Note(text: String, modifier: Modifier = Modifier) {
  * played from when that list is still kept. A finished item starts over.
  */
 internal fun LibraryViewModel.resume(record: ListenRecord, onPlay: (String, String, Long) -> Unit, onPlaySong: (SongResume) -> Unit) {
-    if (record.kind == ContentKind.Song) {
+    if (record.kind == ContentKind.Narration) {
+        resumeNarration(record)
+    } else if (record.kind == ContentKind.Song) {
         resumeSong(record) { onPlaySong(it.copy(positionMs = resumeAt(it.positionMs, record.durationMs))) }
     } else {
         onPlay(record.albumId, record.trackId, resumeAt(record.positionMs, record.durationMs))

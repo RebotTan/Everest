@@ -45,7 +45,6 @@ import io.github.marckuku.listentime.ui.components.rememberReorderState
 import io.github.marckuku.listentime.ui.components.reorderItem
 import io.github.marckuku.listentime.ui.components.CardHeading
 import io.github.marckuku.listentime.ui.components.CardTopPadding
-import io.github.marckuku.listentime.ui.components.CardPartPadding
 import io.github.marckuku.listentime.ui.components.SectionCard
 import io.github.marckuku.listentime.ui.components.SectionHeader
 import io.github.marckuku.listentime.ui.components.sectionCardPart
@@ -93,9 +92,10 @@ private const val ContinueCount = 10
 private const val GridColumns = 2
 
 /** What is playing now, so 继续听 can mark it: a song's key or an episode's track id. */
-data class NowPlaying(val songKey: String? = null, val trackId: String? = null) {
+data class NowPlaying(val songKey: String? = null, val trackId: String? = null, val narrationKey: String? = null) {
     fun matches(record: ListenRecord): Boolean = when (record.kind) {
         ContentKind.Song -> songKey != null && record.albumId == songKey
+        ContentKind.Narration -> record.trackId == narrationKey
         ContentKind.Episode -> trackId != null && record.trackId == trackId
     }
 }
@@ -413,9 +413,15 @@ private fun ContinueRow(records: List<ListenRecord>, nowPlaying: NowPlaying, onO
 @Composable
 private fun ContinueCard(record: ListenRecord, playing: Boolean, onClick: () -> Unit) {
     val song = record.kind == ContentKind.Song
-    Column(Modifier.width(112.dp).pressable(onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium)) {
-            if (song) MusicCover(record.coverUrl, Modifier.matchParentSize()) else Cover(record.coverUrl, Modifier.matchParentSize())
+    val novel = record.kind == ContentKind.Narration
+    Column(Modifier.width(if (novel) 84.dp else 112.dp).pressable(onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().height(112.dp).clip(MaterialTheme.shapes.medium)) {
+            when (record.kind) {
+                ContentKind.Narration -> BookCover(record.albumTitle, record.coverUrl, Modifier.matchParentSize(),
+                    author = record.anchor, elevation = 0.dp)
+                ContentKind.Song -> MusicCover(record.coverUrl, Modifier.matchParentSize())
+                ContentKind.Episode -> Cover(record.coverUrl, Modifier.matchParentSize())
+            }
             if (!song && record.durationMs > 0) {
                 val progress = (record.positionMs.toFloat() / record.durationMs).coerceIn(0f, 1f)
                 // Flush along the foot of the cover, as 喜马拉雅 shows how far an episode got.
@@ -440,7 +446,7 @@ private fun ContinueCard(record: ListenRecord, playing: Boolean, onClick: () -> 
             }
         }
         Text(
-            if (song) record.trackTitle else record.trackTitle.ifEmpty { record.albumTitle },
+            if (novel) record.albumTitle else record.trackTitle.ifEmpty { record.albumTitle },
             style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -456,14 +462,25 @@ private val TileGridInset = 4.dp
 private val TileIconSize = 40.dp
 private val TileMinHeight = 56.dp
 
+private val ContentKind.badgeIcon get() = when (this) {
+    ContentKind.Song -> XmIcons.Filled.MusicNote
+    ContentKind.Episode -> XmIcons.Filled.Headphones
+    ContentKind.Narration -> XmIcons.Filled.MenuBook
+}
+
+private val ContentKind.badgeLabel get() = when (this) {
+    ContentKind.Song -> R.string.tab_music
+    ContentKind.Episode -> R.string.tab_discover
+    ContentKind.Narration -> R.string.recent_novels
+}
+
 /** The kind on a cover's corner: a white mark on a soft dark disc, readable on any picture. */
 @Composable
 private fun CoverKindBadge(kind: ContentKind, modifier: Modifier = Modifier) {
-    val song = kind == ContentKind.Song
     Box(modifier.size(20.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
         Icon(
-            if (song) XmIcons.Filled.MusicNote else XmIcons.Filled.Headphones,
-            contentDescription = stringResource(if (song) R.string.tab_music else R.string.tab_discover),
+            kind.badgeIcon,
+            contentDescription = stringResource(kind.badgeLabel),
             Modifier.size(12.dp), tint = Color.White,
         )
     }
@@ -472,14 +489,13 @@ private fun CoverKindBadge(kind: ContentKind, modifier: Modifier = Modifier) {
 /** A small round mark on a cover that tells 听书 from 音乐. */
 @Composable
 internal fun KindBadge(kind: ContentKind, modifier: Modifier = Modifier, size: Dp = BadgeSize) {
-    val song = kind == ContentKind.Song
     Box(
         modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            if (song) XmIcons.Filled.MusicNote else XmIcons.Filled.Headphones,
-            contentDescription = stringResource(if (song) R.string.tab_music else R.string.tab_discover),
+            kind.badgeIcon,
+            contentDescription = stringResource(kind.badgeLabel),
             Modifier.size(size * 0.65f),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )

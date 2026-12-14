@@ -113,6 +113,7 @@ class XmApplication : Application(), PlaybackOwner {
         io.github.marckuku.listentime.book.BookReadAloudController(
             context = this,
             bookManager = books,
+            history = listens,
             onWillStartPlayback = { arbiter.claimNarration() },
             onPreview = { arbiter.pause() },
         )

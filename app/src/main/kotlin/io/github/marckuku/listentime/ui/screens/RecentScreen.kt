@@ -61,7 +61,7 @@ import io.github.marckuku.listentime.ui.components.formatDate
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
-private enum class RecentFilter(val kind: ContentKind?) { All(null), Books(ContentKind.Episode), Music(ContentKind.Song) }
+private enum class RecentFilter(val kind: ContentKind?) { All(null), Books(ContentKind.Episode), Music(ContentKind.Song), Novels(ContentKind.Narration) }
 
 /**
  * 最近播放: this device's history of both kinds, newest first. Tapping a row plays it from where it stopped; a long
@@ -193,6 +193,7 @@ private val RecentFilter.label: Int
     get() = when (this) {
         RecentFilter.All -> R.string.search_kind_all
         RecentFilter.Books -> R.string.tab_discover
+        RecentFilter.Novels -> R.string.recent_novels
         RecentFilter.Music -> R.string.tab_music
     }
 
@@ -218,6 +219,7 @@ private fun RecentRow(
         onOpen = onClick,
         modifier = Modifier.background(MaterialTheme.colorScheme.surface),
         music = song,
+        novel = record.kind == ContentKind.Narration,
         highlighted = playing,
         kind = record.kind.takeIf { showKind },
         onLongClick = onLongClick,

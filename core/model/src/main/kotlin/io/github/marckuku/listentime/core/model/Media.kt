@@ -9,7 +9,7 @@ import kotlinx.serialization.json.longOrNull
 
 /** Where a playable item comes from. Stored by [key], so keys never change. */
 enum class ContentKind(val key: String) {
-    Episode("episode"), Song("song");
+    Episode("episode"), Song("song"), Narration("narration");
 
     companion object {
         /** Rows written before music existed carry no kind; they are 听书 episodes. */

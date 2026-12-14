@@ -504,6 +504,25 @@ private fun ReaderStyleTab(
         }
     }
 
+    SheetSectionCard {
+        val highlight = settings.narrationEmphasis().toArgb().toLong() and 0xFFFFFFFFL
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.narration_highlight), Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall)
+            TextButton(
+                enabled = settings.ttsHighlightColor != null,
+                onClick = { onUpdate { it.copy(ttsHighlightColor = null) } },
+            ) { Text(stringResource(R.string.appearance_color_default)) }
+        }
+        val change: (Long) -> Unit = { color -> onUpdate { it.copy(ttsHighlightColor = color) } }
+        ColorSwatchStrip(
+            colors = listOf(0xFF00796BL, 0xFF1976D2L, 0xFF7442B9L, 0xFFBB355EL, 0xFFC25408L,
+                0xFF79D9C8L, 0xFF92C9FFL, 0xFFE1B8FFL, 0xFFFFB1C4L, 0xFFFFCA85L),
+            selected = highlight, onSelect = change,
+        )
+        RgbSliders(highlight, change)
+    }
+
     // Page animation card
     SheetSectionCard {
         Text(
@@ -818,6 +837,7 @@ private fun ReaderMoreTab(
                         keepScreenOn = it.keepScreenOn,
                         immersiveStatusBar = it.immersiveStatusBar,
                         prefetchChapterCount = it.prefetchChapterCount,
+                        ttsHighlightColor = it.ttsHighlightColor,
                     )
                 }
                 scope.launch {

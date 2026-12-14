@@ -9,6 +9,7 @@ import androidx.annotation.MainThread
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.MusicItem
+import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.core.model.Track
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +43,7 @@ data class ListenRecord(
     val playedAtMs: Long,
     /** 听书 rows are one per album; songs (from M4) one per song, with [albumId] holding the song's key. */
     val kind: ContentKind = ContentKind.Episode,
-    /** A song's full plugin object as JSON, passed back to the plugin when it is played again. */
+    /** Plugin song JSON or the chapter locator for a narrated book. */
     val item: String? = null,
     /** The list a song was played from, when it was played from one. */
     val source: MusicPlaySource? = null,
@@ -117,6 +118,16 @@ class ListenHistoryStore internal constructor(
                 queue = queue?.token,
             ),
         )
+    }
+
+    @MainThread
+    fun observeNarration(bookKey: String, author: String, chapter: PlaybackItem, locator: String,
+                         positionMs: Long, durationMs: Long) {
+        observe(ListenRecord(
+            albumId = "tts:$bookKey", albumTitle = chapter.subtitle, anchor = author, coverUrl = chapter.coverUrl,
+            trackId = chapter.key, trackTitle = chapter.title, durationMs = durationMs, positionMs = positionMs,
+            playedAtMs = clock(), kind = ContentKind.Narration, item = locator,
+        ))
     }
 
     @MainThread

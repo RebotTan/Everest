@@ -1,6 +1,7 @@
 package io.github.marckuku.listentime.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -37,7 +40,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -55,16 +57,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.media.NowPlaying
-import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
+import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.ui.components.Cover
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import io.github.marckuku.listentime.ui.screens.BookCover
 import io.github.marckuku.listentime.ui.screens.playbackMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -370,11 +373,16 @@ private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier) {
         // No crossfade: a picture that fades up from the placeholder blinks during redraws, and the slide already
         // says that what is showing has changed.
         val cover = item.coverUrl
-        if (cover != null) Cover(cover, coverSize, shape, crossfade = false)
+        if (item.key?.startsWith("tts:") == true) {
+            Box(coverSize, contentAlignment = Alignment.Center) {
+                BookCover(item.subtitle.orEmpty(), cover, Modifier.height(CoverSize).aspectRatio(.75f),
+                    cornerRadius = CoverCorner, elevation = 0.dp)
+            }
+        } else if (cover != null) Cover(cover, coverSize, shape, crossfade = false)
         else Surface(modifier = coverSize, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = if (item.key?.startsWith("tts:") == true) XmIcons.Filled.MenuBook else XmIcons.Filled.MusicNote,
+                    imageVector = XmIcons.Filled.MusicNote,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )

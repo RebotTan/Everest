@@ -11,25 +11,19 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
-import io.github.marckuku.listentime.core.media.SleepTimerController
-import io.github.marckuku.listentime.core.media.NarrationPlayback
-import io.github.marckuku.listentime.core.media.NowPlaying
-import io.github.marckuku.listentime.core.media.PlaybackHolder
-import io.github.marckuku.listentime.core.media.PlaybackPhase
-import io.github.marckuku.listentime.core.model.PlaybackItem
-import kotlinx.coroutines.flow.transformLatest
-import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes as Media3AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.engine.HttpTtsSynthesizer
 import io.github.marckuku.listentime.core.book.engine.ReadAloudTextSplitter
@@ -38,6 +32,19 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
+import io.github.marckuku.listentime.core.media.ListenHistoryStore
+import io.github.marckuku.listentime.core.media.ListenRecord
+import io.github.marckuku.listentime.core.media.NarrationPlayback
+import io.github.marckuku.listentime.core.media.NowPlaying
+import io.github.marckuku.listentime.core.media.PlaybackHolder
+import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.core.media.SleepTimerController
+import io.github.marckuku.listentime.core.model.PlaybackItem
+import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -49,15 +56,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.security.MessageDigest
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
-import androidx.media3.common.AudioAttributes as Media3AudioAttributes
+import kotlinx.serialization.json.Json
 
 enum class ReadAloudPhase { Idle, Loading, Speaking, Paused, Error }
 
@@ -126,6 +131,7 @@ data class ReadAloudState(
 class BookReadAloudController(
     context: Context,
     private val bookManager: BookManager,
+    private val history: ListenHistoryStore,
     private val onWillStartPlayback: () -> Unit = {},
     private val onPreview: () -> Unit = {},
 ) : NarrationPlayback {
@@ -163,6 +169,8 @@ class BookReadAloudController(
     // Monotonic session generation to discard stale callbacks from previous plays/pauses/seeks.
     private val generation = AtomicLong(0L)
     private var playJob: Job? = null
+    private var historyJob: Job? = null
+    private var locator: String? = null
     private val timerPrefs = appContext.getSharedPreferences("narration-timer", Context.MODE_PRIVATE)
     val sleepTimer = SleepTimerController(
         readMinutes = { timerPrefs.getInt("minutes", 30) },
@@ -196,10 +204,7 @@ class BookReadAloudController(
             emit(NowPlaying())
             return@transformLatest
         }
-        fun item(index: Int): ChapterItem {
-            val chapter = currentChapters[index]
-            return ChapterItem("tts:$bookKey:$index", chapter.title, book.name, book.coverUrl)
-        }
+        fun item(index: Int) = chapterItem(book, index)
         val now = NowPlaying(
             item = item(st.chapterIndex),
             holder = PlaybackHolder.Narration,
@@ -217,13 +222,40 @@ class BookReadAloudController(
             next = findReadableNeighborIndex(st.chapterIndex, 1)?.let(::item),
         )
         var position = st.positionMs()
+        recordPosition(st, position)
         emit(now.copy(positionMs = position))
         while (st.phase == ReadAloudPhase.Speaking && st.paraIndex >= 0) {
             delay(1000L - position % 1000L)
             val updated = st.positionMs()
             if (updated == position) break
             position = updated
+            recordPosition(st, position)
             emit(now.copy(positionMs = position))
+        }
+    }
+
+    private fun chapterItem(book: Book, index: Int) =
+        ChapterItem("tts:$bookKey:$index", currentChapters[index].title, book.name, book.coverUrl)
+
+    private fun recordPosition(st: ReadAloudState, position: Long) {
+        val book = currentBook ?: return
+        if (st.phase != ReadAloudPhase.Speaking || st !== state.value) return
+        val saved = locator ?: Json.encodeToString(NarrationBookmark.serializer(), NarrationBookmark(
+            book.copy(intro = null, variableJson = null), st.chapterIndex,
+            currentChapters[st.chapterIndex].url, st.textLength,
+        )).also { locator = it }
+        history.observeNarration(bookKey, book.author, chapterItem(book, st.chapterIndex), saved,
+            position, st.timeline.durationMs)
+    }
+
+    private fun savePosition() {
+        val st = state.value
+        if (!st.isActive) return
+        val position = if (st.chapterFinished) st.timeline.durationMs else st.positionMs()
+        recordPosition(st, position)
+        history.flush()
+        if (st.phase == ReadAloudPhase.Speaking && st.paraIndex >= 0) {
+            session.edit().putInt("offset", st.timeline.offsetAt(position)).apply()
         }
     }
 
@@ -317,6 +349,7 @@ class BookReadAloudController(
     }
 
     private fun setText(title: String, body: String) {
+        locator = null
         seekChunk = null
         utterances = ReadAloudTextSplitter.splitChapter(title, body)
         val paragraphs = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -376,6 +409,41 @@ class BookReadAloudController(
         }
     }
 
+    /** Leave the current player alone until the saved chapter can be located. */
+    fun resumeHistory(record: ListenRecord) {
+        historyJob?.cancel()
+        if (active && !state.value.chapterFinished && record.trackId == "tts:$bookKey:$activeChapterIndex") {
+            resume()
+            return
+        }
+        historyJob = mainScope.launch {
+            val saved = record.item?.let { runCatching { Json.decodeFromString<NarrationBookmark>(it) }.getOrNull() }
+            val book = saved?.book?.let { snapshot ->
+                bookManager.shelf.value.firstOrNull { it.bookUrl == snapshot.bookUrl } ?: snapshot
+            }
+            val chapters = book?.let { bookManager.loadChapters(it).getOrNull() }.orEmpty()
+            if (!isActive) return@launch
+            val index = saved?.locate(chapters, record.trackTitle) ?: -1
+            if (saved == null || book == null || index < 0) {
+                Toast.makeText(appContext, R.string.book_reader_load_failed, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            historyJob = null
+            openSession(book, chapters)
+            _state.value = ReadAloudState(bookUrl = book.bookUrl, bookName = book.name, totalChapters = chapters.size,
+                engineType = resolvedEngineType(), engineLabel = resolvedEngineLabel())
+            loadAndSpeakChapter(index, saved.offset(record.positionMs, record.durationMs))
+        }
+    }
+
+    private fun openSession(book: Book, chapters: List<BookChapter>) {
+        stopInternal()
+        onWillStartPlayback()
+        session.edit().putString("book", Json.encodeToString(Book.serializer(), book)).apply()
+        currentBook = book
+        currentChapters = chapters
+    }
+
     fun start(
         book: Book,
         chapters: List<BookChapter>,
@@ -386,11 +454,7 @@ class BookReadAloudController(
     ) {
         mainScope.launch {
             if (chapterIndex !in chapters.indices || chapters[chapterIndex].isVolume) return@launch
-            stopInternal()
-            onWillStartPlayback()
-            session.edit().putString("book", Json.encodeToString(Book.serializer(), book)).apply()
-            currentBook = book
-            currentChapters = chapters
+            openSession(book, chapters)
             activeChapterIndex = chapterIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
             val includeTitle = startParaIndex < 0
             setText(chapterTitle, chapterBody)
@@ -422,6 +486,7 @@ class BookReadAloudController(
     private fun pause(keepFocus: Boolean) {
         mainScope.launch {
             if (!_state.value.isActive) return@launch
+            savePosition()
             if (!keepFocus) pausedByTransientFocusLoss = false
             generation.incrementAndGet()
             playJob?.cancel()
@@ -463,6 +528,7 @@ class BookReadAloudController(
 
     override fun stop() {
         mainScope.launch {
+            historyJob?.cancel()
             // Also invalidate a pending cold restore or voice preview before other media starts.
             if (currentBook == null && !session.contains("book")) {
                 stopPreview()
@@ -1042,6 +1108,7 @@ class BookReadAloudController(
     // -------------------------------------------------------------------------
 
     private fun onChapterFinished() {
+        _state.value = state.value.copy(chapterFinished = true)
         if (sleepTimer.consumeEpisodeEnd() || !bookManager.readerSettings.value.ttsAutoNextChapter) {
             pause()
             _state.value = state.value.copy(chapterFinished = true, pausedPositionMs = state.value.timeline.durationMs)
@@ -1058,6 +1125,7 @@ class BookReadAloudController(
     private fun loadAndSpeakChapter(targetChapterIndex: Int, offset: Int = 0) {
         val book = currentBook ?: return
         val chapter = currentChapters.getOrNull(targetChapterIndex) ?: return
+        savePosition()
         val gen = generation.incrementAndGet()
         playJob?.cancel()
         stopSystemTtsSpeaking()
@@ -1078,7 +1146,7 @@ class BookReadAloudController(
         )
 
         playJob = mainScope.launch {
-            val cached = bookManager.readCachedChapterContent(book.bookUrl, chapter)
+            val cached = withContext(Dispatchers.IO) { bookManager.readCachedChapterContent(book.bookUrl, chapter) }
             val bodyResult = if (cached != null) {
                 Result.success(cached)
             } else {
@@ -1123,6 +1191,7 @@ class BookReadAloudController(
     }
 
     private fun failPlayback(message: String) {
+        savePosition()
         generation.incrementAndGet()
         playJob?.cancel()
         playJob = null
@@ -1137,6 +1206,10 @@ class BookReadAloudController(
     }
 
     private fun stopInternal() {
+        historyJob?.cancel()
+        historyJob = null
+        savePosition()
+        locator = null
         generation.incrementAndGet()
         playJob?.cancel()
         playJob = null

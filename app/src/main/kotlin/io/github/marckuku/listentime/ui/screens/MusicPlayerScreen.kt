@@ -268,14 +268,14 @@ internal fun MusicPlayerSheet(
                 )
                 SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
                     when (pages.getOrNull(index)) {
-                        MusicPage.Playing -> MusicPlayerLayout(
+                        MusicPage.Playing -> PreviewPlayerLayout(
                             cover = { PlayerCover(song.artwork, playing = state.wantsToPlay) },
                             info = {
-                                SongHeadline(
-                                    song = song,
+                                PlayerHeadline(
+                                    title = song.title, subtitle = song.artist,
                                     currentLine = lyric.lyric?.lineAt(state.positionMs),
-                                    onOpenArtist = openArtist,
-                                    onOpenLyrics = { openPage(MusicPage.Lyrics) },
+                                    onOpenSubtitle = openArtist,
+                                    onOpenText = { openPage(MusicPage.Lyrics) },
                                 )
                             },
                             controls = {
@@ -373,9 +373,10 @@ internal fun MusicPlayerSheet(
  * and then scrolls. Wide windows use the shared side-by-side layout.
  */
 @Composable
-private fun MusicPlayerLayout(
+internal fun PreviewPlayerLayout(
     cover: @Composable () -> Unit,
     info: @Composable () -> Unit,
+    portrait: Boolean = false,
     controls: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -403,22 +404,25 @@ private fun MusicPlayerLayout(
                 val loose = constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
                 val infoPlaceable = measurables[1].measure(loose)
                 val controlsPlaceable = measurables[2].measure(loose)
-                val top = MusicTopGap.roundToPx()
-                val under = MusicCoverInfoGap.roundToPx()
+                val top = (if (portrait) 8.dp else MusicTopGap).roundToPx()
+                val under = (if (portrait) 12.dp else MusicCoverInfoGap).roundToPx()
                 val mid = MusicMidGap.roundToPx()
-                val bottom = MusicBottomPadding.roundToPx()
+                val bottom = (if (portrait) 8.dp else MusicBottomPadding).roundToPx()
                 val room = viewport.roundToPx()
                 val fixed = top + under + infoPlaceable.height + mid + controlsPlaceable.height + bottom
                 val largest = minOf(MusicMaxCover.roundToPx(), constraints.maxWidth)
-                val edge = (room - fixed).coerceIn(minOf(MusicMinCover.roundToPx(), largest), largest)
-                val coverPlaceable = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(edge, edge))
+                val maxHeight = if (portrait) largest * 4 / 3 else largest
+                val minHeight = (if (portrait) 224.dp else MusicMinCover).roundToPx()
+                val edge = (room - fixed).coerceIn(minOf(minHeight, maxHeight), maxHeight)
+                val width = if (portrait) edge * 3 / 4 else edge
+                val coverPlaceable = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(width, edge))
                 // The cover is centered in the room over the actions, so the space above and below it stays even.
                 val spare = (room - fixed - edge).coerceAtLeast(0)
                 val half = spare / 2
                 val coverTop = top + half
                 val height = maxOf(room, fixed + edge)
                 layout(constraints.maxWidth, height) {
-                    coverPlaceable.place((constraints.maxWidth - edge) / 2, coverTop)
+                    coverPlaceable.place((constraints.maxWidth - width) / 2, coverTop)
                     infoPlaceable.place(0, coverTop + edge + spare - half + under)
                     controlsPlaceable.place(0, height - bottom - controlsPlaceable.height)
                 }
@@ -427,44 +431,50 @@ private fun MusicPlayerLayout(
     }
 }
 
-/** The song, its artist (which opens the artist) and the line being sung (which opens 歌词). */
 @Composable
-private fun SongHeadline(song: MusicItem, currentLine: String?, onOpenArtist: (() -> Unit)?, onOpenLyrics: () -> Unit) {
+internal fun PlayerHeadline(
+    title: String,
+    subtitle: String,
+    currentLine: String?,
+    onOpenSubtitle: (() -> Unit)?,
+    onOpenText: () -> Unit,
+    subtitleAction: Int = R.string.music_view_artist,
+    textAction: Int = R.string.player_page_lyrics,
+    emphasis: Color = MaterialTheme.colorScheme.primary,
+) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         Text(
-            song.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+            title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        if (song.artist.isNotBlank()) {
+        if (subtitle.isNotBlank()) {
             Row(
                 Modifier.heightIn(min = 40.dp).clip(MaterialTheme.shapes.small)
-                    .clickable(enabled = onOpenArtist != null, onClickLabel = stringResource(R.string.music_view_artist)) { onOpenArtist?.invoke() },
+                    .clickable(enabled = onOpenSubtitle != null, onClickLabel = stringResource(subtitleAction)) { onOpenSubtitle?.invoke() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    song.artist, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge,
+                    subtitle, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge,
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                if (onOpenArtist != null) {
+                if (onOpenSubtitle != null) {
                     Icon(XmIcons.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
                 }
             }
         }
-        // The line being sung keeps its height, so the page does not jump between lines. It opens 歌词 without a ripple,
-        // as the text is not a button.
-        val lyricInteraction = remember { MutableInteractionSource() }
+        val lineInteraction = remember { MutableInteractionSource() }
         Text(
             currentLine.orEmpty(),
             Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(MaterialTheme.shapes.small)
                 .clickable(
-                    interactionSource = lyricInteraction,
+                    interactionSource = lineInteraction,
                     indication = null,
-                    onClickLabel = stringResource(R.string.player_page_lyrics),
-                    onClick = onOpenLyrics,
+                    onClickLabel = stringResource(textAction),
+                    onClick = onOpenText,
                 )
                 .padding(vertical = 6.dp),
-            style = MaterialTheme.typography.bodyLarge, color = scheme.primary,
+            style = MaterialTheme.typography.bodyLarge, color = emphasis,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

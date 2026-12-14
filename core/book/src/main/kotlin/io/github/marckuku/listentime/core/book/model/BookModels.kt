@@ -453,6 +453,7 @@ data class ReaderSettings(
     val ttsSystemEnginePkg: String = "",
     val ttsSystemVoiceName: String = "",
     val ttsHttpSourceId: Long? = null,
+    val ttsHighlightColor: Long? = null,
     val ttsSpeechRate: Float = 1.0f,
     val ttsPitch: Float = 1.0f,
     val ttsAutoNextChapter: Boolean = true,
