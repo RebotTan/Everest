@@ -276,6 +276,7 @@ class AnalyzeUrl(
         for (attempt in 0 until attempts) {
             scriptContext.ensureActive()
             try {
+                BookRateLimiter.acquireBlocking(source)
                 client.newCall(request).execute().use { resp ->
                     val text = BookNetworkUtils.decodeResponse(resp, charset)
                     val headers = resp.headers.toMultimap()
@@ -303,6 +304,7 @@ class AnalyzeUrl(
         for (attempt in 0 until attempts) {
             coroutineContext.ensureActive()
             try {
+                BookRateLimiter.acquire(source)
                 client.newCall(request).execute().use { resp ->
                     val text = BookNetworkUtils.decodeResponse(resp, charset)
                     val headers = resp.headers.toMultimap()

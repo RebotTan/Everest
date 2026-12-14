@@ -3,15 +3,15 @@ package io.github.marckuku.listentime.core.book
 import io.github.marckuku.listentime.core.book.engine.WebBook
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
+import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.store.BookSourceStore
 import io.github.marckuku.listentime.core.book.store.ChapterCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,10 +20,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 enum class BookCacheStatus {
     Running,
@@ -55,17 +54,24 @@ data class BookCacheTask(
 }
 
 /**
- * Coordinates explicit full-book and chapter-range caching with bounded concurrency, pause/resume,
- * cancellation and per-chapter failure tracking. Every persisted chapter writes through [ChapterCache],
- * automatically updating reactive TOC cached indicators.
+ * Coordinates explicit full-book and chapter-range caching with a fixed worker pool, per-source
+ * rate limiting (inside `AnalyzeUrl`), pause/resume, cancellation and per-chapter failure tracking.
+ *
+ * UI updates and [ChapterCache] version notifications are throttled during bulk runs so large
+ * downloads stay smooth even at high chapter-per-second throughput.
  */
 class BookCacheDownloader(
     private val sourceStore: BookSourceStore,
     private val chapterCache: ChapterCache,
+    private val concurrencyProvider: () -> Int = { DefaultConcurrency },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableTasks = MutableStateFlow<Map<String, BookCacheTask>>(emptyMap())
     val tasks: StateFlow<Map<String, BookCacheTask>> = mutableTasks.asStateFlow()
+
+    /** Optional hook wired by the app layer to keep bulk caching alive in a foreground service. */
+    @Volatile
+    var onForegroundNeeded: (() -> Unit)? = null
 
     private class ActiveHandle(
         val job: Job,
@@ -79,7 +85,7 @@ class BookCacheDownloader(
         chapters: List<BookChapter>,
         startIndex: Int = 0,
         endIndex: Int = chapters.lastIndex,
-        concurrency: Int = DefaultConcurrency,
+        concurrency: Int = concurrencyProvider(),
     ) {
         if (chapters.isEmpty()) return
         val from = startIndex.coerceIn(0, chapters.lastIndex)
@@ -97,7 +103,11 @@ class BookCacheDownloader(
         )
     }
 
-    fun retryFailed(book: Book, chapters: List<BookChapter>, concurrency: Int = DefaultConcurrency) {
+    fun retryFailed(
+        book: Book,
+        chapters: List<BookChapter>,
+        concurrency: Int = concurrencyProvider(),
+    ) {
         val prev = mutableTasks.value[book.bookUrl] ?: return
         if (prev.failedIndices.isEmpty() || chapters.isEmpty()) return
         val failedTargets = chapters.filter { !it.isVolume && it.index in prev.failedIndices }
@@ -115,6 +125,7 @@ class BookCacheDownloader(
     fun pause(bookUrl: String) {
         val handle = handles[bookUrl] ?: return
         handle.paused.value = true
+        chapterCache.notifyChanged()
         mutableTasks.update { map ->
             val cur = map[bookUrl] ?: return@update map
             if (cur.status != BookCacheStatus.Running) map
@@ -130,15 +141,29 @@ class BookCacheDownloader(
             if (cur.status != BookCacheStatus.Paused) map
             else map + (bookUrl to cur.copy(status = BookCacheStatus.Running))
         }
+        onForegroundNeeded?.invoke()
+    }
+
+    fun pauseAll() {
+        for (bookUrl in handles.keys.toList()) pause(bookUrl)
+    }
+
+    fun resumeAll() {
+        for (bookUrl in handles.keys.toList()) resume(bookUrl)
     }
 
     fun cancel(bookUrl: String) {
         handles.remove(bookUrl)?.job?.cancel()
+        chapterCache.notifyChanged()
         mutableTasks.update { map ->
             val cur = map[bookUrl] ?: return@update map
             if (!cur.isActive) map
             else map + (bookUrl to cur.copy(status = BookCacheStatus.Cancelled))
         }
+    }
+
+    fun cancelAll() {
+        for (bookUrl in handles.keys.toList()) cancel(bookUrl)
     }
 
     fun clear(bookUrl: String) {
@@ -196,6 +221,9 @@ class BookCacheDownloader(
         val paused = MutableStateFlow(false)
         val completedCount = AtomicInteger(alreadyDone)
         val failedSet = ConcurrentHashMap.newKeySet<Int>()
+        val cursor = AtomicInteger(0)
+        val lastEmitMs = AtomicLong(0L)
+        val workerCount = minOf(concurrency, pending.size)
 
         mutableTasks.update {
             it + (book.bookUrl to BookCacheTask(
@@ -209,33 +237,41 @@ class BookCacheDownloader(
                 status = BookCacheStatus.Running,
             ))
         }
+        onForegroundNeeded?.invoke()
 
-        val semaphore = Semaphore(concurrency)
-        val job = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 coroutineScope {
-                    pending.map { chapter ->
-                        async(Dispatchers.IO) {
-                            // Wait cleanly if user paused before acquiring a download slot.
-                            if (paused.value) paused.first { !it }
-                            semaphore.withPermit {
+                    repeat(workerCount) {
+                        launch(Dispatchers.IO) {
+                            while (true) {
                                 if (paused.value) paused.first { !it }
+                                val idx = cursor.getAndIncrement()
+                                if (idx >= pending.size) break
+                                val chapter = pending[idx]
                                 val ok = fetchChapterWithRetry(source, book, chapter, allChapters)
-                                if (ok) {
+                                val done = if (ok) {
                                     completedCount.incrementAndGet()
                                 } else {
                                     failedSet.add(chapter.index)
+                                    completedCount.get()
                                 }
-                                publishProgress(
-                                    bookUrl = book.bookUrl,
-                                    completed = completedCount.get(),
-                                    failed = failedSet.toSet(),
-                                    paused = paused.value,
-                                )
+                                val now = System.currentTimeMillis()
+                                val prev = lastEmitMs.get()
+                                if ((now - prev >= ProgressThrottleMs && lastEmitMs.compareAndSet(prev, now)) || idx == 0) {
+                                    if (ok) chapterCache.notifyChanged()
+                                    publishProgress(
+                                        bookUrl = book.bookUrl,
+                                        completed = done,
+                                        failed = failedSet.toSet(),
+                                        paused = paused.value,
+                                    )
+                                }
                             }
                         }
-                    }.awaitAll()
+                    }
                 }
+                chapterCache.notifyChanged()
                 val finalFailed = failedSet.toSet()
                 val finalDone = completedCount.get()
                 mutableTasks.update { map ->
@@ -251,8 +287,10 @@ class BookCacheDownloader(
                     ))
                 }
             } catch (cancelled: CancellationException) {
+                chapterCache.notifyChanged()
                 throw cancelled
             } catch (e: Exception) {
+                chapterCache.notifyChanged()
                 mutableTasks.update { map ->
                     val cur = map[book.bookUrl] ?: return@update map
                     map + (book.bookUrl to cur.copy(
@@ -265,27 +303,31 @@ class BookCacheDownloader(
             }
         }
         handles[book.bookUrl] = ActiveHandle(job, paused)
+        job.start()
     }
 
     private suspend fun fetchChapterWithRetry(
-        source: io.github.marckuku.listentime.core.book.model.BookSource,
+        source: BookSource,
         book: Book,
         chapter: BookChapter,
         allChapters: List<BookChapter>,
     ): Boolean {
         if (chapterCache.has(book.bookUrl, chapter)) return true
         val nextUrl = allChapters.getOrNull(chapter.index + 1)?.url
-        repeat(2) { attempt ->
+        repeat(MaxAttempts) { attempt ->
             try {
                 val text = WebBook.getChapterContent(source, book, chapter, nextUrl)
                 if (text.isNotBlank()) {
-                    chapterCache.write(book.bookUrl, chapter, text)
+                    chapterCache.write(book.bookUrl, chapter, text, notify = false)
                     return true
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (attempt == 0) delay(450L)
+                // Progressive backoff to absorb transient hiccups and rate-limit bursts.
+            }
+            if (attempt + 1 < MaxAttempts) {
+                delay(RetryBackoffMs[attempt])
             }
         }
         return false
@@ -309,7 +351,10 @@ class BookCacheDownloader(
     }
 
     companion object {
-        const val DefaultConcurrency = 3
-        const val MaxConcurrency = 6
+        const val DefaultConcurrency = 6
+        const val MaxConcurrency = 8
+        private const val MaxAttempts = 3
+        private const val ProgressThrottleMs = 120L
+        private val RetryBackoffMs = longArrayOf(400L, 1200L)
     }
 }

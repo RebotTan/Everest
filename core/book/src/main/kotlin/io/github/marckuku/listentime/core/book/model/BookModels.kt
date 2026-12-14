@@ -448,6 +448,7 @@ data class ReaderSettings(
     val showHeaderInfo: Boolean = true,
     val showFooterInfo: Boolean = true,
     val prefetchChapterCount: Int = 3,
+    val cacheConcurrency: Int = 6,
 ) {
     fun resolvedPresets(): List<ReaderThemePreset> =
         themePresets.ifEmpty { DefaultReaderPresets.builtIn() }

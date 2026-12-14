@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.core.book
 
 import io.github.marckuku.listentime.core.book.engine.BookHttpClient
 import io.github.marckuku.listentime.core.book.engine.BookNetworkUtils
+import io.github.marckuku.listentime.core.book.engine.BookRateLimiter
 import io.github.marckuku.listentime.core.book.engine.DEFAULT_BOOK_USER_AGENT
 import io.github.marckuku.listentime.core.book.engine.SourceJsScopeCache
 import io.github.marckuku.listentime.core.book.engine.WebBook
@@ -60,8 +61,12 @@ class BookManager(rootDir: File) {
     val sourceStore = BookSourceStore(bookDir)
     val shelfStore = BookshelfStore(bookDir)
     val chapterCache = ChapterCache(bookDir)
-    val cacheDownloader = BookCacheDownloader(sourceStore, chapterCache)
     val readerSettingsStore = ReaderSettingsStore(bookDir)
+    val cacheDownloader = BookCacheDownloader(
+        sourceStore = sourceStore,
+        chapterCache = chapterCache,
+        concurrencyProvider = { readerSettingsStore.settings.value.cacheConcurrency },
+    )
     val searchHistoryStore = BookSearchHistoryStore(bookDir)
 
     val sources: StateFlow<List<BookSource>> = sourceStore.sources
@@ -131,6 +136,7 @@ class BookManager(rootDir: File) {
 
     fun removeSource(sourceUrl: String) {
         SourceJsScopeCache.clear(sourceUrl)
+        BookRateLimiter.clear(sourceUrl)
         sourceStore.remove(sourceUrl)
     }
 

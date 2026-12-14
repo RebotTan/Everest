@@ -85,6 +85,7 @@ internal fun BookSettingsPage(
     var showAppearance by remember { mutableStateOf(false) }
     var showAnimDialog by remember { mutableStateOf(false) }
     var showPrefetchDialog by remember { mutableStateOf(false) }
+    var showConcurrencyDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -200,6 +201,7 @@ internal fun BookSettingsPage(
                                     keepScreenOn = it.keepScreenOn,
                                     immersiveStatusBar = it.immersiveStatusBar,
                                     prefetchChapterCount = it.prefetchChapterCount,
+                                    cacheConcurrency = it.cacheConcurrency,
                                 )
                             }
                             scope.launch {
@@ -220,6 +222,16 @@ internal fun BookSettingsPage(
                         stringResource(R.string.book_settings_prefetch_count, settings.prefetchChapterCount)
                     },
                     onClick = { showPrefetchDialog = true },
+                )
+                SettingsDivider()
+                SettingsRow(
+                    title = stringResource(R.string.book_settings_cache_concurrency),
+                    icon = XmIcons.Outlined.Speed,
+                    supporting = stringResource(
+                        R.string.book_settings_cache_concurrency_value,
+                        settings.cacheConcurrency.coerceIn(1, 8),
+                    ),
+                    onClick = { showConcurrencyDialog = true },
                 )
                 SettingsDivider()
                 SettingsRow(
@@ -322,6 +334,47 @@ internal fun BookSettingsPage(
             },
             confirmButton = {
                 TextButton(onClick = { showPrefetchDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showConcurrencyDialog) {
+        val options = listOf(1, 2, 4, 6, 8)
+        val current = settings.cacheConcurrency.coerceIn(1, 8)
+        XmAlertDialog(
+            onDismissRequest = { showConcurrencyDialog = false },
+            title = { Text(stringResource(R.string.book_settings_cache_concurrency)) },
+            text = {
+                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                    options.forEach { count ->
+                        val selected = current == count
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        bookManager.updateReaderSettings { it.copy(cacheConcurrency = count) }
+                                        showConcurrencyDialog = false
+                                    },
+                                )
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.book_settings_cache_concurrency_value, count),
+                                Modifier.weight(1f),
+                            )
+                            RadioButton(selected = selected, onClick = null)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showConcurrencyDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },

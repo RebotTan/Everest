@@ -15,6 +15,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 private fun atomicWrite(target: File, text: String) {
@@ -276,6 +277,8 @@ class ChapterCache(private val rootDir: File) {
     private val chaptersDir = File(rootDir, "chapters")
     private val memLock = Any()
     private val memory = LinkedHashMap<String, String>(24, 0.75f, true)
+    // Lazily populated per-book set of cached chapter filenames so UI & download checks avoid repeated dir.list() scans.
+    private val indexedFiles = ConcurrentHashMap<String, MutableSet<String>>()
     private val mutableVersion = MutableStateFlow(0)
     val version: StateFlow<Int> = mutableVersion.asStateFlow()
 
@@ -287,6 +290,18 @@ class ChapterCache(private val rootDir: File) {
         File(bookDir(bookUrl), chapterFileName(chapter))
 
     private fun memKey(bookUrl: String, chapter: BookChapter): String = "$bookUrl|${chapter.index}|${chapter.url}"
+
+    private fun bookFileSet(bookUrl: String): MutableSet<String> =
+        indexedFiles.computeIfAbsent(bookUrl) {
+            val set = ConcurrentHashMap.newKeySet<String>()
+            val existing = bookDir(bookUrl).list()
+            if (existing != null) {
+                for (name in existing) {
+                    if (name.endsWith(".txt")) set.add(name)
+                }
+            }
+            set
+        }
 
     private fun putMemory(key: String, content: String) = synchronized(memLock) {
         memory[key] = content
@@ -302,14 +317,13 @@ class ChapterCache(private val rootDir: File) {
 
     fun has(bookUrl: String, chapter: BookChapter): Boolean {
         if (peekMemory(bookUrl, chapter) != null) return true
-        return chapterFile(bookUrl, chapter).exists()
+        return chapterFileName(chapter) in bookFileSet(bookUrl)
     }
 
-    /** Fast batch check returning all cached chapter indices for [bookUrl] using a single directory listing. */
+    /** Fast batch check returning all cached chapter indices for [bookUrl] using the in-memory filename index. */
     fun cachedIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> {
         if (chapters.isEmpty()) return emptySet()
-        val dir = bookDir(bookUrl)
-        val names = dir.list()?.toHashSet().orEmpty()
+        val names = bookFileSet(bookUrl)
         if (names.isEmpty()) return emptySet()
         val result = HashSet<Int>(names.size)
         for (ch in chapters) {
@@ -330,10 +344,17 @@ class ChapterCache(private val rootDir: File) {
         return text
     }
 
-    fun write(bookUrl: String, chapter: BookChapter, content: String) {
+    fun write(bookUrl: String, chapter: BookChapter, content: String, notify: Boolean = true) {
         if (content.isBlank()) return
         putMemory(memKey(bookUrl, chapter), content)
-        runCatching { atomicWrite(chapterFile(bookUrl, chapter), content) }
+        val written = runCatching { atomicWrite(chapterFile(bookUrl, chapter), content) }.isSuccess
+        if (written) {
+            indexedFiles[bookUrl]?.add(chapterFileName(chapter))
+            if (notify) notifyChanged()
+        }
+    }
+
+    fun notifyChanged() {
         mutableVersion.value = mutableVersion.value + 1
     }
 
@@ -343,7 +364,8 @@ class ChapterCache(private val rootDir: File) {
             memory.keys.removeAll { it.startsWith(prefix) }
         }
         runCatching { bookDir(bookUrl).deleteRecursively() }
-        mutableVersion.value = mutableVersion.value + 1
+        indexedFiles.remove(bookUrl)
+        notifyChanged()
     }
 
     fun totalSizeBytes(): Long {
@@ -356,7 +378,8 @@ class ChapterCache(private val rootDir: File) {
     fun clearAll() {
         synchronized(memLock) { memory.clear() }
         runCatching { chaptersDir.deleteRecursively() }
-        mutableVersion.value = mutableVersion.value + 1
+        indexedFiles.clear()
+        notifyChanged()
     }
 }
 
