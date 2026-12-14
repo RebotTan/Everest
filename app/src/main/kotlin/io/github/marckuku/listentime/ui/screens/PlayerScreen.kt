@@ -358,6 +358,7 @@ internal fun PlayerSheet(
                 onEpisodeEnd = playback::sleepAtEpisodeEnd,
                 onOff = playback::cancelSleepTimer,
                 onDismiss = { showSleep = false },
+                onAddMinutes = playback::extendSleepTimer,
             )
         }
         if (showTranscriptSettings && episode != null && speech != null) {

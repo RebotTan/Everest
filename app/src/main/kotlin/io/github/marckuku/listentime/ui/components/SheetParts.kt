@@ -1,13 +1,22 @@
 package io.github.marckuku.listentime.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -16,14 +25,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.delay
 
 /** How long a value must stay put before it is applied, so holding a stepper button applies once, not at every step. */
@@ -121,5 +141,98 @@ internal fun SheetActions(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(onClick = onSecondary, Modifier.weight(1f), enabled = secondaryEnabled) { Text(secondary) }
         Button(onClick = onPrimary, Modifier.weight(1f)) { Text(primary) }
+    }
+}
+
+/** Elevated surface inside tonal sheet cards: crisp white in light theme, stepped charcoal in dark theme. */
+@Composable
+internal fun sheetRaisedSurfaceColor(): Color {
+    val scheme = MaterialTheme.colorScheme
+    return if (scheme.surface.luminance() < 0.5f) scheme.surfaceContainerHighest else scheme.surfaceContainerLowest
+}
+
+/** Compact circular dismiss button aligned to the end of a sheet header. */
+@Composable
+internal fun SheetDismissButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(XmIcons.Outlined.Close, stringResource(R.string.action_close))
+    }
+}
+
+/** Compact pill button used inside sheets for reset, +5 min extend, off, and start actions. */
+@Composable
+internal fun SheetPillAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    enabled: Boolean = true,
+    contentDescription: String? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier.heightIn(min = 32.dp).then(
+            if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier,
+        ),
+    ) {
+        Row(
+            Modifier.padding(contentPadding),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Tactile raised pill/circle stepper button that repeats while held via [rememberHoldStepHandler]. */
+@Composable
+internal fun HoldStepPill(
+    enabled: Boolean,
+    onStep: () -> Unit,
+    description: String,
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape,
+    containerColor: Color = sheetRaisedSurfaceColor(),
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val handleClick = rememberHoldStepHandler(interaction, enabled, onStep)
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = handleClick,
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = shape,
+        color = if (enabled) containerColor else containerColor.copy(alpha = 0.55f),
+        contentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.38f),
+        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (enabled) 0.55f else 0.25f)),
+        shadowElevation = if (enabled) 1.dp else 0.dp,
+        modifier = modifier.semantics {
+            role = Role.Button
+            contentDescription = description
+        },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
     }
 }

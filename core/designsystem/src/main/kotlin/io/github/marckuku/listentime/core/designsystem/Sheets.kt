@@ -1,31 +1,48 @@
 package io.github.marckuku.listentime.core.designsystem
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
+private val FloatingSheetMaxWidth = 480.dp
+private val FloatingSheetShape = RoundedCornerShape(28.dp)
+
 /**
  * A modal bottom sheet whose text follows the size picked in 设置.
  *
- * A sheet draws in a window of its own and takes its density from there, so the size the listener picked never reaches
- * its text. This wraps the sheet [ModalBottomSheet] and multiplies that size back in for everything it shows, and holds
- * the window steady meanwhile, so picking a size inside a sheet does not make it slide in again.
+ * When [floating] is true, the sheet renders as a static Liquid Glass inset card (8 dp horizontal margin, rounded on
+ * all four corners, soft diffused shadow, 1 px specular top rim, sitting cleanly above the bottom safe area) without
+ * a redundant drag handle bar while keeping [ModalBottomSheet]'s scrim, swipe-to-dismiss, and predictive back gestures.
  */
 @Composable
 @ExperimentalMaterial3Api
@@ -43,26 +60,75 @@ fun XmSheet(
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
+    floating: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val resolvedMaxWidth = if (floating && sheetMaxWidth == BottomSheetDefaults.SheetMaxWidth) {
+        FloatingSheetMaxWidth
+    } else {
+        sheetMaxWidth
+    }
     XmSheetWindow {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier,
             sheetState = sheetState,
-            sheetMaxWidth = sheetMaxWidth,
+            sheetMaxWidth = resolvedMaxWidth,
             sheetGesturesEnabled = sheetGesturesEnabled,
-            shape = shape,
-            containerColor = containerColor,
+            shape = if (floating) RectangleShape else shape,
+            containerColor = if (floating) Color.Transparent else containerColor,
             contentColor = contentColor,
-            tonalElevation = tonalElevation,
+            tonalElevation = if (floating) 0.dp else tonalElevation,
             scrimColor = scrimColor,
-            dragHandle = dragHandle,
-            contentWindowInsets = contentWindowInsets,
+            dragHandle = if (floating) null else dragHandle,
+            contentWindowInsets = if (floating) ({ WindowInsets(0, 0, 0, 0) }) else contentWindowInsets,
             properties = properties,
         ) {
             XmSheetTextScale {
-                content()
+                if (floating) {
+                    val scheme = MaterialTheme.colorScheme
+                    val isDark = scheme.surface.luminance() < 0.5f
+                    val topRim = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.94f)
+                    val borderStroke = BorderStroke(
+                        0.5.dp,
+                        if (isDark) Color.Black.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(
+                                contentWindowInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                            )
+                            .padding(horizontal = 8.dp)
+                            .padding(bottom = 10.dp),
+                        shape = FloatingSheetShape,
+                        color = containerColor,
+                        contentColor = contentColor,
+                        tonalElevation = tonalElevation,
+                        shadowElevation = 16.dp,
+                        border = borderStroke,
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .drawWithContent {
+                                    drawContent()
+                                    val inset = 24.dp.toPx().coerceAtMost(size.width / 4f)
+                                    val y = 0.75.dp.toPx()
+                                    drawLine(
+                                        color = topRim,
+                                        start = Offset(inset, y),
+                                        end = Offset(size.width - inset, y),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                },
+                        ) {
+                            content()
+                        }
+                    }
+                } else {
+                    content()
+                }
             }
         }
     }

@@ -44,6 +44,9 @@
     <string name="bookmark_error">Bookmark operation failed. Try again.</string>
     <string name="player_download">Download</string>
     <string name="player_speed_reset">Reset to 1×</string>
+    <string name="player_speed_scope_tag">Album only</string>
+    <string name="player_speed_step_down" translatable="false">−0.05</string>
+    <string name="player_speed_step_up" translatable="false">+0.05</string>
     <string name="player_speed_scope">Remembered for this album only. Other albums keep their own speed, and one you haven\u2019t adjusted plays at 1×.</string>
     <string name="player_volume">Volume</string>
     <string name="player_volume_value">%1$d%%</string>
@@ -55,6 +58,11 @@
     <string name="player_queue_check_none">No new episodes</string>
     <string name="player_queue_check_added">%1$d new episodes added</string>
     <string name="player_sleep_start">Start timer</string>
+    <string name="player_sleep_start_short">Start</string>
+    <string name="player_sleep_off_short">Off</string>
+    <string name="player_sleep_add_five">+5 min</string>
+    <string name="player_sleep_auto_pause">Pauses automatically</string>
+    <string name="player_sleep_unit_minutes">min</string>
     <string name="player_sleep_length">Length</string>
     <string name="player_sleep_custom">Custom</string>
     <string name="player_sleep_preset_episode_end">Episode end</string>

@@ -1,43 +1,82 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.marckuku.listentime.core.designsystem.XmSheet
-import io.github.marckuku.listentime.ui.icons.XmIcons
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.PlaybackMaxSpeed
 import io.github.marckuku.listentime.core.media.PlaybackMinSpeed
 import io.github.marckuku.listentime.ui.components.ApplyWhenSettled
-import io.github.marckuku.listentime.ui.components.SheetHeader
-import io.github.marckuku.listentime.ui.components.SheetPresets
-import io.github.marckuku.listentime.ui.components.Stepper
+import io.github.marckuku.listentime.ui.components.HoldStepPill
+import io.github.marckuku.listentime.ui.components.SheetDismissButton
+import io.github.marckuku.listentime.ui.components.SheetPillAction
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
+import io.github.marckuku.listentime.ui.icons.XmIcons
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** The common speeds, in hundredths, one tap away under the stepper. */
-private val SpeedPresets = listOf(80, 100, 120, 125, 150)
+/** The common speeds, in hundredths, as a symmetrical 2×3 preset grid below the tuner card. */
+private val SpeedPresets = listOf(80, 100, 120, 125, 150, 200)
 private const val NormalHundredths = 100
 private const val SpeedStep = 5
+private const val SliderMinHundredths = 50
+private const val SliderMaxHundredths = 200
+private const val SliderTickCount = 29 // (200 - 50) / 5 - 1 = 29 intermediate 0.05× snap stops up to 2.0×.
+private val SliderScaleTicks = listOf("0.5", "1.0", "1.5", "2.0")
 
 private fun hundredths(speed: Float) = (speed * 100).roundToInt()
 
@@ -54,75 +93,268 @@ private fun hundredthsLabel(hundredths: Int): String {
 /** 1.0 reads as 1, 1.2 as 1.2, 1.25 as 1.25. */
 internal fun speedLabel(value: Float) = hundredthsLabel(hundredths(value))
 
+/** Snaps arbitrary speed values to the nearest [SpeedStep] boundary inside [[min]..[max]]. */
+internal fun snapSpeedHundredths(raw: Float, min: Int, max: Int): Int =
+    ((raw / SpeedStep).roundToInt() * SpeedStep).coerceIn(min, max)
+
+/** Steps down or up by [SpeedStep] from any intermediate value, clamping within [range]. */
+internal fun stepSpeedHundredths(current: Int, deltaSign: Int, range: IntRange): Int {
+    val next = when {
+        deltaSign < 0 -> if (current % SpeedStep == 0) current - SpeedStep else (current / SpeedStep) * SpeedStep
+        else -> (current / SpeedStep) * SpeedStep + SpeedStep
+    }
+    return next.coerceIn(range)
+}
+
 /**
- * The speed in 0.05× steps from 0.5× to 3×, with the common speeds one tap away. Holding − or + runs through the
- * speeds, and the one it stops on applies a moment later, so the meter is not resampled at every step. The sheet stays
- * open while you listen.
+ * The speed in 0.05× steps from 0.5× to 3× via a tactile tuner card (−0.05/+0.05 steppers + 0.05× snap slider)
+ * and a 2×3 preset grid one tap away. Holding −0.05 or +0.05 runs through steps and commits smoothly after settling;
+ * preset taps and slider release commit immediately while leaving the sheet open for live auditioning.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PlayerSpeedSheet(
     speed: Float,
     onSpeed: (Float) -> Unit,
     onDismiss: () -> Unit,
-    /** What the speed applies to; null hides the note. */
+    /** What the speed applies to; null hides the album scope tag. */
     @androidx.annotation.StringRes scope: Int? = R.string.player_speed_scope,
 ) {
-    var shown by remember(speed) { mutableIntStateOf(hundredths(speed)) }
+    val minHundredths = hundredths(PlaybackMinSpeed)
+    val maxHundredths = hundredths(PlaybackMaxSpeed)
+    val speedRange = minHundredths..maxHundredths
+
+    var shown by remember(speed) { mutableIntStateOf(hundredths(speed).coerceIn(speedRange)) }
     val sheet = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
+    val coroutineScope = rememberCoroutineScope()
     fun commit(value: Int) {
         if (value != hundredths(speed)) onSpeed(value / 100f)
     }
     ApplyWhenSettled(shown, ::commit)
 
+    val motion = MaterialTheme.motionScheme
+    val animations = rememberAnimationsEnabled()
+    val scheme = MaterialTheme.colorScheme
+    val raisedColor = sheetRaisedSurfaceColor()
+    val speedName = stringResource(R.string.player_speed)
+    val speedText = stringResource(R.string.player_speed_value, hundredthsLabel(shown))
+    val fontScale = LocalDensity.current.fontScale
+
     XmSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = scheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },
+        floating = true,
     ) {
         Column(
             Modifier.fillMaxWidth()
-                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val name = stringResource(R.string.player_speed)
-            SheetHeader(name) {
-                if (shown != NormalHundredths) IconButton(onClick = {
-                    shown = NormalHundredths
-                    commit(NormalHundredths)
-                }) {
-                    Icon(XmIcons.Outlined.RestartAlt, stringResource(R.string.player_speed_reset))
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        speedName,
+                        Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (scope != null) {
+                        val scopeFull = stringResource(scope)
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.surfaceContainerHighest,
+                            modifier = Modifier.semantics { contentDescription = scopeFull },
+                        ) {
+                            Text(
+                                stringResource(R.string.player_speed_scope_tag),
+                                Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = shown != NormalHundredths,
+                    enter = fadeIn(if (animations) motion.fastEffectsSpec() else snap()),
+                    exit = fadeOut(if (animations) motion.fastEffectsSpec() else snap()),
+                ) {
+                    SheetPillAction(
+                        label = stringResource(R.string.player_speed_reset),
+                        onClick = {
+                            shown = NormalHundredths
+                            commit(NormalHundredths)
+                        },
+                        icon = XmIcons.Outlined.RestartAlt,
+                        containerColor = scheme.surfaceContainerHigh,
+                        contentColor = scheme.onSurface,
+                    )
+                }
+                SheetDismissButton {
+                    coroutineScope.launch {
+                        sheet.hide()
+                        onDismiss()
+                    }
                 }
             }
-            Stepper(
-                value = shown,
-                range = hundredths(PlaybackMinSpeed)..hundredths(PlaybackMaxSpeed),
-                onValue = { shown = it },
-                text = stringResource(R.string.player_speed_value, hundredthsLabel(shown)),
-                name = name,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-                step = SpeedStep,
-                large = true,
-            )
-            SheetPresets(
-                options = SpeedPresets,
-                selected = shown,
-                label = { stringResource(R.string.player_speed_value, hundredthsLabel(it)) },
-                onSelect = {
-                    shown = it
-                    commit(it)
-                },
-            )
-            if (scope != null) Text(
-                stringResource(scope),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
 
+            // Inner tactile tuner card: −0.05 / big tabular readout / +0.05 + 0.05× snap slider + tick labels
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        HoldStepPill(
+                            enabled = shown > minHundredths,
+                            onStep = { shown = stepSpeedHundredths(shown, -1, speedRange) },
+                            description = stringResource(R.string.stepper_decrease, speedName),
+                            containerColor = raisedColor,
+                            contentColor = scheme.onSurface,
+                            modifier = Modifier.defaultMinSize(minWidth = 58.dp, minHeight = 38.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.player_speed_step_down),
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Text(
+                            speedText,
+                            Modifier.padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontSize = 34.sp,
+                                lineHeight = 38.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.primary,
+                            maxLines = 1,
+                        )
+                        HoldStepPill(
+                            enabled = shown < maxHundredths,
+                            onStep = { shown = stepSpeedHundredths(shown, 1, speedRange) },
+                            description = stringResource(R.string.stepper_increase, speedName),
+                            containerColor = raisedColor,
+                            contentColor = scheme.onSurface,
+                            modifier = Modifier.defaultMinSize(minWidth = 58.dp, minHeight = 38.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.player_speed_step_up),
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    val sliderRangeF = SliderMinHundredths.toFloat()..SliderMaxHundredths.toFloat()
+                    val clampedForSlider = shown.coerceIn(SliderMinHundredths, SliderMaxHundredths).toFloat()
+                    val sliderState = remember(sliderRangeF) { SliderState(clampedForSlider, SliderTickCount, sliderRangeF) }
+                    sliderState.value = clampedForSlider
+                    Slider(
+                        state = sliderState,
+                        onValueChange = { raw -> shown = snapSpeedHundredths(raw, SliderMinHundredths, SliderMaxHundredths) },
+                        onValueChangeFinished = { commit(shown) },
+                        thumb = {
+                            Box(Modifier.size(20.dp).shadow(2.dp, CircleShape).background(scheme.primary, CircleShape))
+                        },
+                        track = { state ->
+                            val span = (sliderRangeF.endInclusive - sliderRangeF.start).takeIf { it > 0f } ?: 1f
+                            val fraction = ((state.value - sliderRangeF.start) / span).coerceIn(0f, 1f)
+                            Box(
+                                Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+                                    .background(scheme.onSurface.copy(alpha = 0.14f)),
+                            ) {
+                                Box(Modifier.fillMaxWidth(fraction).height(6.dp).clip(CircleShape).background(scheme.primary))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().semantics {
+                            contentDescription = speedName
+                            stateDescription = speedText
+                        },
+                    )
+
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        SliderScaleTicks.forEach { tick ->
+                            Text(
+                                stringResource(R.string.player_speed_value, tick),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2×3 preset grid (drops cleanly to 2 columns on ultra-narrow / 200% font screens)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val columns = if (maxWidth < 290.dp || fontScale >= 1.6f) 2 else 3
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeedPresets.chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { preset ->
+                                val active = preset == shown
+                                Surface(
+                                    selected = active,
+                                    onClick = {
+                                        shown = preset
+                                        commit(preset)
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                                    shape = RoundedCornerShape(15.dp),
+                                    color = if (active) scheme.primary else scheme.surfaceContainerHigh,
+                                    contentColor = if (active) scheme.onPrimary else scheme.onSurface,
+                                    shadowElevation = if (active) 2.dp else 0.dp,
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.player_speed_value, hundredthsLabel(preset)),
+                                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -87,9 +87,16 @@ internal fun Stepper(
     }
 }
 
+/**
+ * Tracks a hold gesture on [interaction] and repeats [onStep] with tick haptics after [HoldDelayMillis], speeding up
+ * down to [FastestRepeatMillis]. Returns the click callback that avoids adding a duplicate step on release.
+ */
 @Composable
-private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, large: Boolean, onStep: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
+internal fun rememberHoldStepHandler(
+    interaction: MutableInteractionSource,
+    enabled: Boolean,
+    onStep: () -> Unit,
+): () -> Unit {
     val pressed by interaction.collectIsPressedAsState()
     val step by rememberUpdatedState(onStep)
     val haptics = LocalHapticFeedback.current
@@ -111,8 +118,17 @@ private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, large
             interval = (interval * RepeatSpeedUp).toLong().coerceAtLeast(FastestRepeatMillis)
         }
     }
+    return {
+        if (held) held = false else step()
+    }
+}
+
+@Composable
+private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, large: Boolean, onStep: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val handleClick = rememberHoldStepHandler(interaction, enabled, onStep)
     FilledTonalIconButton(
-        onClick = { if (held) held = false else step() },
+        onClick = handleClick,
         modifier = if (large) Modifier.size(LargeButton) else Modifier,
         enabled = enabled,
         interactionSource = interaction,

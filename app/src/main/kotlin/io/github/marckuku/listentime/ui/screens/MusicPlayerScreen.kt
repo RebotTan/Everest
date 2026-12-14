@@ -346,6 +346,7 @@ internal fun MusicPlayerSheet(
                 onEpisodeEnd = music::sleepAtSongEnd,
                 onOff = music::cancelSleepTimer,
                 onDismiss = { showSleep = false },
+                onAddMinutes = music::extendSleepTimer,
                 endPreset = R.string.music_sleep_song_end,
                 endStatus = R.string.music_sleep_status_song_end,
             )

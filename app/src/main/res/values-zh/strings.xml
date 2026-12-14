@@ -42,6 +42,7 @@
     <string name="bookmark_error">书签操作失败，请重试。</string>
     <string name="player_download">下载</string>
     <string name="player_speed_reset">恢复 1×</string>
+    <string name="player_speed_scope_tag">仅当前专辑</string>
     <string name="player_speed_scope">倍速只记在本专辑上；其他专辑各用各的，没调过的按 1×播放。</string>
     <string name="player_volume">音量</string>
     <string name="player_volume_value">%1$d%%</string>
@@ -53,6 +54,11 @@
     <string name="player_queue_check_none">没有新节目</string>
     <string name="player_queue_check_added">新增 %1$d 集</string>
     <string name="player_sleep_start">开始计时</string>
+    <string name="player_sleep_start_short">开始</string>
+    <string name="player_sleep_off_short">关闭</string>
+    <string name="player_sleep_add_five">+5分</string>
+    <string name="player_sleep_auto_pause">到期自动暂停</string>
+    <string name="player_sleep_unit_minutes">分钟</string>
     <string name="player_sleep_length">时长</string>
     <string name="player_sleep_custom">自定义</string>
     <string name="player_sleep_preset_episode_end">本集播完</string>
