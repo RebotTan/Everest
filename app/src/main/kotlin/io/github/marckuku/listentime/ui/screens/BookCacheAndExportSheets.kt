@@ -6,29 +6,30 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -56,7 +56,6 @@ import io.github.marckuku.listentime.core.book.BookExporter
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -68,7 +67,7 @@ private enum class CacheRangeMode { All, FromCurrent, Custom }
 
 /**
  * Modal bottom sheet for offline chapter caching (full book, from current chapter, or custom range)
- * with live progress, pause/resume, cancel and failed-chapter retry.
+ * aligned with [BookReaderSettingsSheet]'s layered card aesthetic and a single unified progress bar.
  */
 @Composable
 internal fun BookCacheSheet(
@@ -119,8 +118,8 @@ internal fun BookCacheSheet(
         mutableStateOf(chapters.size.coerceAtLeast(1).toString())
     }
 
-    XmSheet(onDismissRequest = onDismiss) {
-        BookSheetHeader(
+    BookPanelSheet(onDismiss = onDismiss) {
+        BookCompactHeader(
             title = stringResource(R.string.book_cache_title),
             supporting = book.name,
         )
@@ -128,153 +127,154 @@ internal fun BookCacheSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when {
                 loadingChapters -> {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                    BookPanelCard {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        }
                     }
                 }
 
                 loadError || chapters.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.book_detail_toc_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    BookPanelCard {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.book_detail_toc_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
                 else -> {
-                    // Overall cached summary card
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                    val activeTask = task?.takeIf { it.isActive }
+                    val overallFraction = if (readableCount > 0) {
+                        (cachedIndices.size.toFloat() / readableCount).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val displayFraction = activeTask?.progress ?: overallFraction
+                    val displayPct = (displayFraction * 100f).toInt().coerceIn(0, 100)
+
+                    // Single unified progress & status card (never stacks two duplicate progress bars).
+                    BookPanelCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val titleText = when {
+                                    activeTask != null && activeTask.status == BookCacheStatus.Running ->
+                                        stringResource(R.string.book_cache_running, activeTask.completed, activeTask.totalTarget)
+                                    activeTask != null ->
+                                        stringResource(R.string.book_cache_paused, activeTask.completed, activeTask.totalTarget)
+                                    else ->
+                                        stringResource(R.string.book_cache_status_summary, cachedIndices.size, readableCount)
+                                }
                                 Text(
-                                    text = stringResource(R.string.book_cache_status_summary, cachedIndices.size, readableCount),
+                                    text = titleText,
                                     style = MaterialTheme.typography.titleSmall,
                                     modifier = Modifier.weight(1f),
                                 )
-                                val pct = if (readableCount > 0) ((cachedIndices.size * 100f) / readableCount).toInt().coerceIn(0, 100) else 0
                                 Text(
-                                    text = stringResource(R.string.book_progress_percent, pct),
+                                    text = stringResource(R.string.book_progress_percent, displayPct),
                                     style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = {
-                                    if (readableCount > 0) (cachedIndices.size.toFloat() / readableCount).coerceIn(0f, 1f) else 0f
-                                },
-                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                            )
-                        }
-                    }
 
-                    // Active or finished task status card
-                    if (task != null && (task.isActive || task.failedIndices.isNotEmpty() || task.status == BookCacheStatus.Failed)) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                val statusText = when (task.status) {
-                                    BookCacheStatus.Running -> stringResource(
-                                        R.string.book_cache_running,
-                                        task.completed,
-                                        task.totalTarget,
-                                    )
-                                    BookCacheStatus.Paused -> stringResource(
-                                        R.string.book_cache_paused,
-                                        task.completed,
-                                        task.totalTarget,
-                                    )
-                                    BookCacheStatus.Completed -> stringResource(
-                                        R.string.book_cache_done_with_failures,
-                                        task.completed,
-                                        task.failedIndices.size,
-                                    )
-                                    BookCacheStatus.Failed -> stringResource(R.string.book_cache_failed)
-                                    BookCacheStatus.Cancelled -> stringResource(
-                                        R.string.book_cache_paused,
-                                        task.completed,
-                                        task.totalTarget,
+                            BookPillProgress(
+                                progress = displayFraction,
+                                height = 6.dp,
+                            )
+
+                            if (activeTask != null) {
+                                if (activeTask.totalTarget < readableCount) {
+                                    Text(
+                                        text = stringResource(R.string.book_cache_status_summary, cachedIndices.size, readableCount),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                if (task.isActive) {
-                                    LinearProgressIndicator(
-                                        progress = { task.progress },
-                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (activeTask.status == BookCacheStatus.Running) {
+                                                bookManager.cacheDownloader.pause(book.bookUrl)
+                                            } else {
+                                                bookManager.cacheDownloader.resume(book.bookUrl)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f),
                                     ) {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                if (task.status == BookCacheStatus.Running) {
-                                                    bookManager.cacheDownloader.pause(book.bookUrl)
-                                                } else {
-                                                    bookManager.cacheDownloader.resume(book.bookUrl)
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Icon(
-                                                if (task.status == BookCacheStatus.Running) XmIcons.Outlined.Pause else XmIcons.Outlined.PlayArrow,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                stringResource(
-                                                    if (task.status == BookCacheStatus.Running) R.string.action_pause else R.string.action_resume,
-                                                ),
-                                            )
-                                        }
-                                        TextButton(
-                                            onClick = { bookManager.cacheDownloader.cancel(book.bookUrl) },
-                                        ) {
-                                            Text(stringResource(R.string.action_cancel))
-                                        }
+                                        Icon(
+                                            if (activeTask.status == BookCacheStatus.Running) XmIcons.Outlined.Pause else XmIcons.Outlined.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            stringResource(
+                                                if (activeTask.status == BookCacheStatus.Running) R.string.action_pause else R.string.action_resume,
+                                            ),
+                                        )
                                     }
-                                } else if (task.failedIndices.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
+                                    FilledTonalButton(
+                                        onClick = { bookManager.cacheDownloader.cancel(book.bookUrl) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        ),
                                     ) {
+                                        Text(stringResource(R.string.action_cancel))
+                                    }
+                                }
+                            } else if (task != null && (task.failedIndices.isNotEmpty() || task.status == BookCacheStatus.Failed)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    val issueText = if (task.failedIndices.isNotEmpty()) {
+                                        stringResource(R.string.book_cache_done_with_failures, task.completed, task.failedIndices.size)
+                                    } else {
+                                        stringResource(R.string.book_cache_failed)
+                                    }
+                                    Text(
+                                        text = issueText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (task.failedIndices.isNotEmpty()) {
                                         FilledTonalButton(
                                             onClick = { bookManager.cacheDownloader.retryFailed(book, chapters) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(34.dp),
                                         ) {
-                                            Text(stringResource(R.string.book_cache_retry_failed, task.failedIndices.size))
+                                            Text(
+                                                text = stringResource(R.string.book_cache_retry_failed, task.failedIndices.size),
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
                                         }
                                     }
                                 }
@@ -282,8 +282,8 @@ internal fun BookCacheSheet(
                         }
                     }
 
-                    // Range picker & start button when no active download is running
-                    if (task == null || !task.isActive) {
+                    // Range picker & start action when idle.
+                    if (activeTask == null) {
                         val modes = buildList {
                             add(CacheRangeMode.All)
                             if (hasFromCurrent) add(CacheRangeMode.FromCurrent)
@@ -291,47 +291,56 @@ internal fun BookCacheSheet(
                         }
                         if (rangeMode !in modes) rangeMode = CacheRangeMode.All
 
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            modes.forEachIndexed { idx, mode ->
-                                SegmentedButton(
-                                    selected = rangeMode == mode,
-                                    onClick = { rangeMode = mode },
-                                    shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
-                                    icon = {},
-                                ) {
-                                    Text(
-                                        text = stringResource(
+                        val motion = MaterialTheme.motionScheme
+                        BookPanelCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                BookChoiceTiles(
+                                    options = modes,
+                                    selected = rangeMode,
+                                    icon = { mode ->
+                                        when (mode) {
+                                            CacheRangeMode.All -> XmIcons.Outlined.LibraryBooks
+                                            CacheRangeMode.FromCurrent -> XmIcons.Outlined.PlayArrow
+                                            CacheRangeMode.Custom -> XmIcons.Outlined.Tune
+                                        }
+                                    },
+                                    label = { mode ->
+                                        stringResource(
                                             when (mode) {
                                                 CacheRangeMode.All -> R.string.book_cache_range_all
                                                 CacheRangeMode.FromCurrent -> R.string.book_cache_range_from_current
                                                 CacheRangeMode.Custom -> R.string.book_cache_range_custom
                                             },
-                                        ),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
+                                        )
+                                    },
+                                    onSelect = { rangeMode = it },
+                                )
 
-                        AnimatedVisibility(visible = rangeMode == CacheRangeMode.Custom) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                XmTextField(
-                                    value = startInput,
-                                    onValueChange = { s -> startInput = s.filter { it.isDigit() }.take(5) },
-                                    label = stringResource(R.string.book_cache_range_start),
-                                    keyboardType = KeyboardType.Number,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                XmTextField(
-                                    value = endInput,
-                                    onValueChange = { s -> endInput = s.filter { it.isDigit() }.take(5) },
-                                    label = stringResource(R.string.book_cache_range_end),
-                                    keyboardType = KeyboardType.Number,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                AnimatedVisibility(
+                                    visible = rangeMode == CacheRangeMode.Custom,
+                                    enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        XmTextField(
+                                            value = startInput,
+                                            onValueChange = { s -> startInput = s.filter { it.isDigit() }.take(5) },
+                                            label = stringResource(R.string.book_cache_range_start),
+                                            keyboardType = KeyboardType.Number,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        XmTextField(
+                                            value = endInput,
+                                            onValueChange = { s -> endInput = s.filter { it.isDigit() }.take(5) },
+                                            label = stringResource(R.string.book_cache_range_end),
+                                            keyboardType = KeyboardType.Number,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -359,7 +368,8 @@ internal fun BookCacheSheet(
                                 )
                             },
                             enabled = missingInSelection > 0,
-                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
                             Icon(XmIcons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
@@ -374,13 +384,14 @@ internal fun BookCacheSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
         }
     }
 }
 
 /**
- * Modal bottom sheet for exporting cached book chapters to standard EPUB 3 or UTF-8 TXT via Android SAF.
+ * Modal bottom sheet for exporting cached book chapters to standard EPUB 3 or UTF-8 TXT via Android SAF,
+ * matching [BookReaderSettingsSheet]'s layered card aesthetic.
  */
 @Composable
 internal fun BookExportSheet(
@@ -464,8 +475,8 @@ internal fun BookExportSheet(
         contract = ActivityResultContracts.CreateDocument(BookExportFormat.Txt.mimeType),
     ) { uri -> runExport(uri, BookExportFormat.Txt) }
 
-    XmSheet(onDismissRequest = { if (!exporting) onDismiss() }) {
-        BookSheetHeader(
+    BookPanelSheet(onDismiss = { if (!exporting) onDismiss() }) {
+        BookCompactHeader(
             title = stringResource(R.string.book_export_title),
             supporting = book.name,
         )
@@ -473,97 +484,115 @@ internal fun BookExportSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (loadingChapters) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                BookPanelCard {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                    }
                 }
             } else {
-                // Cached coverage banner
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val coverageFraction = if (readableCount > 0) {
+                    (cachedIndices.size.toFloat() / readableCount).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val coveragePct = (coverageFraction * 100f).toInt().coerceIn(0, 100)
+
+                // Cached coverage card
+                BookPanelCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Text(
                                 text = stringResource(R.string.book_cache_status_summary, cachedIndices.size, readableCount),
                                 style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
                             )
-                            if (cachedIndices.size < readableCount) {
+                            Text(
+                                text = stringResource(R.string.book_progress_percent, coveragePct),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        BookPillProgress(progress = coverageFraction, height = 5.dp)
+                        if (cachedIndices.size < readableCount) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(
                                     text = stringResource(R.string.book_export_partial_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
                                 )
-                            }
-                        }
-                        if (cachedIndices.size < readableCount && !exporting) {
-                            TextButton(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenCache()
-                                },
-                            ) {
-                                Text(stringResource(R.string.book_export_go_cache))
+                                if (!exporting) {
+                                    TextButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenCache()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(32.dp),
+                                    ) {
+                                        Text(stringResource(R.string.book_export_go_cache))
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Format selector
-                val formats = listOf(BookExportFormat.Epub, BookExportFormat.Txt)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    formats.forEachIndexed { idx, fmt ->
-                        SegmentedButton(
-                            selected = format == fmt,
-                            onClick = { if (!exporting) format = fmt },
-                            shape = SegmentedButtonDefaults.itemShape(idx, formats.size),
-                            icon = {},
-                        ) {
-                            Text(
-                                text = stringResource(
+                // Format selection card
+                BookPanelCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BookChoiceTiles(
+                            options = listOf(BookExportFormat.Epub, BookExportFormat.Txt),
+                            selected = format,
+                            icon = { fmt ->
+                                if (fmt == BookExportFormat.Epub) XmIcons.Outlined.MenuBook else XmIcons.Outlined.FileOpen
+                            },
+                            label = { fmt ->
+                                stringResource(
                                     if (fmt == BookExportFormat.Epub) R.string.book_export_format_epub
                                     else R.string.book_export_format_txt,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = stringResource(
-                        if (format == BookExportFormat.Epub) R.string.book_export_epub_desc
-                        else R.string.book_export_txt_desc,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                if (exporting) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(
-                            progress = {
-                                if (progressTotal > 0) (progressDone.toFloat() / progressTotal).coerceIn(0f, 1f) else 0f
+                                )
                             },
-                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                            enabled = !exporting,
+                            onSelect = { format = it },
                         )
                         Text(
-                            text = stringResource(R.string.book_export_progress, progressDone, progressTotal),
-                            style = MaterialTheme.typography.labelMedium,
+                            text = stringResource(
+                                if (format == BookExportFormat.Epub) R.string.book_export_epub_desc
+                                else R.string.book_export_txt_desc,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (exporting) {
+                            val exportFraction = if (progressTotal > 0) {
+                                (progressDone.toFloat() / progressTotal).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            BookPillProgress(progress = exportFraction, height = 5.dp)
+                            Text(
+                                text = stringResource(R.string.book_export_progress, progressDone, progressTotal),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
@@ -577,7 +606,8 @@ internal fun BookExportSheet(
                         }
                     },
                     enabled = !exporting && cachedIndices.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = if (cachedIndices.isEmpty()) {
@@ -588,7 +618,7 @@ internal fun BookExportSheet(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
         }
     }
 }

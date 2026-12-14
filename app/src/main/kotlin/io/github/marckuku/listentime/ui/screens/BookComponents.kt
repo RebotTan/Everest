@@ -5,6 +5,8 @@ package io.github.marckuku.listentime.ui.screens
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -14,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,19 +35,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -65,11 +74,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -289,13 +300,13 @@ internal fun BookSwitchSourceSheet(
         }
     }
 
-    XmSheet(onDismissRequest = onDismiss) {
+    BookPanelSheet(onDismiss = onDismiss) {
         val supporting = if (candidates.isNotEmpty()) {
             "${book.name} · ${stringResource(R.string.book_search_source_count, candidates.size)}"
         } else {
             book.name
         }
-        BookSheetHeader(
+        BookCompactHeader(
             title = stringResource(R.string.book_switch_source),
             supporting = supporting,
             action = {
@@ -311,80 +322,101 @@ internal fun BookSwitchSourceSheet(
                 }
             },
         )
-        if (searching || switching) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-            )
-        }
-        if (!searching && candidates.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 44.dp, horizontal = 24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.book_switch_source_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (searching || switching) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape),
+                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp),
-                contentPadding = PaddingValues(vertical = 4.dp),
-            ) {
-                items(candidates, key = { "${it.origin}|${it.bookUrl}" }) { item ->
-                    val isCurrent = item.origin == book.origin && item.bookUrl == book.bookUrl
-                    val sub = item.latestChapterTitle?.takeIf { it.isNotBlank() }
-                        ?: item.author.takeIf { it.isNotBlank() }
-                    ListItem(
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                            .clip(MaterialTheme.shapes.large)
-                            .background(if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                            .clickable(enabled = !switching && !isCurrent) { onSelect(item) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        supportingContent = sub?.let {
-                            {
-                                Text(
-                                    text = it,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                        trailingContent = {
-                            when {
-                                isCurrent -> Icon(
-                                    XmIcons.Outlined.Check,
-                                    contentDescription = stringResource(R.string.book_switch_source_current),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                switching -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                else -> Icon(
-                                    XmIcons.Outlined.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        },
+            if (!searching && candidates.isEmpty()) {
+                BookPanelCard {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = item.originName,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = stringResource(R.string.book_switch_source_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            } else {
+                BookPanelCard(contentPadding = PaddingValues(vertical = 6.dp)) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                    ) {
+                        items(candidates, key = { "${it.origin}|${it.bookUrl}" }) { item ->
+                            val isCurrent = item.origin == book.origin && item.bookUrl == book.bookUrl
+                            val sub = item.latestChapterTitle?.takeIf { it.isNotBlank() }
+                                ?: item.author.takeIf { it.isNotBlank() }
+                            val colors = MaterialTheme.colorScheme
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isCurrent) colors.primaryContainer.copy(alpha = 0.72f) else Color.Transparent)
+                                    .clickable(enabled = !switching && !isCurrent) { onSelect(item) }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = item.originName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isCurrent) colors.onPrimaryContainer else colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (sub != null) {
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isCurrent) colors.onPrimaryContainer.copy(alpha = 0.76f) else colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                when {
+                                    isCurrent -> Icon(
+                                        XmIcons.Outlined.Check,
+                                        contentDescription = stringResource(R.string.book_switch_source_current),
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    switching -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    else -> Icon(
+                                        XmIcons.Outlined.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            if (item != candidates.lastOrNull()) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    color = colors.outlineVariant.copy(alpha = 0.35f),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -447,6 +479,175 @@ internal fun BookSheetHeader(
 ) {
     Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
         SheetHeader(title, supporting, action)
+    }
+}
+
+/**
+ * Unified tinted bottom sheet matching [BookReaderSettingsSheet]'s layered surface aesthetic.
+ */
+@Composable
+internal fun BookPanelSheet(
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    XmSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        content = content,
+    )
+}
+
+/**
+ * Clean surface card inside [BookPanelSheet], mirroring `SheetSectionCard` in reader settings.
+ */
+@Composable
+internal fun BookPanelCard(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.surface,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = color,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(contentPadding), content = content)
+    }
+}
+
+/**
+ * Compact, well-proportioned header for book management sheets.
+ */
+@Composable
+internal fun BookCompactHeader(
+    title: String,
+    supporting: String? = null,
+    action: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!supporting.isNullOrBlank()) {
+                Text(
+                    text = supporting,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        action()
+    }
+}
+
+/**
+ * Smooth rounded pill progress bar without Material 3's stop-indicator dot, matching [ReaderSlider]'s track.
+ */
+@Composable
+internal fun BookPillProgress(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 5.dp,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = color.copy(alpha = 0.15f),
+) {
+    val context = LocalContext.current
+    val animationsEnabled = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+    val clamped = progress.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "book_pill_progress",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(CircleShape)
+            .background(trackColor),
+    ) {
+        if (animated > 0.002f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animated)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(color),
+            )
+        }
+    }
+}
+
+/**
+ * Tonal rounded tile selector matching `ReaderChoices` in reader settings (no harsh borders).
+ */
+@Composable
+internal fun <T> BookChoiceTiles(
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    icon: ((T) -> ImageVector)? = null,
+    enabled: Boolean = true,
+    onSelect: (T) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (option in options) {
+            val active = option == selected
+            val foreground = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(if (active) colors.primaryContainer else colors.surfaceContainer)
+                    .selectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
+                    .heightIn(min = 50.dp)
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            ) {
+                if (icon != null) {
+                    Icon(icon(option), contentDescription = null, modifier = Modifier.size(20.dp), tint = foreground)
+                }
+                Text(
+                    text = label(option),
+                    color = foreground,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
 

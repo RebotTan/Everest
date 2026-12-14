@@ -79,7 +79,6 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmMenu
@@ -314,32 +313,48 @@ fun BookSourcesScreen(
     }
 
     if (showImportSheet) {
-        XmSheet(onDismissRequest = { showImportSheet = false }) {
-            BookSheetHeader(title = stringResource(R.string.book_source_import_title))
-            SourceImportActionRow(
-                icon = XmIcons.Outlined.FileOpen,
-                label = stringResource(R.string.book_sources_import_file),
-                onClick = {
-                    showImportSheet = false
-                    filePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
-                },
-            )
-            SourceImportActionRow(
-                icon = XmIcons.Outlined.Link,
-                label = stringResource(R.string.book_sources_import_url),
-                onClick = {
-                    showImportSheet = false
-                    showUrlDialog = true
-                },
-            )
-            SourceImportActionRow(
-                icon = XmIcons.Outlined.ContentPaste,
-                label = stringResource(R.string.book_sources_import_paste),
-                onClick = {
-                    showImportSheet = false
-                    showPasteDialog = true
-                },
-            )
+        BookPanelSheet(onDismiss = { showImportSheet = false }) {
+            BookCompactHeader(title = stringResource(R.string.book_source_import_title))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                BookPanelCard(contentPadding = PaddingValues(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SourceImportTile(
+                            icon = XmIcons.Outlined.FileOpen,
+                            label = stringResource(R.string.book_sources_import_file),
+                            onClick = {
+                                showImportSheet = false
+                                filePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        SourceImportTile(
+                            icon = XmIcons.Outlined.Link,
+                            label = stringResource(R.string.book_sources_import_url),
+                            onClick = {
+                                showImportSheet = false
+                                showUrlDialog = true
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        SourceImportTile(
+                            icon = XmIcons.Outlined.ContentPaste,
+                            label = stringResource(R.string.book_sources_import_paste),
+                            onClick = {
+                                showImportSheet = false
+                                showPasteDialog = true
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -468,23 +483,32 @@ fun BookSourcesScreen(
 }
 
 @Composable
-private fun SourceImportActionRow(
+private fun SourceImportTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.medium)
+            .background(colors.surfaceContainer)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+            .heightIn(min = 66.dp)
+            .padding(vertical = 12.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-            Icon(icon, contentDescription = null, modifier = Modifier.padding(10.dp).size(22.dp))
-        }
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
