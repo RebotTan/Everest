@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Listen Time · 界面设计样册 v3</title>
+<title>Listen Time · 界面设计样册 v3.1</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:var(--background,#fff);color:var(--foreground,#191b1c);font:14px/1.5 var(--font-sans,system-ui)}
@@ -71,12 +71,7 @@ footer{font-size:12px;color:var(--muted-foreground,#63686d);margin:10px 0 8px;di
 .nav svg{display:block;margin:auto}
 .active{background:var(--wash);color:var(--accentLT);font-weight:650!important}
 .cta{background:var(--accentLT);color:var(--paper);height:48px;border-radius:24px;font-size:16px;font-weight:610;padding:0 22px}
-.group{border-radius:18px;background:var(--paper);padding:0 16px;overflow:hidden}
-.group .item{min-height:52px}
 
-.group .item .grow>span{font-weight:450}
-.groupname{font-size:14px;color:var(--sub);margin:18px 0 8px 15px}
-.settings{background:var(--soft)}
 .switch{height:30px;width:50px;display:flex;align-items:center;padding:3px;border-radius:20px;background:var(--line)}
 .switch.on{justify-content:end;background:var(--accentLT)}
 .switch:after{content:"";border-radius:50%;background:white;width:24px;height:24px;box-shadow:0 1px 3px #0002}
@@ -112,9 +107,6 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 .guides .sheet:after{position:absolute;content:"";inset:0 19px;pointer-events:none;border-inline:1px dashed #2484ec99}
 .phone .filter{height:44px;background:var(--soft);border-radius:16px;padding:0 14px;color:var(--sub)}
 
-.phone .group .item{position:relative}
-.phone .group .item+.item:before{content:"";position:absolute;bottom:100%;left:0;right:0;height:1px;background:var(--line)}
-.phone .group .item:has(>.icon):before{left:36px}
 .phone .curr{font-size:27px;color:var(--ink)}
 
 /* The preview width changes layout before scaling to the chat column. */
@@ -183,16 +175,6 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 .song .comment i{background:#ffffff18}
 .phone .sheet{max-height:86%;background:var(--paper)}
 .phone .sheet .item{min-height:52px}
-.settings{background:var(--soft)}
-.phone .settingsList{padding:0 0 28px}
-.phone .group{padding:0 14px;flex-shrink:0;border-radius:20px}
-.phone .group .item{min-height:56px;gap:11px;padding-block:8px}
-.phone .group .item:before{left:0}
-.phone .group .item:has(.badge):before{left:43px}
-.phone .groupname{margin:22px 0 8px 6px;font-weight:600;font-size:14px}
-.phone .group .muted{font-size:15px}
-.badge{display:grid;place-items:center;width:32px;height:32px;color:white;border-radius:10px;flex-shrink:0}
-.phone .group .item:has(small:not(:empty)){min-height:68px}
 .item small:empty{display:none}
 .phone .pref{display:flex;gap:4px;padding:4px;background:var(--soft);border-radius:16px}
 .pref>button{flex:1;min-height:44px;font-size:15px;border-radius:13px}
@@ -204,7 +186,6 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 .phone .sheet .picks>*{font-size:15px}
 .source{display:flex;align-items:center;gap:4px;max-width:100%;margin:0;background:var(--soft);padding:0 12px;border-radius:16px;min-height:48px;font-size:15px}
 .source span{min-width:0;text-align:left;line-height:20px;flex:1}
-.phone .group .source{background:none;padding-inline:0}
 .phone .source+*{flex-shrink:0}
 .phone .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 12px;padding-top:14px}
 .phone .tile{min-width:0;overflow-wrap:anywhere;font-size:15px}
@@ -223,24 +204,17 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 .readDeck .slider{gap:6px}
 .phone .pageCover{margin:10px auto 14px;display:grid;justify-items:center;gap:6px}
 .phone .art+small{margin-top:6px}
-.phone .settingsList>.group:first-child{margin-top:12px}
 .phone .pageCover>.art{margin-bottom:8px}
 .narrow .now>.art{width:205px!important;height:205px!important}
 .narrow .song .now>.art{width:245px!important;height:245px!important}
 .phone .toast{font-size:13px;color:var(--sub);padding:8px 6px}
 .phone .scroll .item{padding-block:6px}
-.phone .group .item small{font-size:13px}
 .phone .veil{pointer-events:auto}
-.phone .group button.item{width:100%;text-align:left}
 .phone .switch{flex-shrink:0}
 .phone .caption{font-size:13px;line-height:20px;color:var(--sub);padding:8px 4px 2px}
 .sourceModes:empty{display:none}
 .sourceModes{margin-bottom:10px}
 
-.phone .settingsList.padNav{padding-bottom:94px}
-.phone .settingsList.padNav .group .item{min-height:52px}
-.phone .settingsList.padNav .field{padding:10px 0}
-.phone .settingsList.padNav .groupname{margin:16px 0 6px 4px}
 .phone .strip.major{gap:24px}
 .phone .strip.major>*{font-size:21px;letter-spacing:-.3px;font-weight:580}
 .phone .strip.major .chosen{font-weight:720}
@@ -255,22 +229,15 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 .phone .strip.filters{mask-image:linear-gradient(to right,#000 96%,transparent)}
 .phone .tiles button{min-height:48px}
 .phone .filter.row{padding-right:8px}
-.phone .settingsList .group .item .grow span{font-weight:480}
 .phone .now .tool{margin:0 6px 6px}
 .phone .now .hero{flex-shrink:1;aspect-ratio:1;object-fit:contain}
 
 .phone .comment i{color:var(--sub)}
 
-.phone .settingsList.padNav .field{padding:8px 0}
-.phone .settingsList.padNav .group .item{min-height:50px}
-.phone .settingsList.padNav .groupname{margin:12px 0 4px}
-.phone .settingsList.padNav>.group:first-child{margin-top:6px}
 .phone .slides .strip:not(.filters){gap:16px}
 .phone .readDeck .strip{gap:8px}
-.phone .scroll .group .item>.grow{text-align:left}
 .phone .strip.major{min-width:0}
 .phone .strip.major button{font-size:22px}
-.phone .group .item .grow>span{font-weight:470}
 .phone .strip.major button:not(.chosen){font-size:18px}
 .phone .slides .now .action button{width:48px}
 .phone .sheet .slider button{min-width:48px;height:48px}
@@ -288,11 +255,117 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 .phone .strip{user-select:none}
 .phone .scroll .art:not(.hero){box-shadow:none}
 .phone .grid .hero{box-shadow:0 3px 10px #11223514}
-.phone .settingsList.padNav .pref>button{min-height:48px}
-.phone .settingsList.padNav .field{padding:6px 0}
 
+/* Settings share one surface. Keep the art behind the title, away from controls. */
+.phone.settings{
+ --mist:#d6faf1;--air:#e2eaff;--sub:#606c78;--line:#e4e9ed;--soft:#f0f4f6;
+ --glass:#ffffffc9;--rim:#fffffff2;--ink:#182331;--accentLT:#006d64;
+ background:radial-gradient(ellipse 82% 188px at 102% 0%,var(--air),transparent),
+ radial-gradient(ellipse 92% 196px at 32% -4%,var(--mist),transparent),var(--paper)
+}
+.night .phone.settings{--ink:#f4f8fb;--air:#242946;--mist:#103635;--glass:#28343de6;--rim:#ffffff29;--sub:#b2c0ca;--soft:#212a31;--line:#2b373f;--accentLT:#87ead7}
+.night .phone.settings:has(.black){background:var(--paper);--paper:black;--mist:black;--air:black}
+.night .phone.settings:has(.black) .ripple{display:none}
+.settings .viewport,.settings .status{position:relative;z-index:1}
+.settings .viewport{position:static}
+.settings .ripple{position:absolute;pointer-events:none;width:100%;height:152px;top:-10px;left:0;opacity:.87}
+.settings .ripple.subwave{opacity:.72;top:-26px}
+.night .settings .ripple{opacity:.23}
+.settings .topline{position:relative;display:flex;align-items:center;gap:14px;min-height:74px;flex-shrink:0}
+.settings .topline h2{font-size:26px}
+.settings .ltglass,.settings .bottom .frost{background:linear-gradient(140deg,var(--rim),transparent 58%),var(--glass);border:1px solid var(--rim);box-shadow:0 3px 11px #11324312,0 1px 3px #17364609,inset 0 0 0 1px #46668a08}
+.settings .topline button{width:48px;height:48px;border-radius:50%;display:grid;place-items:center}
+.settings .topline button svg{margin-right:2px}
+.settings .bottom .frost{background-color:color-mix(in srgb,var(--paper) 96%,transparent)}
+.settings .settingsList{position:relative;isolation:isolate;padding:0 0 24px}
+.settings .settingsList.padNav{padding-bottom:100px}
+.settings .portals{display:grid;grid-template-columns:repeat(3,1fr);margin:8px 0 22px}
+.portals button{display:grid;justify-items:center;gap:7px;font-weight:590;font-size:16px;padding:6px 0}
+.portalArt{width:80px;height:76px;filter:drop-shadow(0 7px 5px #1534431c)}
+.settings button:active{opacity:.68}
+.settings button:focus-visible{outline-offset:-3px;border-radius:14px}
+.settings .setrow{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;text-align:left;font-size:16px;font-weight:400;padding:9px 0;overflow-wrap:anywhere}
+.setrow .grow small{display:block;margin-top:3px;font-weight:400}
+.setrow .end{display:flex;gap:5px;align-items:center;justify-content:flex-end;color:var(--sub);font-size:15px;max-width:51%;font-weight:400;text-align:right;font-variant-numeric:tabular-nums}
+.setrow .end .icon{color:var(--sub)}
+.setrow .end .accent{font-weight:560}
+.setrow .lineIcon{width:25px;display:grid;place-items:center;color:var(--ink)}
+.setrow .switch{width:48px;height:28px;background:color-mix(in srgb,var(--sub) 34%,var(--paper))}
+.setrow .switch:after{width:22px;height:22px}
+.setrow .switch.on{background:var(--accentLT)}
+.night .setrow .switch.on:after{background:var(--paper)}
+.settings .setrow:has(.grow small){min-height:68px}
+.settings .launch{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 24px;font-weight:500}
+.choiceBar{display:flex;align-items:stretch;padding:3px;border-radius:22px;background:var(--soft)}
+.choiceBar button{min-width:48px;min-height:48px;flex:1;font-size:15px;position:relative;isolation:isolate;color:var(--sub)}
+.launch .choiceBar{width:61%;min-width:192px}
+.choiceBar button[aria-pressed=true]{color:var(--accentLT);font-weight:650}
+.choiceBar button[aria-pressed=true]:before{position:absolute;inset:1px 0;content:"";background:var(--glass);border-radius:19px;border:1px solid var(--rim);box-shadow:0 2px 6px #1225381a;z-index:-1}
+.settings .separate{height:1px;background:var(--line);margin:16px 0}
+.settings .indexList .setrow{min-height:60px;font-size:17px;gap:15px}
+.settings .indexList+.separate{margin:13px 0}
+.settings .sectionTitle{font-size:20px;line-height:28px;font-weight:650;margin:22px 0 6px}
+.settings .settingsList>.sectionTitle:first-child{margin-top:10px}
+.settings .meter{flex-direction:column;align-items:stretch;gap:10px;min-height:74px}
+.meterTrack{background:var(--line);border-radius:6px;height:6px;overflow:hidden}
+.meterTrack>div{height:100%;border-radius:6px;background:var(--accentLT)}
+.settings .userpic{width:46px;height:46px;border-radius:50%;overflow:hidden}
+.settings .userpic .art{border-radius:0}
+.settings .account{font-size:17px;font-weight:620}
+.settings .quick{display:flex;align-items:center;justify-content:space-between;color:var(--sub);font-size:14px;min-height:48px;gap:8px;text-align:left;width:100%}
+.settings .quick .accent{flex-shrink:0;font-weight:550}
+.settings .quality{margin:18px 0 25px;display:grid;gap:12px;font-weight:530}
+.settings .paperLink{display:flex;gap:14px;align-items:center;line-height:1.5;width:100%;text-align:left;margin:12px 0}
+.paperLink .sampleText{border-radius:6px 10px 10px 6px;padding:8px 11px 8px 14px;box-shadow:inset 3px 0 #af876a3d,inset 5px 0 #fff6;font-family:serif}
+.settings .sampleThemes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0 14px}
+.sampleThemes button{font-size:14px;color:var(--sub)}
+.sampleThemes button[aria-pressed=true]{font-weight:650;color:var(--accentLT)}
+.sampleThemes button[aria-pressed=true] .miniScene{outline:2px solid var(--accentLT);outline-offset:2px}
+.miniScene{border-radius:13px;overflow:hidden;display:flex;height:86px;margin:0 3px 9px;position:relative;border:1px solid var(--line)}
+.miniScene>svg{position:absolute;width:100%;height:100%;left:0;top:0}
+.paletteGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px 4px;margin:6px 0 18px}
+.paletteGrid button{font-size:13px;display:grid;justify-items:center;gap:6px;min-height:60px;padding:6px 0}
+.paletteGrid button:disabled{opacity:.5}
+.paletteGrid i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;color:white}
+.paletteGrid button[aria-pressed=true] i{outline:2px solid var(--ink);outline-offset:3px}
+.settings .floatMenu{position:absolute;z-index:9;background:var(--frost);box-shadow:0 12px 44px #0a19292b,0 2px 10px #1222380c;border:1px solid var(--rim);padding:8px 16px;border-radius:22px;max-height:75%;overflow:auto}
+.settings .floatMenu .setrow{min-height:48px}
+.settings .dialog{z-index:10;max-height:82%;overflow:auto}
+.settings .dialog button{min-height:48px;min-width:48px;font-weight:600}
+.settings .veil{z-index:9}
+.settings .dialog small{margin:14px 0 20px}
+.settings .dialog .actions{justify-content:flex-end;gap:28px}
+.settings .dialog .danger,.settings .danger{color:var(--error)}
+.settings .peek{padding:16px;background:var(--soft);border-radius:14px}
+.settings .dialog input[type=range]{width:100%;height:48px;accent-color:var(--accentLT);margin:0}
+.settings .dialog .picks{margin:0;display:flex;gap:0}
+.settings .dialog .picks button{min-width:48px;flex:1;font-size:14px;padding:0}
+.settings .dialog .picks button[aria-pressed=true]{color:var(--accentLT);text-decoration:underline}
+
+.settings .account .setrow{font-size:17px;font-weight:570}
+.settings .setrow[aria-checked=true][role=menuitemradio] .end,.settings [role=menuitemradio][aria-checked=true]{color:var(--accentLT);font-weight:620}
+.settings .setrow[aria-checked=true][role=menuitemradio] .end svg{color:inherit}
+.settings .setrow[role=menuitemradio]:focus-visible{outline-offset:2px}
+.settings .prefOverlay button:disabled{opacity:.55}
+.settings .dialog .picks button{background:none}
+.settings .prefSheet{left:8px;right:8px;bottom:24px;top:auto;transform:none;border-radius:28px;padding:22px 20px 16px}
+.settings .prefSheet .setrow{min-height:50px}
+.settings .prefSheet .separate{margin:6px 0}
+.settings .dialog .setrow:disabled{opacity:.54}
+.settings .setrow:disabled{opacity:.55}
+.settings .setrow[role=menuitemradio]:focus-visible{outline:2px solid var(--accentLT)}
+.settings .choiceBar button[aria-pressed=true]:before{border-radius:18px}
+.settings .prefSheet .picks button:disabled{opacity:.4}
+.settings .floatMenu{background:linear-gradient(155deg,var(--glass),transparent),var(--frost)}
+.settings .setrow .end:has(.switch){flex-shrink:0}
+
+.settings .settingsList.hasMini{padding-bottom:166px}
+.settings .settingsList.withMini{padding-bottom:96px}
+.settings .bottom .item{min-height:60px}
+.settings .bottom .item.frost{min-height:60px!important}
+#states .previewMode{margin-left:auto}
 </style>
-<header><strong>Listen Time　<span style="font-weight:400">界面样册 · 03</span></strong>
+<header><strong>Listen Time　<span style="font-weight:400">界面样册 · 03.1</span></strong>
 <div class="modes"><button id="width" aria-pressed="false">360 窄屏</button><button id="guide" aria-pressed="false">对齐线</button><button id="dark" aria-pressed="false">深色</button><button id="gray" aria-pressed="false">灰度检查</button></div></header>
 <nav class="tabs" aria-label="场景"></nav>
 <div id="note"></div>
@@ -300,6 +373,79 @@ input[type=range]{width:100%;min-width:0;flex:1;margin:0;accent-color:var(--acce
 <main id="panes"></main>
 <footer>布局样稿 · 虚构数据 · 仅示范上方说明的交互<span style="flex:1"></span><button id="prev">上一组</button><button id="next">下一组</button></footer>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<!-- Original settings illustrations. Gradients and highlights are static. -->
+<linearGradient id="jade" x2=".8" y2=".9">
+ <stop stop-color="#e0fff7"/><stop offset=".25" stop-color="#6bdfd0"/><stop offset=".62" stop-color="#19b3a0"/><stop offset="1" stop-color="#007873"/>
+</linearGradient>
+<linearGradient id="velvet" x2=".28" y2="1">
+ <stop stop-color="#47c1b9"/><stop offset=".4" stop-color="#068c86"/><stop offset="1" stop-color="#094b54"/>
+</linearGradient>
+<g id="cushion">
+ <rect x="10" y="43" width="20" height="30" rx="10" fill="url(#jade)" stroke="#118a82" stroke-width=".65"/>
+ <path d="M12 58V53Q13 46 20 45" stroke="#d3fffa" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+ <rect x="19" y="40" width="16" height="37" rx="8" fill="url(#velvet)"/>
+ <rect x="22" y="40" width="13" height="36" rx="7" fill="url(#jade)"/>
+ <path d="M24 68V47Q24 42 29 42" stroke="white" stroke-linecap="round" opacity=".7" fill="none"/>
+</g>
+<symbol id="lt0" viewBox="0 0 96 90">
+ <g transform="rotate(-14 48 45)">
+  <path d="M16 53C5 -3 91 -3 80 53" fill="none" stroke="url(#velvet)" stroke-width="11"/>
+  <path d="M15 48C8 -4 88 -4 81 48" fill="none" stroke="url(#jade)" stroke-width="9"/>
+  <path d="M13 38C16 2 72 -4 83 34" fill="none" stroke="#edfffb" stroke-width="1.8" stroke-linecap="round"/>
+  <use href="#cushion" transform="rotate(-11 24 55)"/>
+  <use href="#cushion" transform="translate(96 0)scale(-1 1) rotate(-11 24 55)"/>
+ </g>
+</symbol>
+<linearGradient id="vinyl" x2=".67" y2=".9">
+ <stop stop-color="#151a30"/><stop offset=".41" stop-color="#555169"/><stop offset=".62" stop-color="#171627"/><stop offset="1" stop-color="#35324d"/>
+</linearGradient>
+<linearGradient id="sleeve" x2=".54" y2="1">
+ <stop stop-color="#ffe2b7"/><stop offset=".44" stop-color="#ff9f73"/><stop offset=".87" stop-color="#ef5075"/><stop offset="1" stop-color="#c83365"/>
+</linearGradient>
+<symbol id="lt1" viewBox="0 0 96 90">
+ <g transform="rotate(-11 48 45)">
+  <circle cx="60" cy="43" r="32" fill="url(#vinyl)" stroke="#211f35"/>
+  <path d="M60 43L91 34A32 32 0 0 0 80 18ZM60 43L30 52A32 32 0 0 0 40 67Z" fill="white" opacity=".16"/>
+  <g stroke="#f1deff" fill="none" stroke-width=".65" opacity=".32"><circle cx="60" cy="43" r="29"/><circle cx="60" cy="43" r="26"/><circle cx="60" cy="43" r="23"/><circle cx="60" cy="43" r="19"/></g>
+  <circle cx="60" cy="43" r="13" fill="#ff8573"/><circle cx="60" cy="43" r="3.5" fill="#282033"/>
+  <rect x="6" y="14" width="53" height="61" rx="6" fill="#c63961"/>
+  <rect x="6" y="13" width="53" height="60" rx="6" fill="url(#sleeve)" stroke="#fff" stroke-opacity=".54"/>
+  <circle cx="37" cy="35" r="11" fill="#fff3d0"/>
+  <path d="M6 40Q19 33 33 46T59 48V67Q59 73 53 73H12Q6 73 6 67Z" fill="#f85859" opacity=".85"/>
+  <path d="M6 60Q27 58 36 46T59 36V67Q59 73 53 73H12Q6 73 6 67Z" fill="#cd275b" opacity=".69"/>
+  <path d="M6 62Q29 48 59 65V67Q59 73 53 73H12Q6 73 6 67Z" fill="#812e68" opacity=".64"/>
+  <path d="M8 49V20Q8 15 14 15H47" stroke="white" opacity=".65" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+ </g>
+</symbol>
+<linearGradient id="binding" x2=".77" y2="1">
+ <stop stop-color="#a6d9ff"/><stop offset=".45" stop-color="#6e9afa"/><stop offset="1" stop-color="#4947c5"/>
+</linearGradient>
+<linearGradient id="leaf">
+ <stop stop-color="#fcfbff"/><stop offset=".55" stop-color="#eff3ff"/><stop offset="1" stop-color="#b3c7f6"/>
+</linearGradient>
+<symbol id="lt2" viewBox="0 0 96 90">
+ <g transform="rotate(10 48 45)">
+  <path d="M6 23Q6 18 12 18H84Q90 18 90 23V70Q90 75 85 75H56Q48 82 40 75H11Q6 75 6 70Z" fill="url(#binding)"/>
+  <path d="M10 21Q34 15 48 26Q62 15 86 21V71Q69 68 48 75Q27 68 10 71Z" fill="#b2c6ff"/>
+  <path d="M12 17Q33 10 48 24Q63 10 84 17V68Q62 64 48 74Q34 64 12 68Z" fill="#dbe6ff"/>
+  <path d="M15 13Q33 8 48 23V73Q35 60 15 64Z" fill="url(#leaf)" stroke="#a9c7fc" stroke-width=".8"/>
+  <path d="M48 23Q63 8 81 13V64Q61 60 48 73Z" fill="url(#binding)" stroke="white" stroke-width=".8"/>
+  <path d="M58 18V45L63 40L68 43V13Z" fill="#ffcc76"/>
+  <path d="M22 28Q32 27 40 33M22 36Q32 35 40 41M22 44Q29 43 35 46" stroke="#789ce2" stroke-width="2" fill="none" stroke-linecap="round"/>
+ </g>
+</symbol>
+<linearGradient id="tide" x1=".2" y1=".6" x2=".84" y2=".1">
+ <stop stop-color="#2de0bb" stop-opacity="0"/><stop offset=".38" stop-color="#50cbbb" stop-opacity=".22"/><stop offset=".63" stop-color="#87b5ea" stop-opacity=".29"/><stop offset="1" stop-color="#9986fb" stop-opacity=".09"/>
+</linearGradient>
+<linearGradient id="facet" x1=".35" y1=".92" x2=".54" y2=".13">
+ <stop stop-color="white" stop-opacity="0"/><stop offset=".27" stop-color="white" stop-opacity=".12"/><stop offset=".62" stop-color="white" stop-opacity=".87"/><stop offset="1" stop-color="#65a3ff" stop-opacity=".1"/>
+</linearGradient>
+<symbol id="ripple" viewBox="0 0 390 165" preserveAspectRatio="none">
+ <path d="M134 142 C266 119 196 1 348 -35L455 44Q316 160 134 142Z" fill="url(#tide)"/>
+ <path d="M142 125 C244 132 252 47 422 28L407 88C320 34 265 157 142 125Z" fill="url(#facet)"/>
+ <path d="M129 129 C242 147 259 59 410 28" stroke="url(#facet)" stroke-width="2" fill="none"/>
+</symbol>
+
 <!-- Material Symbols Rounded from ui/icons/XmIcons.kt (Google, Apache-2.0). -->
 <path id="MusicNote" d="M302.19-184.89q-41.03-41.03-41.03-98.96 0-57.92 41.12-98.96 41.12-41.03 98.87-41.03 23 0 43.08 6.84 20.08 6.85 36.92 20.54V-780q0-15.36 10.44-25.76 10.44-10.39 25.88-10.39h145.25q15.43 0 25.78 10.39 10.34 10.4 10.34 25.76v58.46q0 15.37-10.39 25.76-10.39 10.39-25.76 10.39H541.15v401.54q0 57.75-41.04 98.88-41.03 41.12-98.96 41.12-57.92 0-98.96-41.04Z"/>
 <path id="Palette" d="M479.23-100q-77.77 0-146.92-29.96-69.16-29.96-120.77-81.58-51.62-51.61-81.58-120.96T100-480q0-79.15 30.77-148.5t83.58-120.65q52.8-51.31 123.54-81.08Q408.62-860 488.77-860q75 0 142.15 25.58 67.16 25.58 117.96 70.81 50.81 45.23 80.96 107.5Q860-593.85 860-521.08q0 103.85-61.73 162.46Q736.54-300 640-300h-72.46q-17.08 0-27.31 11.15Q530-277.69 530-262.46q0 18.54 15 38.54T560-178q0 39.61-21.92 58.81Q516.15-100 479.23-100Zm.77-380Zm-184.31 15.69Q310-478.62 310-500q0-21.38-14.31-35.69Q281.38-550 260-550q-21.38 0-35.69 14.31Q210-521.38 210-500q0 21.38 14.31 35.69Q238.62-450 260-450q21.38 0 35.69-14.31Zm120-160Q430-638.62 430-660q0-21.38-14.31-35.69Q401.38-710 380-710q-21.38 0-35.69 14.31Q330-681.38 330-660q0 21.38 14.31 35.69Q358.62-610 380-610q21.38 0 35.69-14.31Zm200 0Q630-638.62 630-660q0-21.38-14.31-35.69Q601.38-710 580-710q-21.38 0-35.69 14.31Q530-681.38 530-660q0 21.38 14.31 35.69Q558.62-610 580-610q21.38 0 35.69-14.31Zm120 160Q750-478.62 750-500q0-21.38-14.31-35.69Q721.38-550 700-550q-21.38 0-35.69 14.31Q650-521.38 650-500q0 21.38 14.31 35.69Q678.62-450 700-450q21.38 0 35.69-14.31ZM479.23-160q9.77 0 15.27-4.81T500-178q0-14-15-31.46t-15-54.69q0-42.77 29-69.31T570-360h70q70.62 0 115.31-41.38Q800-442.77 800-521.08q0-121.38-93.08-200.15Q613.85-800 488.77-800q-137.15 0-232.96 93T160-480q0 133 93.5 226.5T479.23-160Z"/>
@@ -408,7 +554,6 @@ const heading=(t,r=circle('Search'))=>wrap('head between',`<h1>${t}</h1>`+r)
 const segment=(t,r=chevron)=>wrap('seg between',`<h3>${t}</h3>`+r)
 const track=(p)=>wrap('track',wrap('','',`width:${p}%`))
 const item=(lead,t,sub='',tail='',s='')=>wrap('item',lead+stack(t,sub)+tail,s)
-const group=(t,n='')=>(n?wrap('groupname',n):'')+wrap('group',t)
 const jump=(label,val='',n='')=>item(n?icon(n):'',label,'',row(`<small>${val}</small>`+chevron,'gap:3px;color:var(--sub)'))
 const shade=wrap('veil','')
 const sheet=(name,t,withShade=true,close='Close')=>(withShade?shade:'')+wrap('sheet',wrap('sheetTitle between',`<h3>${name}</h3>`+circle(close))+t)
@@ -531,16 +676,10 @@ function bindDecks(){
   }
  })
 }
-function jumps(t,v='',symbol='',code=''){
- const n=symbol?badge(symbol):''
- const html=n+stack(t,'')+wrap('value',v+chevron)
- return code?btn(html,code,'item'):wrap('item',html)
-}
+const jumps=(t,v='')=>wrap('item',stack(t,'')+wrap('value',v+chevron))
 const setting=(t,v)=>item('',t,'',wrap('value',v+icon('KeyboardArrowDown',17)))
 const toggle=(t,on=false,hint='')=>item('',t,hint,wrap('switch'+(on?' on':''),''))
-const jumpGroup=(t,body)=>group(body,t)
 const muted=v=>wrap('muted',v)
-const badge=n=>wrap('badge',icon(n,21),`background:${({Headphones:'#187e77',MusicNote:'#d14762',MenuBook:'#bd6b23',Download:'#2876bd',Color:'#7959bf',Language:'#326e9c',Cloud:'#4a7188',Info:'#606f84',Tune:'#697989',Person:'#157775',LibraryBooks:'#368670'})[n]||'#686d80'}`)
 const pickSeg=(key,labels)=>wrap('pref',labels.map((n,i)=>btn(n,`choose('${key}',${i})`,i===(positions[key]||0)?'picked':'')).join(''))
 const blank=(name,desc,cta='')=>wrap('center stack',icon(name,46)+`<h3 style="margin:16px 0 4px">${desc}</h3>`+(cta?wrap('cta center',cta,'margin-top:16px'):''),'height:390px')
 const controls=(song=false)=>{
@@ -731,37 +870,248 @@ function queue(){
  chapters.map((t,i)=>item(i===2?icon('Equalizer',22):wrap('muted',String(i+1).padStart(2,'0'),'width:22px'),t,'',`<small>${23+i}:00</small>`,'min-height:58px;'+(i==2?'color:var(--accentLT)':''))).join(''))
 }
 
-function me(){
- return heading('我的','')+scroll(wrap('group',wrap('field',between('<b>内容偏好</b><small>默认打开</small>','margin-bottom:8px')+pickSeg('pref',['听书','音乐','读书'])),'margin-bottom:16px')+group(jumps('听书设置','','Headphones',`setRight(0)`)+jumps('音乐设置','','MusicNote',`setRight(1)`)+jumps('读书设置','','MenuBook',`setRight(2)`))+
- jumpGroup('通用',jumps('下载管理','','Download')+jumps('外观','','Color',`setRight(3)`)+item(badge('Language'),'语言','',wrap('value','简体中文'+icon('KeyboardArrowDown',17))))+
- wrap('',group(jumps('备份与恢复','','Cloud')+jumps('关于','','Info')),'margin:16px 0'),'padNav settingsList')+nav(4)
-}
 const back=t=>toolbar(t,'ArrowBack','')
-const danger=t=>item('',`<span class="danger">${t}</span>`)
-function settings(){
- if(scenario===1)return back('音乐设置')+scroll(group(item(badge('MusicNote'),'插件','已安装 4 个',chevron))+
-  jumpGroup('音质',setting('默认播放音质','超高品质')+setting('下载音质','高品质'))+
-  jumpGroup('存储',item('','缓存空间','已用 384 MB，共 2 GB',chevron)),'settingsList')
- if(scenario===2)return bookSettings()
- if(scenario===3)return back('外观')+scroll(group(wrap('field',pickSeg('theme',['跟随系统','浅色','深色']))+toggle('纯黑',false,'深色主题下使用纯黑背景'))+
- jumpGroup('颜色',toggle('壁纸取色')+wrap('field',between('主题色'+muted('自定义 ›'))+wrap('tiles',['#31786a','#d24754','#008486','#3b79b7','#8351c4','#d27621','#c24385','#b98623','#768191'].map((c,i)=>center(i===0?icon('Check'):'',`background:${c};width:36px;height:36px;margin:auto;border-radius:50%;color:white`)).join(''),'grid-template-columns:repeat(5,1fr);margin-top:16px')))+
- jumpGroup('文字',jumps('字号','100%')),'settingsList')
- return back('听书设置')+scroll(group(item(badge('Person'),'喜马拉雅账号','主账号 · 海风',chevron)+toggle('上传收听进度',true,'同步到喜马拉雅账号'))+
- jumpGroup('播放',item('','剧集缓存','已用 238 MB，共 1 GB',chevron))+
- jumpGroup('语音转文字',toggle('无文稿时自动转文字',false,'前台听书时使用离线语音识别包')+item('','离线语音识别包','未下载',wrap('accent','下载'))+jumps('专辑角色词表','3 个专辑')+item('','已生成文稿','26 集 · 48 MB',wrap('accent','清理'))),'settingsList')
+Object.assign(outlines,{
+ Globe:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c-5.4 4-5.4 14 0 18 5.4-4 5.4-14 0-18Z',
+ About:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 16v-5M12 7.5v.2',
+ Contrast:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 3v18',
+ Archive:'M3 8h18V5q0-1-1-1H4Q3 4 3 5ZM4.5 8v10q0 2 2 2h11q2 0 2-2V8M10 12h4',
+ Mark:'M4 12l5 5L20 6'
+})
+const prefArt=i=>`<svg aria-hidden="true" class="portalArt" viewBox="0 0 96 90"><use href="#lt${i}"/></svg>`
+let indexOffset=0
+function returnToIndex(){
+ if(active===10)show('设置')
+ pick(0)
+ document.querySelector('.settingsList').scrollTop=indexOffset
+}
+const modeNames=['听书','音乐','读书'],themes=['跟随系统','浅色','深色']
+const prefs={
+ mini:false,language:1,upload:true,synced:false,auto:false,pack:0,docs:26,play:3,download:2,
+ episodes:2,songs:3,episodeMB:238,songMB:384,turn:0,volume:true,awake:false,fullscreen:true,
+ ahead:3,jobs:2,chapters:126,theme:0,black:false,wall:false,color:0,scale:100
+}
+const prefValues={
+ language:['跟随系统','简体中文','English'],turn:['覆盖','滑动','淡入','滚动','无动画'],
+ ahead:['关闭','后 1 章','后 3 章','后 5 章','后 10 章','后 20 章'],jobs:['1 章','2 章','4 章','6 章','8 章'],
+ quality:['低品质','标准','高品质','超高品质'],limits:['256 MB','512 MB','1 GB','2 GB','4 GB']
+}
+const paletteNames=['默认','松绿','浅红','青绿','蓝色','紫色','橙色','粉色','黄色','自定义']
+const paletteHex=['#0e9f6e','#245c56','#e57373','#006a67','#295ea6','#7054a2','#9c4324','#994568','#b58900','#497aaf']
+const ruleLine=wrap('separate','')
+const sectionTitle=s=>`<h3 class="sectionTitle">${s}</h3>`
+const accentLabel=s=>`<span class="accent">${s}</span>`
+const nextMark=icon('ChevronRight',17)
+const wave=t=>`<svg aria-hidden="true" class="ripple ${t?'subwave':''}"><use href="#ripple" width="100%" height="100%"/></svg>`
+function indexHead(t=''){
+ return wave(t)+wrap('topline'+(prefs.black?' black':''),t?
+  `<button aria-label="返回我的" class="ltglass" onclick="returnToIndex()">${icon('ArrowBack')}</button><h2>${t}</h2>`:'<h1>我的</h1>')
+}
+function settingLine(label,end='',action='',sub='',lead='',attrs=''){
+ const tag=action?'button':'div'
+ return `<${tag} class="setrow" ${action?`onclick="${action}"`:''} ${attrs}>${lead}<span class="grow">${label}${sub?`<small>${sub}</small>`:''}</span><span class="end">${end}</span></${tag}>`
+}
+const selectLine=(t,key,lead='')=>settingLine(t,prefValues[key][prefs[key]]+icon('KeyboardArrowDown',16),`selectPref(this,'${key}')`,'',lead,`data-menu="${key}" aria-haspopup="menu"`)
+function prefSwitch(t,k,h=''){
+ return settingLine(t,wrap('switch'+(prefs[k]?' on':''),''),k==='upload'&&!prefs.upload?`askPref(this,'upload')`:`setPref('${k}',${!prefs[k]})`,h,'',`role="switch" aria-checked="${prefs[k]}" data-option="${k}"`)
+}
+const lineSymbol=n=>`<span class="lineIcon">${icon(n,23)}</span>`
+const choiceBar=(k,data,i)=>wrap('choiceBar',data.map((t,j)=>`<button aria-pressed="${i===j}" onclick="setPref('${k}',${j})">${t}</button>`).join(''))
+function me(){
+ const entry=(t,n,a='',v='')=>settingLine(t,v+nextMark,a,'',lineSymbol(n))
+ return indexHead()+scroll(
+  wrap('portals',modeNames.map((t,i)=>btn(prefArt(i)+t+'设置',`setRight(${i})`)).join(''))+
+  wrap('launch','启动时打开'+choiceBar('pref',modeNames,positions.pref||0))+
+  ruleLine+wrap('indexList',entry('外观','Contrast',`setRight(3)`,themes[prefs.theme])+selectLine('语言','language',lineSymbol('Globe'))+entry('下载管理','Download',`show('听过与下载');pick(1)`))+
+  ruleLine+wrap('indexList',entry('备份与恢复','Archive')+entry('关于','About')),'settingsList padNav'+(prefs.mini?' hasMini':''))+nav(4,prefs.mini)
+}
+function prefPage(title,x){return indexHead(title)+scroll(x,'settingsList'+(prefs.mini?' withMini':''))+(prefs.mini?navMini():'')}
+function meter(music){
+ const k=music?'songs':'episodes',used=prefs[music?'songMB':'episodeMB'],max=prefs[k]
+ const text=`${used} MB / ${prefValues.limits[max]}`
+ return `<button class="setrow meter" onclick="cachePrefs(this,'${k}')">${between((music?'缓存空间':'剧集缓存')+wrap('end',text+icon('KeyboardArrowDown',16)))}${wrap('meterTrack',wrap('','',`width:${Math.min(100,100*used/[256,512,1000,2000,4000][max])}%`))}</button>`
+}
+function listenPrefs(){
+ const pack=prefs.pack
+ return prefPage('听书设置',
+  wrap('account',settingLine('喜马拉雅账号',nextMark,'','主账号 · 海风',wrap('userpic',art(0,46))))+
+  prefSwitch('上传收听进度','upload',prefs.upload?'同步至播放所用的账号':'仍会读取云端进度用于续播')+
+  (prefs.upload?btn((prefs.synced?'进度已同步':'等待同步')+accentLabel('立即同步进度'),`setPref('synced',true)`,'quick'):'')+
+  ruleLine+meter(false)+ruleLine+sectionTitle('语音转文字')+
+  prefSwitch('无文稿时自动转文字','auto',pack===2?'前台听书时自动识别':'前台听书时识别，需下载语音包')+
+  settingLine('离线语音识别包',accentLabel(['下载','取消','删除'][pack]),`setPref('pack',${pack?0:1})`,['未下载 · 约 177 MB','下载中 · 38%','已下载 · 177 MB'][pack])+
+  settingLine('专辑角色词表','3 个专辑'+nextMark)+
+  settingLine('已生成文稿',prefs.docs?accentLabel('清理'):'',prefs.docs?`askPref(this,'docs')`:'',prefs.docs?'26 集 · 48 MB':'暂无'))
+}
+function musicPrefs(){
+ const quality=(t,k)=>wrap('quality',t+choiceBar(k,prefValues.quality,prefs[k]))
+ return prefPage('音乐设置',
+  settingLine('插件',`已启用 ${platforms.length} 个`+nextMark,`show('来源管理')`)+ruleLine+
+  quality('默认播放音质','play')+quality('下载音质','download')+ruleLine+meter(true))
 }
 function bookSettings(){
- return back('读书设置')+scroll(group(jumps('书源','已启用 4/6')+item('','朗读','系统语音 · 1.2×',chevron))+
- jumpGroup('阅读',jumps('主题与排版','米白 · 20 号字','',`show('阅读');pick(1)`)+setting('翻页方式','覆盖')+toggle('音量键翻页',true)+toggle('屏幕常亮')+toggle('全屏隐藏状态栏',true)+item('','恢复默认排版'))+
- jumpGroup('章节缓存',setting('预存后续章节','后 5 章')+setting('同时缓存章节数','3 章')+item('','已用空间','',muted('126 MB'))+danger('清理缓存')),'settingsList')
+ const name=['米白','浅色','护眼青','深灰','羊皮纸','柔黄','浅灰','纯黑'][paper]
+ const sample=`<span class="sampleText" style="font-size:${font}px;background:${colors[paper][0]};color:${colors[paper][1]}">春山</span>`
+ return prefPage('读书设置',settingLine('书源','已启用 4/6'+nextMark,`show('来源管理');pick(1)`)+
+  settingLine('朗读','系统语音 · 1.2×'+nextMark)+ruleLine+sectionTitle('阅读')+
+  btn(sample+wrap('grow','主题与排版'+`<small>${name} · ${font} 号字</small>`)+nextMark,`show('阅读');pick(1)`,'paperLink')+
+  selectLine('翻页方式','turn')+prefSwitch('音量键翻页','volume')+prefSwitch('屏幕常亮','awake')+prefSwitch('全屏隐藏状态栏','fullscreen')+
+  settingLine(accentLabel('恢复默认排版'),'',`font=19;refreshPrefs()`)+
+  ruleLine+sectionTitle('章节缓存')+selectLine('预存后续章节','ahead')+selectLine('同时缓存章节数','jobs')+
+  settingLine('已用空间',prefs.chapters+' MB')+settingLine('<span class="danger">清理缓存</span>','',`askPref(this,'chapters')`,'','',`data-clear="chapters" ${prefs.chapters?'':'disabled'}`))
 }
-function options(alert){
- const menu=wrap('frost', ['覆盖','滑动','淡入','滚动','无动画'].map((s,i)=>item('',s,'',i?'':icon('Check'),'min-height:48px;'+(i?'':'color:var(--accentLT)'))).join(''),'position:absolute;right:28px;top:378px;width:208px;padding:6px 16px;border-radius:20px;box-shadow:0 8px 38px #0d222b30')
- return bookSettings()+(alert?shade+wrap('dialog','<h3>清理所有章节缓存？</h3>'+wrap('muted','将移除所有书的离线章节。再次阅读时需要重新加载。','margin:14px 0 22px')+between('<b>取消</b><b style="color:var(--error)">清理缓存</b>','height:48px;justify-content:flex-end;gap:32px')):menu)
+function settings(){return [listenPrefs,musicPrefs,bookSettings,appearancePrefs][scenario]()}
+
+function themeScene(i){
+ const color=paletteHex[prefs.wall?4:prefs.color]
+ const pic=dark=>`<svg viewBox="0 0 96 84" preserveAspectRatio="none" style="background:${dark?'#1d2430':'#f4f8fb'};color:${dark?'#edf3ff':'#223041'};${i?'':`clip-path:inset(0 ${dark?'0 0 50%':'50% 0 0'})`}">
+  <rect x="10" y="12" width="38" height="6" rx="3" fill="currentColor"/>
+  <rect x="10" y="28" width="31" height="31" rx="6" fill="${color}"/>
+  <path d="M10 49L20 40L30 48L41 35V53Q41 59 35 59H16Q10 59 10 53" fill="white" opacity=".34"/>
+  <circle cx="31" cy="36" r="4" fill="white" opacity=".87"/>
+  <path d="M51 38H83M51 48H71" stroke="currentColor" opacity=".6" stroke-width="4" stroke-linecap="round"/>
+  <rect x="12" y="68" width="72" height="6" rx="3" fill="${color}" opacity=".36"/>
+  <rect x="12" y="68" width="24" height="6" rx="3" fill="${color}"/>
+ </svg>`
+ return wrap('miniScene',i?pic(i===2):pic(false)+pic(true))
+}
+function appearancePrefs(){
+ const modes=themes.map((t,i)=>`<button onclick="setPref('theme',${i})" aria-pressed="${i===prefs.theme}">${themeScene(i)}${t}</button>`).join('')
+ const colors=paletteNames.map((t,i)=>`<button ${prefs.wall?'disabled':''} aria-pressed="${!prefs.wall&&prefs.color===i}" onclick="${i===9?'customPref(this)':`setPref('color',${i})`}"><i style="background:${i===9&&prefs.color!==9?'conic-gradient(#f28691,#fdc46e,#43c1a0,#498cce,#9b60cb,#f28691)':paletteHex[i]}">${i===prefs.color&&!prefs.wall?icon('Mark',20):i===9?icon('Add',18):''}</i>${t}</button>`).join('')
+ return prefPage('外观',wrap('sampleThemes',modes)+prefSwitch('纯黑','black','深色主题下使用纯黑背景')+ruleLine+
+ sectionTitle('主题色')+prefSwitch('壁纸取色','wall',prefs.wall?'关闭后可手动选择颜色':'')+wrap('paletteGrid',colors)+
+ ruleLine+settingLine('应用字号',prefs.scale+'%'+nextMark,'sizePrefs(this)'))
+}
+let prefTimer
+function refreshPrefs(){
+ if(active===10){side=1;active=3;scenario=2}
+ const getLists=()=>[...document.querySelectorAll('.settingsList')]
+ const offsets=getLists().map(s=>s.scrollTop)
+ const focus=document.activeElement
+ const ix=[...document.querySelectorAll('.settingsList button')].indexOf(focus?.closest('.prefOverlay')?.origin||focus)
+ redraw()
+ getLists().forEach((s,i)=>s.scrollTop=offsets[i]||0)
+ if(ix>=0)document.querySelectorAll('.settingsList button')[ix]?.focus({preventScroll:true})
+}
+function setPref(k,v){
+ if(k==='pref')positions.pref=v
+ else prefs[k]=v
+ if(k==='upload'&&!v)prefs.synced=false
+ if(k==='pack'){
+  clearTimeout(prefTimer)
+  if(v===1)prefTimer=setTimeout(()=>{prefs.pack=2;if(active===3&&scenario===0&&!document.querySelector('.prefOverlay'))refreshPrefs()},3500)
+ }
+ if(k==='theme'){
+  const dark=v===2||(v===0&&matchMedia('(prefers-color-scheme:dark)').matches)
+  document.body.classList.toggle('night',dark)
+  el('dark').setAttribute('aria-pressed',dark)
+ }
+ refreshPrefs()
+}
+function closePref(p){
+ const layer=p.querySelector('.prefOverlay')
+ if(!layer)return
+ layer.remove()
+ p.querySelector('.viewport').inert=false
+ layer.origin?.focus({preventScroll:true})
+}
+function presentPref(b,content,isMenu=false,sheet=false){
+ const p=b.closest('.phone')
+ closePref(p)
+ const layer=document.createElement('div')
+ layer.className='prefOverlay'
+ layer.origin=b
+ layer.innerHTML=`<div class="veil" ${isMenu?'style="background:transparent"':''}></div><div class="${isMenu?'floatMenu':sheet?'dialog prefSheet':'dialog'}" role="${isMenu?'menu':'dialog'}" aria-label="${b.textContent.trim()}">${content}</div>`
+ p.append(layer)
+ p.querySelector('.viewport').inert=true
+ layer.querySelector('.veil').onclick=()=>closePref(p)
+ layer.onkeydown=e=>{if(e.key==='Escape')closePref(p)}
+ const surface=layer.lastElementChild
+ if(isMenu){
+  const h=surface.offsetHeight
+  const y=b.closest('.scroll').offsetTop+b.offsetTop-b.closest('.scroll').scrollTop
+  const top=y-h>58?y-h-4:y+b.offsetHeight+h<p.offsetHeight-28?y+b.offsetHeight+4:p.offsetHeight-24-h
+  surface.style.cssText=`width:212px;right:20px;top:${Math.max(50,top)}px`
+ }
+ if(active!==10)(surface.querySelector('[aria-checked=true]')||surface.querySelector('button:not(:disabled)'))?.focus({preventScroll:true})
+ return surface
+}
+const dismissPref=`closePref(this.closest('.phone'))`
+const actionsPref=(t,action,risk=false)=>wrap('actions row',btn('取消',dismissPref)+btn(t,action,risk?'danger':'accent'))
+const prefChoices=(k,data)=>data.map((t,i)=>settingLine(t,i===prefs[k]?icon('Mark',20):'',`setPref('${k}',${i})`,'','',`role="menuitemradio" aria-checked="${i===prefs[k]}"`)).join('')
+function selectPref(b,k){
+ const choices=prefChoices(k,prefValues[k])
+ if(prefValues[k].length>5)presentPref(b,between('<h3>预存后续章节</h3>'+btn('关闭',dismissPref,'accent'))+choices,false,true)
+ else presentPref(b,choices,true)
+}
+function askPref(b,k){
+ const [title,info,ok]={
+  chapters:['清理所有章节缓存？','将移除所有书的离线章节。再次阅读时需要重新加载。','清理缓存'],
+  docs:['清理已生成文稿？','将移除 26 集文稿，释放 48 MB。','清理文稿'],
+  upload:['上传收听进度？','收听的节目和播放位置将同步到播放所用的喜马拉雅账号。','开启上传']
+ }[k]
+ presentPref(b,`<h3>${title}</h3><small>${info}</small>`+actionsPref(ok,`setPref('${k}',${k==='upload'?'true':0})`,k!=='upload'))
+}
+function cachePrefs(b,k){
+ const music=k==='songs',used=music?'songMB':'episodeMB'
+ const render=()=>`<h3>${music?'缓存空间':'剧集缓存'}</h3><small>已用 ${prefs[used]} MB · 选择缓存上限</small>`+
+ prefChoices(k,prefValues.limits)+ruleLine+between(`<button class="danger" ${prefs[used]?'':'disabled'} onclick="setPref('${used}',0)">清理</button>`+btn('关闭',dismissPref,'accent'))
+ const panel=presentPref(b,render(),false,true)
+ panel.querySelectorAll('[role=menuitemradio]').forEach((option,i)=>option.onclick=()=>{
+  prefs[k]=i
+  const offset=b.closest('.scroll').scrollTop
+  const idx=[...document.querySelectorAll('.phone')].indexOf(b.closest('.phone'))
+  redraw()
+  const next=document.querySelectorAll('.phone')[idx].querySelector('.meter')
+  next.closest('.scroll').scrollTop=offset
+  cachePrefs(next,k)
+ })
+}
+function sizePrefs(b){
+ presentPref(b,`<h3>应用字号</h3><small>在系统字号基础上调整</small><div class="peek">文字预览 0123456789</div>`+
+ between(btn(icon('Remove'),`changeScale(-5)`)+`<b id="scaleValue"></b>`+btn(icon('Add'),`changeScale(5)`))+
+ `<input type="range" min="80" max="150" step="5" value="${prefs.scale}" aria-label="应用字号" oninput="changeScale(0,+this.value)">`+
+ wrap('picks',[90,100,110,125,150].map(v=>btn(v+'%',`changeScale(0,${v})`)).join(''))+
+ between(btn('恢复 100%',`changeScale(0,100)`,'accent')+btn('关闭',dismissPref)),false,true)
+ const [minus,plus]=b.closest('.phone').querySelectorAll('.peek+.between button')
+ minus.setAttribute('aria-label','缩小字号')
+ plus.setAttribute('aria-label','放大字号')
+ changeScale(0)
+}
+function changeScale(d,v=prefs.scale){
+ prefs.scale=Math.max(80,Math.min(150,v+d))
+ const panel=el('scaleValue').closest('.dialog')
+ const [minus,plus]=panel.querySelectorAll('.peek+.between button')
+ minus.disabled=prefs.scale===80
+ plus.disabled=prefs.scale===150
+ el('scaleValue').textContent=prefs.scale+'%'
+ panel.querySelector('.peek').style.fontSize=16*prefs.scale/100+'px'
+ panel.querySelector('input').value=prefs.scale
+ panel.querySelectorAll('.picks button').forEach(b=>b.setAttribute('aria-pressed',b.textContent===prefs.scale+'%'))
+ panel.parentElement.origin.querySelector('.end').innerHTML=prefs.scale+'%'+nextMark
+}
+function customPref(b){
+ const hex=paletteHex[9]
+ presentPref(b,`<h3>自定义主题色</h3><small>选择颜色或输入色值</small>`+
+ between(`<input type="color" value="${hex}" aria-label="选择颜色" style="width:60px;height:48px" oninput="el('prefHex').value=this.value;previewHex()"><input id="prefHex" style="font:inherit;width:60%;padding:10px" aria-label="色值" value="${hex}" oninput="previewHex()">`)+
+ `<div id="colorPreview" style="border-left:12px solid ${hex};padding-left:10px;margin:24px 0">文字预览</div>`+
+ actionsPref('应用',`paletteHex[9]=previewHex();setPref('color',9)`))
+}
+function previewHex(){
+ const raw=el('prefHex').value.trim().replace(/^#/,'')
+ const ok=/^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw)
+ const hex='#'+(raw.length===3?[...raw].map(t=>t+t).join(''):raw)
+ el('prefHex').closest('.dialog').querySelector('button.accent').disabled=!ok
+ el('colorPreview').textContent=ok?'文字预览':'请输入 3 位或 6 位十六进制色值'
+ if(ok){
+  el('prefHex').closest('.dialog').querySelector('input[type=color]').value=hex
+  el('colorPreview').style.borderColor=hex
+ }
+ return hex
 }
 function glyphs(second){
  const rows=second?[['队列','QueueMusic'],['书签列表','BookmarkBorder'],['加入歌单','PlaylistAdd'],['定时','Timer'],['搜索','Search'],['下载','Download'],['调节','Tune'],['书源','LibraryBooks'],['返回','ArrowBack'],['目录','Toc']]:['Headphones','MusicNote','MenuBook','History','Person'].map((n,i)=>[['听书','音乐','读书','听过','我的'][i],n])
- return heading(second?'常用操作':'一级导航','')+scroll(wrap('glyphs',wrap('sampleRow','<div>用途</div><div>原图</div><div>新稿</div>')+rows.map(([s,n])=>wrap('sampleRow',`<span>${s}</span>`+icon(n,24,true)+icon(n,24))).join(''))+(second?'':segment('选中状态','')+wrap('tiles',rows.map(([t,n])=>wrap('accent',icon('F'+n,28)+t)).join(''))+segment('设置入口','')+row(['Headphones','MusicNote','MenuBook','Color','Download','Cloud'].map(badge).join(''))))
+ return heading(second?'常用操作':'一级导航','')+scroll(wrap('glyphs',wrap('sampleRow','<div>用途</div><div>原图</div><div>新稿</div>')+rows.map(([s,n])=>wrap('sampleRow',`<span>${s}</span>`+icon(n,24,true)+icon(n,24))).join(''))+(second?'':segment('选中状态','')+wrap('tiles',rows.map(([t,n])=>wrap('accent',icon('F'+n,28)+t)).join(''))+segment('设置入口','')+between([0,1,2].map(prefArt).join(''))+between(['Contrast','Globe','Download','Archive','About'].map(lineSymbol).join(''),'margin-top:18px')))
 }
 function readerTools(){
  const bar=between(icon('SkipPrevious')+wrap('grow',track(38))+icon('SkipNext'),'height:48px;margin-bottom:6px')+between(['Toc','Headphones','DarkMode','Tune','MenuBook'].map((n,j)=>wrap('stack',center(icon(n,24))+['目录','朗读','夜间','设置','已在书架'][j],'text-align:center;min-width:48px;font-size:13px')).join(''))
@@ -808,14 +1158,14 @@ const sets=[
  ['播放器','横滑整页或点顶部文字切换。音乐关掉评论后只保留两页。可点更多查看操作和来源。',['听书','ocean',()=>player()],['音乐','song',()=>player(true)],['支持评论','不支持评论','长标题']],
  ['音乐来源','点来源名称换源，试试先选 B 再去榜单。右侧搜索会按来源切换结果类型和默认页。',['音乐发现','',music],['音乐搜索','',musicSearch],['多来源 · 长名称','单来源','无可用来源','仅能搜索','加载中']],
  ['听书频道','上层切换推荐、分类和排行。推荐下横滑浏览 12 个示例频道，频道内还可单独切换筛选。',['听书首页','',listen],['听书搜索','',audioSearch],['多频道与筛选','无子分类','加载失败']],
- ['设置','点左侧入口或下方选项查看子页。读书设置可以向下滚动到缓存和清理操作。',['我的','settings',me],['设置详情','settings',settings],['听书设置','音乐设置','读书设置','外观']],
+ ['设置','点插画进入设置，选「启动时打开」调整底栏。试试切换两种音质、翻页方式和外观，向下滚动查看缓存。',['我的','settings',me],['设置详情','settings',settings],['听书设置','音乐设置','读书设置','外观']],
  ['图标','按实际显示尺寸对比。导航保留文字，图形采用统一的圆角线条，播放主控保留实心。',['导航图标','',()=>glyphs(false)],['工具图标','',()=>glyphs(true)]],
  ['阅读','横滑切换四个设置页。试调排版页字号，再到外观页换纸色，正文会随之更新。',['阅读工具','read',readerTools],['阅读设置','read',readerSettings]],
  ['调节','倍速支持拖动、点选和精调。右侧显示定时运行时的布局。',['倍速','ocean',speed],['定时','ocean',timer]],
  ['听过与下载','听书有六个入口，音乐保留自建与收藏歌单。下载管理可左右切页，已下载可切换内容类型。',['听过','',history],['下载管理','',downloads],['听书已登录','听书未登录']],
  ['书架与书源','保留书源入口、视图切换和有可用书源时的搜索。搜索标明已查来源数与每本书的来源。',['书架','',shelf],['搜索或书源','',books],['有书源','无书源 · 有藏书','空书架']],
  ['详情与队列','专辑首屏和收起后均保留三个横滑页。可切换右侧查看队列面板。',['专辑','ocean',()=>detailNew()],['收起后或队列','ocean',()=>scenario?queue():detailNew(true)],['收起后','播放队列']],
- ['菜单与确认','翻页方式就近选择，清理章节缓存需要确认影响范围。',['翻页方式','settings',()=>options(false)],['清理确认','settings',()=>options(true)]],
+ ['菜单与确认','翻页方式就近选择，清理章节缓存需要确认影响范围。',['翻页方式','settings',bookSettings],['清理确认','settings',bookSettings]],
  ['目录与朗读','目录展示章节状态和定位操作。朗读控制区分切章和切段，面板可向下滚动。',['目录','read',toc],['朗读','read',aloud]],
  ['人物页','主播的专辑可搜索，歌手则以单曲为首个页面。两者保留各自的横滑页。',['主播','ocean',()=>personPage(false)],['歌手','',()=>personPage(true)]],
  ['书籍与本地搜索','书籍详情保留来源、换源与目录。听过的本地搜索按结果分组，不使用音乐来源筛选。',['书籍详情','',bookDetail],['听过搜索','',localSearch]],
@@ -845,22 +1195,33 @@ function pick(i){
  document.querySelectorAll('#switch button').forEach((b,k)=>b.setAttribute('aria-pressed',k===side))
  fit()
 }
-function setRight(i){scenario=i;side=1;redraw()}
+function setRight(i){
+ if(active===3&&side===0)indexOffset=document.querySelector('.settingsList').scrollTop
+ scenario=i;side=1;redraw()
+ if(active===3)document.querySelector('.settingsList').scrollTop=indexOffset
+}
 function show(i){
  if(typeof i==='string')i=sets.findIndex(s=>s[0]===i)
  active=(i+sets.length)%sets.length;side=0;scenario=0;redraw()
 }
 function redraw(){
  const [title,note,a,b,states=[]]=sets[active],pair=[a,b]
+ if(title==='设置')pair[1]=[states[scenario],b[1],b[2]]
  el('note').textContent=note
  document.querySelectorAll('.tabs button').forEach((b,k)=>b.setAttribute('aria-pressed',k===active))
- el('states').innerHTML=states.map((s,i)=>`<button aria-pressed="${i===scenario}" onclick="scenario=${i};redraw()">${s}</button>`).join('')
+ el('states').innerHTML=states.map((s,i)=>`<button aria-pressed="${i===scenario}" onclick="if(active===3)setRight(${i});else{scenario=${i};redraw()}">${s}</button>`).join('')
+ if(title==='设置')el('states').innerHTML+=`<button class="previewMode" aria-pressed="${prefs.mini}" onclick="setPref('mini',${!prefs.mini})">播放中</button>`
  el('panes').innerHTML=pair.map(([label,cls,screen])=>`<figure><div class="frame"><div class="phone ${cls}">${status}${flow(screen(),'viewport')}<div class="handle"></div></div></div><figcaption>${label}</figcaption></figure>`).join('')
  el('switch').innerHTML=pair.map(([label],j)=>btn(label,`pick(${j})`)).join('')
  bindDecks();setRate(rate);typeChange(font,paper);pick(side)
  document.querySelectorAll('.layer .circle').forEach(b=>b.onclick=()=>{positions.allTags=0;b.closest('.layer').remove()})
  document.querySelectorAll('.phone .veil').forEach(b=>b.addEventListener('pointerdown',e=>e.stopPropagation()))
- if(title==='菜单与确认')document.querySelectorAll('.settingsList')[1].scrollTop=1000
+ if(title==='菜单与确认'&&prefs.chapters){
+  const [a,b]=document.querySelectorAll('.settingsList')
+  b.scrollTop=b.scrollHeight
+  selectPref(a.querySelector('[data-menu=turn]'),'turn')
+  askPref(b.querySelector('[data-clear]'),'chapters')
+ }
 }
 el('width').onclick=()=>{el('width').setAttribute('aria-pressed',document.body.classList.toggle('narrow'));fit()}
 document.querySelector('.tabs').innerHTML=sets.map(([n],i)=>`<button onclick="show(${i})">${n}</button>`).join('')
@@ -871,5 +1232,5 @@ el('prev').onclick=()=>show(active-1)
 el('next').onclick=()=>show(active+1)
 window.addEventListener('resize',fit)
 new ResizeObserver(fit).observe(el('panes'))
-show(0)
+show(location.hash==='#settings'?3:0)
 </script></html>
