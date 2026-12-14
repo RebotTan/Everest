@@ -25,7 +25,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -152,6 +151,8 @@ import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
+import io.github.marckuku.listentime.ui.components.pressable
+import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.io.File
@@ -2074,8 +2075,7 @@ private fun ReaderTopMenuBar(
                 if (originName.isNotBlank()) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onSwitchSource)
+                            .quietClickable(onClick = onSwitchSource)
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -2280,8 +2280,7 @@ private fun ReaderChapterNavText(
         color = palette.text.copy(alpha = if (enabled) 0.85f else 0.30f),
         maxLines = 1,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .quietClickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 6.dp),
     )
 }
@@ -2299,8 +2298,7 @@ private fun RowScope.ReaderBarAction(
     Column(
         modifier = Modifier
             .weight(1f)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .pressable(onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3187,8 +3185,7 @@ private fun SelectionToolbarAction(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .quietClickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {

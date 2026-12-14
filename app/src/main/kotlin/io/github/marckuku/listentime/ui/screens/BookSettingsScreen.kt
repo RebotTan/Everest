@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -47,6 +46,7 @@ import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettingsCard
 import io.github.marckuku.listentime.ui.components.SettingsDivider
 import io.github.marckuku.listentime.ui.components.SettingsRow
+import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -297,7 +297,7 @@ internal fun BookSettingsPage(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .selectable(
+                                .quietSelectable(
                                     selected = selected,
                                     role = Role.RadioButton,
                                     onClick = {
@@ -341,7 +341,7 @@ internal fun BookSettingsPage(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .selectable(
+                                .quietSelectable(
                                     selected = selected,
                                     role = Role.RadioButton,
                                     onClick = {
@@ -379,7 +379,7 @@ internal fun BookSettingsPage(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .selectable(
+                                .quietSelectable(
                                     selected = selected,
                                     role = Role.RadioButton,
                                     onClick = {

@@ -4,7 +4,6 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +37,7 @@ import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.ui.components.DetailArtworkBackdrop
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
@@ -259,7 +259,7 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
             items(state.paragraphs.size) { index ->
                 val current = state.paraIndex == index
                 Text(state.paragraphs[index],
-                    Modifier.fillMaxWidth().semantics { selected = current }.clickable {
+                    Modifier.fillMaxWidth().semantics { selected = current }.quietClickable {
                         controller.jumpToParagraph(index)
                         follow = true
                     }.padding(vertical = 10.dp),
@@ -294,9 +294,14 @@ internal fun NarrationQueue(controller: BookReadAloudController, manager: BookMa
             val chapter = chapters[index]
             val current = index == state.chapterIndex
             ListItem(
-                onClick = { controller.jumpToChapter(index); onDismiss() },
-                enabled = !chapter.isVolume,
-                modifier = Modifier.fillMaxWidth().queueDivider(index < chapters.lastIndex).semantics { selected = current },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .quietClickable(enabled = !chapter.isVolume) {
+                        controller.jumpToChapter(index)
+                        onDismiss()
+                    }
+                    .queueDivider(index < chapters.lastIndex)
+                    .semantics { selected = current },
                 leadingContent = {
                     QueueNumber(if (chapter.isVolume) null else (index + 1).toString(), current,
                         paused = !state.isSpeaking, emphasis = emphasis)

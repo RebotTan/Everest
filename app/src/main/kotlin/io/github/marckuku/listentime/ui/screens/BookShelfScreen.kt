@@ -4,8 +4,6 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +66,7 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.pressable
+import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -252,12 +251,12 @@ private fun BookShelfActionSheet(
     BookPanelSheet(onDismiss = onDismiss) {
         // Card 1: Book summary card (tapping opens detail directly).
         BookPanelCard(
+            modifier = Modifier.pressable(onClick = onDetail, role = null),
             contentPadding = PaddingValues(0.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onDetail)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -351,6 +350,7 @@ private fun BookShelfActionSheet(
 
         // Visually separated destructive action.
         BookPanelCard(
+            modifier = Modifier.pressable(onClick = onRemove),
             color = colors.errorContainer.copy(alpha = 0.42f),
             shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(0.dp),
@@ -358,7 +358,6 @@ private fun BookShelfActionSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onRemove)
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -495,8 +494,7 @@ private fun ShelfRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(
+            .quietClickable(
                 onClick = { onClick(book) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)

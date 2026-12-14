@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,6 +82,7 @@ import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
@@ -497,7 +496,7 @@ private fun BookSourceRow(
             .padding(horizontal = XmLayout.PagePadding, vertical = 1.dp)
             .clip(RoundedCornerShape(top, top, bottom, bottom))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .toggleable(source.enabled, role = Role.Switch, onValueChange = onToggle)
+            .quietToggleable(source.enabled, role = Role.Switch, onValueChange = onToggle)
             .heightIn(min = 72.dp)
             .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

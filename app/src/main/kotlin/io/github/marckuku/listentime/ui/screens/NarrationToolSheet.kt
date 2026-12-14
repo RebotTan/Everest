@@ -1,12 +1,10 @@
 package io.github.marckuku.listentime.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -16,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +25,7 @@ import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
+import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -129,10 +127,9 @@ internal fun NarrationToolSheet(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
                 .heightIn(min = 48.dp)
-                .clickable(role = Role.Switch) {
-                    bookManager.updateReaderSettings { it.copy(ttsFollowPage = !it.ttsFollowPage) }
+                .quietToggleable(settings.ttsFollowPage, role = Role.Switch) { checked ->
+                    bookManager.updateReaderSettings { it.copy(ttsFollowPage = checked) }
                 }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -144,18 +141,15 @@ internal fun NarrationToolSheet(
             )
             Switch(
                 checked = settings.ttsFollowPage,
-                onCheckedChange = { checked ->
-                    bookManager.updateReaderSettings { it.copy(ttsFollowPage = checked) }
-                },
+                onCheckedChange = null,
             )
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
                 .heightIn(min = 48.dp)
-                .clickable(role = Role.Switch) {
-                    bookManager.updateReaderSettings { it.copy(ttsAutoNextChapter = !it.ttsAutoNextChapter) }
+                .quietToggleable(settings.ttsAutoNextChapter, role = Role.Switch) { checked ->
+                    bookManager.updateReaderSettings { it.copy(ttsAutoNextChapter = checked) }
                 }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -167,9 +161,7 @@ internal fun NarrationToolSheet(
             )
             Switch(
                 checked = settings.ttsAutoNextChapter,
-                onCheckedChange = { checked ->
-                    bookManager.updateReaderSettings { it.copy(ttsAutoNextChapter = checked) }
-                },
+                onCheckedChange = null,
             )
         }
     }

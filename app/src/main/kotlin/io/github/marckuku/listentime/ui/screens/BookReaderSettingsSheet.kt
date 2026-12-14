@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,9 +34,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -101,6 +98,9 @@ import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.quietSelectable
+import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -212,7 +212,7 @@ internal fun BookReaderSettingsSheet(
                                         .weight(1f)
                                         .height(tabHeight)
                                         .clip(CircleShape)
-                                        .selectable(
+                                        .quietSelectable(
                                             selected = selected,
                                             role = Role.Tab,
                                             onClick = {
@@ -473,7 +473,7 @@ private fun ReaderStyleTab(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onCreatePreset)
+                        .quietClickable(onClick = onCreatePreset)
                         .padding(2.dp),
                 ) {
                     Box(
@@ -556,7 +556,7 @@ private fun ThemeSwatchTile(
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .quietSelectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(2.dp),
     ) {
         Box(
@@ -1126,7 +1126,7 @@ private fun ThemePresetManageSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(rowShape)
-                        .clickable(onClickLabel = stringResource(R.string.book_preset_edit)) { onEdit(preset) },
+                        .quietClickable(onClickLabel = stringResource(R.string.book_preset_edit)) { onEdit(preset) },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1248,7 +1248,7 @@ private fun ColorSwatchStrip(
                         ),
                         CircleShape,
                     )
-                    .clickable { onSelect(c) },
+                    .quietClickable { onSelect(c) },
                 contentAlignment = Alignment.Center,
             ) {
                 if (isSel) {
@@ -1383,7 +1383,7 @@ private fun ReaderSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+            .quietToggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1417,7 +1417,7 @@ private fun <T> ReaderChoices(
                 modifier = Modifier.weight(1f)
                     .clip(MaterialTheme.shapes.medium)
                     .background(if (active) colors.primaryContainer else colors.surfaceContainer)
-                    .selectable(active, role = Role.RadioButton) { onSelect(option) }
+                    .quietSelectable(active, role = Role.RadioButton) { onSelect(option) }
                     .heightIn(min = 48.dp)
                     .padding(vertical = 8.dp, horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

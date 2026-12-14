@@ -7,7 +7,6 @@ import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -79,6 +77,8 @@ import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettingsCard
 import io.github.marckuku.listentime.ui.components.SettingsDivider
 import io.github.marckuku.listentime.ui.components.SettingsRow
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -248,7 +248,7 @@ private fun BookTtsManagerBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
+                        .quietClickable {
                             bookManager.updateReaderSettings { it.copy(ttsEngineType = TtsEngineType.System) }
                             readAloud.applySettingsChanged(requeueAudio = true)
                         }
@@ -380,7 +380,7 @@ private fun BookTtsManagerBody(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .quietClickable {
                                 bookManager.updateReaderSettings {
                                     it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
                                 }
@@ -510,7 +510,7 @@ private fun BookTtsManagerBody(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .selectable(
+                                .quietSelectable(
                                     selected = selected,
                                     role = Role.RadioButton,
                                     onClick = {
@@ -582,7 +582,7 @@ private fun BookTtsManagerBody(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable {
+                            .quietClickable {
                                 bookManager.updateReaderSettings {
                                     it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = "")
                                 }
@@ -616,7 +616,7 @@ private fun BookTtsManagerBody(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable {
+                                .quietClickable {
                                     bookManager.updateReaderSettings {
                                         it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = voice.name)
                                     }

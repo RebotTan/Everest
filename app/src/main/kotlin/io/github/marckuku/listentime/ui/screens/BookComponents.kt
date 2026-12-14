@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -100,6 +98,9 @@ import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.pressable
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlin.math.roundToInt
@@ -368,7 +369,7 @@ internal fun BookSwitchSourceSheet(
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (isCurrent) colors.primaryContainer.copy(alpha = 0.72f) else Color.Transparent)
-                                    .clickable(enabled = !switching && !isCurrent) { onSelect(item) }
+                                    .quietClickable(enabled = !switching && !isCurrent) { onSelect(item) }
                                     .padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -436,7 +437,7 @@ internal fun ChapterRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(rowBg)
-                .clickable(enabled = !chapter.isVolume, onClick = onClick)
+                .quietClickable(enabled = !chapter.isVolume, onClick = onClick)
                 .heightIn(min = if (chapter.isVolume) 44.dp else 50.dp)
                 .padding(horizontal = 20.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -557,8 +558,9 @@ internal fun BookActionTile(
     val bg = if (highlighted) colors.primary else colors.surfaceContainerHigh
     val fg = if (highlighted) colors.onPrimary else colors.onSurface
     Surface(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 66.dp),
+        modifier = modifier
+            .heightIn(min = 66.dp)
+            .pressable(onClick = onClick),
         shape = RoundedCornerShape(15.dp),
         color = bg,
         contentColor = fg,
@@ -708,7 +710,7 @@ internal fun <T> BookChoiceTiles(
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (active) colors.primary else colors.surfaceContainerHigh)
-                    .selectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
+                    .quietSelectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
                     .heightIn(min = 48.dp)
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

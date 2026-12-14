@@ -3,7 +3,6 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.foundation.LocalOverscrollFactory
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +72,7 @@ import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
+import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -479,8 +479,7 @@ private fun BookIntroPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = XmLayout.PagePadding, vertical = 4.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onOpenToc),
+                            .pressable(onClick = onOpenToc),
                     ) {
                         Row(
                             modifier = Modifier

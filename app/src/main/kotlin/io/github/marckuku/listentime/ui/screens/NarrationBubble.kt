@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -21,7 +20,6 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -29,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.book.ReadAloudPhase
 import io.github.marckuku.listentime.book.ReadAloudState
+import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.delay
@@ -114,9 +113,9 @@ internal fun NarrationBubble(
                 if (expanded) BubbleToggle(state) { touch++; onToggle() }
                 val label = stringResource(if (expanded) R.string.player_open else R.string.narration_expand)
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                    Modifier.size(48.dp).pressable(onClick = {
                         if (expanded) open() else expanded = true
-                    }.semantics { contentDescription = label },
+                    }).semantics { contentDescription = label },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (cover.isNullOrBlank()) Icon(XmIcons.Filled.MenuBook, null)
