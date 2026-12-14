@@ -785,14 +785,14 @@ fun BookReaderScreen(
             ReaderTopMenuBar(
                 bookName = book.name,
                 chapterTitle = chapterTitle,
-                originName = book.originName,
-                palette = palette,
                 onShelf = onShelf,
+                palette = palette,
                 isCaching = isCachingBook,
                 overflowExpanded = showTopOverflow,
                 onOverflowExpandedChange = { showTopOverflow = it },
                 onBack = onBack,
                 onOpenCache = {
+                    showTopOverflow = false
                     showChrome = false
                     showCache = true
                 },
@@ -2002,7 +2002,6 @@ private fun ReaderGlassCapsule(
 private fun ReaderTopMenuBar(
     bookName: String,
     chapterTitle: String,
-    originName: String,
     palette: ReaderPalette,
     onShelf: Boolean,
     isCaching: Boolean,
@@ -2015,7 +2014,6 @@ private fun ReaderTopMenuBar(
     onSwitchSource: () -> Unit,
     onToggleShelf: () -> Unit,
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     val pillShape = CircleShape
 
     Box(
@@ -2034,7 +2032,7 @@ private fun ReaderTopMenuBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left capsule: Back + aligned book title and chapter/source subtitle
+            // Left capsule: Back + aligned book title and full chapter subtitle
             ReaderGlassCapsule(
                 palette = palette,
                 shape = pillShape,
@@ -2047,7 +2045,7 @@ private fun ReaderTopMenuBar(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -2074,55 +2072,18 @@ private fun ReaderTopMenuBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = chapterTitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (originName.isNotBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(2.5.dp)
-                                        .clip(CircleShape)
-                                        .background(palette.muted.copy(alpha = 0.55f)),
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .quietClickable(onClick = onSwitchSource)
-                                        .padding(vertical = 1.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(1.dp),
-                                ) {
-                                    Text(
-                                        text = originName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.muted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 86.dp),
-                                    )
-                                    Icon(
-                                        XmIcons.Outlined.ChevronRight,
-                                        contentDescription = null,
-                                        tint = palette.muted,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = chapterTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
 
-            // Right capsule: compact grouped actions (cache, refresh, overflow)
+            // Right capsule: compact grouped actions (switch source, refresh, overflow with cache/export/shelf)
             ReaderGlassCapsule(
                 palette = palette,
                 shape = pillShape,
@@ -2138,13 +2099,13 @@ private fun ReaderTopMenuBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = onOpenCache,
+                        onClick = onSwitchSource,
                         modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
-                            if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
-                            contentDescription = stringResource(R.string.book_cache_title),
-                            tint = if (isCaching) accent else palette.text,
+                            XmIcons.Outlined.ChangeCircle,
+                            contentDescription = stringResource(R.string.book_action_source),
+                            tint = palette.text,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -2176,10 +2137,17 @@ private fun ReaderTopMenuBar(
                             onDismissRequest = { onOverflowExpandedChange(false) },
                         ) {
                             XmMenuItem(
+                                text = stringResource(R.string.book_cache_title),
+                                icon = if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                                index = 0,
+                                count = 3,
+                                onClick = onOpenCache,
+                            )
+                            XmMenuItem(
                                 text = stringResource(R.string.book_export_title),
                                 icon = XmIcons.Outlined.Description,
-                                index = 0,
-                                count = 2,
+                                index = 1,
+                                count = 3,
                                 onClick = onOpenExport,
                             )
                             XmMenuItem(
@@ -2187,8 +2155,8 @@ private fun ReaderTopMenuBar(
                                     if (onShelf) R.string.book_detail_remove_shelf else R.string.book_detail_add_shelf,
                                 ),
                                 icon = if (onShelf) XmIcons.Outlined.Delete else XmIcons.Outlined.CollectionsBookmark,
-                                index = 1,
-                                count = 2,
+                                index = 2,
+                                count = 3,
                                 onClick = onToggleShelf,
                             )
                         }
