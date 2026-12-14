@@ -31,8 +31,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -40,9 +42,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -101,6 +105,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -125,6 +130,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
@@ -1959,6 +1965,40 @@ private fun ReaderStatusFooter(
 }
 
 @Composable
+private fun ReaderGlassCapsule(
+    palette: ReaderPalette,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    specularInset: Dp = 22.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    val glassTop = palette.chromeBackground.copy(alpha = if (palette.isDark) 0.94f else 0.96f)
+    val glassBottom = lerp(palette.chromeBackground, palette.background, 0.24f)
+        .copy(alpha = if (palette.isDark) 0.97f else 0.98f)
+    val specularColor = Color.White.copy(alpha = if (palette.isDark) 0.15f else 0.65f)
+    Box(
+        modifier = modifier
+            .shadow(8.dp, shape, clip = false)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(glassTop, glassBottom)))
+            .border(0.5.dp, borderColor, shape)
+            .drawBehind {
+                val inset = minOf(specularInset.toPx(), size.width * 0.25f)
+                val endX = (size.width - inset).coerceAtLeast(inset)
+                drawLine(
+                    color = specularColor,
+                    start = Offset(inset, 0.75f),
+                    end = Offset(endX, 0.75f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            },
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+@Composable
 private fun ReaderTopMenuBar(
     bookName: String,
     chapterTitle: String,
@@ -1976,123 +2016,182 @@ private fun ReaderTopMenuBar(
     onToggleShelf: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    Surface(
-        color = palette.chromeBackground.copy(alpha = if (palette.isDark) 0.94f else 0.96f),
-        shadowElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth(),
+    val pillShape = CircleShape
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = 12.dp)
+            .padding(top = 6.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(
+        Row(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars),
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Row 1: Back, book title, and compact actions (cache, refresh, switch source, overflow)
-            Row(
+            // Left capsule: Back + aligned book title and chapter/source subtitle
+            ReaderGlassCapsule(
+                palette = palette,
+                shape = pillShape,
+                specularInset = 24.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 52.dp),
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        XmIcons.Outlined.ArrowBack,
-                        contentDescription = stringResource(R.string.action_back),
-                        tint = palette.text,
-                    )
-                }
-                Text(
-                    text = bookName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onOpenCache) {
-                    Icon(
-                        if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
-                        contentDescription = stringResource(R.string.book_cache_title),
-                        tint = if (isCaching) accent else palette.text,
-                    )
-                }
-                IconButton(onClick = onRefresh) {
-                    Icon(
-                        XmIcons.Outlined.Refresh,
-                        contentDescription = stringResource(R.string.action_retry),
-                        tint = palette.text,
-                    )
-                }
-                Box {
-                    IconButton(onClick = { onOverflowExpandedChange(true) }) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(40.dp),
+                    ) {
                         Icon(
-                            XmIcons.Outlined.MoreHoriz,
-                            contentDescription = stringResource(R.string.action_more),
+                            XmIcons.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
                             tint = palette.text,
+                            modifier = Modifier.size(21.dp),
                         )
                     }
-                    XmMenu(
-                        expanded = overflowExpanded,
-                        onDismissRequest = { onOverflowExpandedChange(false) },
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
-                        XmMenuItem(
-                            text = stringResource(R.string.book_export_title),
-                            icon = XmIcons.Outlined.Description,
-                            index = 0,
-                            count = 2,
-                            onClick = onOpenExport,
+                        Text(
+                            text = bookName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        XmMenuItem(
-                            text = stringResource(
-                                if (onShelf) R.string.book_detail_remove_shelf else R.string.book_detail_add_shelf,
-                            ),
-                            icon = if (onShelf) XmIcons.Outlined.Delete else XmIcons.Outlined.CollectionsBookmark,
-                            index = 1,
-                            count = 2,
-                            onClick = onToggleShelf,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = chapterTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (originName.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.muted.copy(alpha = 0.55f)),
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .quietClickable(onClick = onSwitchSource)
+                                        .padding(vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
+                                    Text(
+                                        text = originName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 86.dp),
+                                    )
+                                    Icon(
+                                        XmIcons.Outlined.ChevronRight,
+                                        contentDescription = null,
+                                        tint = palette.muted,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Row 2: Current chapter subtitle (left) + clean clickable source link (right)
-            Row(
+            // Right capsule: compact grouped actions (cache, refresh, overflow)
+            ReaderGlassCapsule(
+                palette = palette,
+                shape = pillShape,
+                specularInset = 24.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 12.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .fillMaxHeight()
+                    .heightIn(min = 52.dp),
             ) {
-                Text(
-                    text = chapterTitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (originName.isNotBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .quietClickable(onClick = onSwitchSource)
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = onOpenCache,
+                        modifier = Modifier.size(40.dp),
                     ) {
-                        Text(
-                            text = originName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                         Icon(
-                            XmIcons.Outlined.ChevronRight,
-                            contentDescription = null,
-                            tint = palette.muted,
-                            modifier = Modifier.size(13.dp),
+                            if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                            contentDescription = stringResource(R.string.book_cache_title),
+                            tint = if (isCaching) accent else palette.text,
+                            modifier = Modifier.size(20.dp),
                         )
+                    }
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            XmIcons.Outlined.Refresh,
+                            contentDescription = stringResource(R.string.action_retry),
+                            tint = palette.text,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { onOverflowExpandedChange(true) },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                XmIcons.Outlined.MoreHoriz,
+                                contentDescription = stringResource(R.string.action_more),
+                                tint = palette.text,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        XmMenu(
+                            expanded = overflowExpanded,
+                            onDismissRequest = { onOverflowExpandedChange(false) },
+                        ) {
+                            XmMenuItem(
+                                text = stringResource(R.string.book_export_title),
+                                icon = XmIcons.Outlined.Description,
+                                index = 0,
+                                count = 2,
+                                onClick = onOpenExport,
+                            )
+                            XmMenuItem(
+                                text = stringResource(
+                                    if (onShelf) R.string.book_detail_remove_shelf else R.string.book_detail_add_shelf,
+                                ),
+                                icon = if (onShelf) XmIcons.Outlined.Delete else XmIcons.Outlined.CollectionsBookmark,
+                                index = 1,
+                                count = 2,
+                                onClick = onToggleShelf,
+                            )
+                        }
                     }
                 }
             }
@@ -2119,10 +2218,6 @@ private fun ReaderBottomBar(
     val borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
     val cardBorder = BorderStroke(0.5.dp, borderColor)
     val cardShape = RoundedCornerShape(26.dp)
-    val glassTop = palette.chromeBackground.copy(alpha = if (palette.isDark) 0.94f else 0.96f)
-    val glassBottom = lerp(palette.chromeBackground, palette.background, 0.24f)
-        .copy(alpha = if (palette.isDark) 0.97f else 0.98f)
-    val specularColor = Color.White.copy(alpha = if (palette.isDark) 0.15f else 0.65f)
 
     Column(
         modifier = Modifier
@@ -2171,24 +2266,12 @@ private fun ReaderBottomBar(
         }
 
         // Static Liquid Glass floating capsule card (no bulky circle buttons, 4 classic equal actions).
-        Box(
+        ReaderGlassCapsule(
+            palette = palette,
+            shape = cardShape,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp)
-                .shadow(8.dp, cardShape, clip = false)
-                .clip(cardShape)
-                .background(Brush.verticalGradient(listOf(glassTop, glassBottom)))
-                .border(0.5.dp, borderColor, cardShape)
-                .drawBehind {
-                    val inset = 22.dp.toPx()
-                    val endX = (size.width - inset).coerceAtLeast(inset)
-                    drawLine(
-                        color = specularColor,
-                        start = Offset(inset, 0.75f),
-                        end = Offset(endX, 0.75f),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                },
+                .widthIn(max = 560.dp),
         ) {
             Column(
                 modifier = Modifier
