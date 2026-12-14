@@ -962,8 +962,16 @@
 
     <!-- 小说朗读 / TTS -->
     <string name="book_reader_read_aloud">朗读</string>
+    <string name="narration_text">正文</string>
+    <string name="narration_voice">声音</string>
+    <string name="narration_read">阅读</string>
+    <string name="narration_timer">定时</string>
+    <string name="narration_expand">展开朗读控制</string>
+    <string name="narration_locate">回到当前段落</string>
+    <string name="narration_percent">%1$d%%</string>
+    <string name="narration_options">阅读选项</string>
+    <string name="narration_paragraph">第 %1$d / %2$d 段</string>
     <string name="book_tts_title">朗读</string>
-    <string name="book_tts_notification_channel">小说朗读</string>
     <string name="book_tts_settings_title">朗读与 HTTP TTS</string>
     <string name="book_tts_engine_system">系统朗读</string>
     <string name="book_tts_engine_http">HTTP TTS</string>

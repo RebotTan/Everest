@@ -45,7 +45,8 @@ import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.model.CategoryChannel
-import io.github.marckuku.listentime.core.model.ContentKind
+import io.github.marckuku.listentime.core.media.PlaybackHolder
+import io.github.marckuku.listentime.book.BookReadAloudController
 import io.github.marckuku.listentime.core.model.Playable
 import io.github.marckuku.listentime.core.model.CategoryGroup
 import io.github.marckuku.listentime.core.model.HotWord
@@ -78,7 +79,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 @Composable
-fun XmApp() {
+fun XmApp(requestPlayer: Boolean = false, consumeRequest: () -> Unit = {}) {
     val application = LocalContext.current.applicationContext as XmApplication
     val accounts: AccountViewModel = viewModel(
         factory = AccountViewModel.factory(application.accounts, application.login, application.playback, application.profile),
@@ -151,6 +152,7 @@ fun XmApp() {
         },
         arbiter = remember(application) { application.arbiter },
         bookManager = application.books,
+        readAloud = application.bookReadAloud, requestPlayer = requestPlayer, consumeRequest = consumeRequest,
         bookSearchPage = { viewModel(viewModelStoreOwner = routeStores.owner(AppRoute.BookSearch.contentKey)) },
         updates = application.updates,
         contentPreference = preference,
@@ -191,6 +193,9 @@ internal fun XmAppContent(
     contentPreference: ContentPreference = ContentPreference.Listen,
     onContentPreference: (ContentPreference) -> Unit = {},
     arbiter: PlaybackArbiter? = null,
+    readAloud: BookReadAloudController? = null,
+    requestPlayer: Boolean = false,
+    consumeRequest: () -> Unit = {},
     bookManager: BookManager? = null,
     bookSearchPage: @Composable () -> BookSearchViewModel = { viewModel() },
 ) {
@@ -309,6 +314,12 @@ internal fun XmAppContent(
         // An older saved stack may have left the player under an account page.
         stack.remove(AppRoute.Player)
         navigator.push(AppRoute.Player)
+    }
+    LaunchedEffect(requestPlayer) {
+        if (requestPlayer) {
+            if (holding?.active == true) openPlayer()
+            consumeRequest()
+        }
     }
     val links = DiscoverLinks(::openSearch, ::openAllAlbums, { navigator.push(AppRoute.HotRanking(it)) }, ::openCategory, ::openAlbum, ::openAnchor)
     fun playSaved(albumId: String, trackId: String, positionMs: Long) {
@@ -714,9 +725,9 @@ internal fun XmAppContent(
             }
             // The kind the queue was asked for, so a queue asked for as a song never opens for an episode.
             var miniQueue by androidx.compose.runtime.saveable.rememberSaveable {
-                androidx.compose.runtime.mutableStateOf<ContentKind?>(null)
+                androidx.compose.runtime.mutableStateOf<PlaybackHolder?>(null)
             }
-            MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.kind })
+            MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.holder })
             if (importing && musicPlayer != null) {
                 ImportSheetSheet(
                     plugins = installedPlugins, library = musicPlayer.library,
@@ -729,14 +740,16 @@ internal fun XmAppContent(
             }
             // The queue opens for what the mini player shows; asked for while nothing plays, it is dropped rather than
             // left pending and opening on its own later, and so is one asked for what has since stopped being shown.
-            val nowKind = holding?.kind
+            val nowKind = holding?.holder
             LaunchedEffect(nowKind) { if (nowKind == null || nowKind != miniQueue) miniQueue = null }
-            if (miniQueue == ContentKind.Song && musicPlayer != null) {
+            if (miniQueue == PlaybackHolder.Narration && readAloud != null) {
+                NarrationQueue(readAloud) { miniQueue = null }
+            } else if (miniQueue == PlaybackHolder.Song && musicPlayer != null) {
                 io.github.marckuku.listentime.ui.screens.MusicQueueSheet(
                     musicPlayer.playback, onClear = { miniQueue = null; musicPlayer.playback.clear() },
                     onDismiss = { miniQueue = null },
                 )
-            } else if (miniQueue == ContentKind.Episode && playback != null) {
+            } else if (miniQueue == PlaybackHolder.Episode && playback != null) {
                 val episodeQueue by playback.queue.collectAsStateWithLifecycle()
                 PlayerQueueSheet(
                     episodeQueue, onSelect = playback::playQueued, onCheckNew = playback::checkNewEpisodes,
@@ -759,13 +772,14 @@ internal fun XmAppContent(
                 bookOpenRect = null
             },
         ) { openSettled ->
-            val app = LocalContext.current.applicationContext as? XmApplication
-            BackHandler(enabled = !bookReaderClosing) { closeBookReader() }
+            BackHandler(enabled = !bookReaderClosing && !isPlayer) { closeBookReader() }
             BookReaderScreen(
                 initialBook = readerBook,
                 startChapterIndex = readerRoute.chapterIndex,
                 bookManager = bookManager,
-                readAloud = app?.bookReadAloud,
+                readAloud = readAloud,
+                onOpenPlayer = ::openPlayer,
+                playerVisible = isPlayer,
                 openSettled = openSettled,
                 isClosing = bookReaderClosing,
                 onBack = ::closeBookReader,
@@ -781,7 +795,26 @@ internal fun XmAppContent(
     var musicPlayerPage by rememberSaveable { mutableStateOf(MusicPage.Playing) }
     // The players cover everything, so their messages show in the player itself.
     val playerSnackbar = remember { SnackbarHostState() }
-    if (isPlayer && musicPlayer != null && songActive) {
+    var narrationPage by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(isPlayer, holding?.holder) {
+        if (isPlayer && holding?.holder == PlaybackHolder.None) stack.remove(AppRoute.Player)
+    }
+    if (isPlayer && holding?.holder == PlaybackHolder.Narration && readAloud != null && bookManager != null) {
+        NarrationPlayer(
+            readAloud, bookManager, holding, narrationPage, { narrationPage = it },
+            onDismiss = { stack.remove(AppRoute.Player) },
+            onRead = { book ->
+                stack.remove(AppRoute.Player)
+                if (activeBookReader?.let { decodeBookRoute(it.bookJson)?.bookUrl } != book.bookUrl) {
+                    stack.removeAll { it is AppRoute.BookReader }
+                    bookManager.warmCacheSync(book, book.durChapterIndex)
+                    bookOpenRect = bookCoverRegistry[book.bookUrl]
+                    bookReaderClosing = false
+                    navigator.push(AppRoute.BookReader(encodeBookRoute(book), book.durChapterIndex))
+                }
+            },
+        )
+    } else if (isPlayer && musicPlayer != null && songActive) {
         CompositionLocalProvider(io.github.marckuku.listentime.ui.components.LocalAppSnackbar provides playerSnackbar) { MusicPlayerSheet(
             musicPlayer,
             onDismiss = { stack.remove(AppRoute.Player) },
@@ -790,7 +823,7 @@ internal fun XmAppContent(
             initialPage = musicPlayerPage,
             onPageChange = { musicPlayerPage = it },
         ) }
-    } else if (isPlayer && playback != null) {
+    } else if (isPlayer && playback != null && holding?.holder != PlaybackHolder.None) {
         CompositionLocalProvider(io.github.marckuku.listentime.ui.components.LocalAppSnackbar provides playerSnackbar) { PlayerSheet(
             playback,
             onDismiss = { stack.remove(AppRoute.Player) },

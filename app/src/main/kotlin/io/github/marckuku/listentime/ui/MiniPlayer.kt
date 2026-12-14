@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.core.model.Playable
+import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.media.NowPlaying
@@ -85,7 +85,7 @@ fun MiniPlayer(
     val phase = now.phase
     val wantsToPlay = now.wantsToPlay
     val loadingQueue = now.isLoadingQueue
-    val progress = if (now.durationMs > 0) (now.positionMs.toFloat() / now.durationMs).coerceIn(0f, 1f) else 0f
+    val progress = now.progress
     val toggle: () -> Unit = { arbiter?.toggle() }
     // Swiping left plays the next episode or song, swiping right the previous one, as QQ音乐 and 喜马拉雅 do. Going
     // back moves to the previous one even when the current one has only just begun, since the bar has already shown
@@ -298,7 +298,8 @@ fun MiniPlayer(
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                 } else if (active) IconButton(onClick = onQueue) {
-                    Icon(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue))
+                    if (now.textProgress != null) Icon(XmIcons.Outlined.MenuBook, stringResource(R.string.book_reader_toc))
+                    else Icon(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue))
                 }
             }
         }
@@ -318,7 +319,7 @@ private fun settle(bar: Carousel, scope: CoroutineScope, spec: () -> FiniteAnima
 }
 
 /** Everything the bar draws for one item, frozen when it is time for it to leave the bar. */
-private fun Playable.asMini(): MiniItem = MiniItem(
+private fun PlaybackItem.asMini(): MiniItem = MiniItem(
     key = key,
     title = title,
     subtitle = subtitle.orEmpty(),
@@ -372,7 +373,7 @@ private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier) {
         else Surface(modifier = coverSize, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = XmIcons.Filled.MusicNote,
+                    imageVector = if (item.key?.startsWith("tts:") == true) XmIcons.Filled.MenuBook else XmIcons.Filled.MusicNote,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )

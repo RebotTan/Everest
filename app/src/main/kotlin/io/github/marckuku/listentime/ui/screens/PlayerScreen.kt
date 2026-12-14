@@ -641,6 +641,7 @@ internal fun PlayerSeekBar(
     trackId: Any?,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    progressLabel: (@Composable (Float) -> String)? = null,
 ) {
     val duration = durationMs.coerceAtLeast(0L)
     var dragging by remember(trackId, enabled) { mutableStateOf<Float?>(null) }
@@ -649,7 +650,7 @@ internal fun PlayerSeekBar(
     val played = if (duration > 0) positionMs.toFloat() / duration else 0f
     val fraction = (dragging ?: played).coerceIn(0f, 1f)
     val shownMs = dragging?.let { (it * duration).toLong() } ?: positionMs
-    val time = "${formatDuration(shownMs / 1000.0)} / ${formatDuration(duration / 1000.0)}"
+    val time = progressLabel?.invoke(fraction) ?: "${formatDuration(shownMs / 1000.0)} / ${formatDuration(duration / 1000.0)}"
     val seek by rememberUpdatedState(onSeek)
     val total by rememberUpdatedState(duration)
     // The pill's centre travels the bar, so it never hangs over either end.
@@ -799,7 +800,7 @@ private fun ListeningTools(
 }
 
 @Composable
-private fun RowScope.ToolButton(
+internal fun RowScope.ToolButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,

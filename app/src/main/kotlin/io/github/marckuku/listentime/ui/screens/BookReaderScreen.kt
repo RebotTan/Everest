@@ -280,6 +280,8 @@ fun BookReaderScreen(
     startChapterIndex: Int = -1,
     bookManager: BookManager,
     readAloud: BookReadAloudController? = null,
+    onOpenPlayer: () -> Unit = {},
+    playerVisible: Boolean = false,
     openSettled: Boolean = true,
     isClosing: Boolean = false,
     onBack: () -> Unit,
@@ -304,7 +306,11 @@ fun BookReaderScreen(
         mutableIntStateOf(if (chapters.isNotEmpty()) rawIdx.coerceIn(0, chapters.lastIndex) else rawIdx)
     }
     var targetCharPos by remember(book.bookUrl) {
-        mutableIntStateOf(if (startChapterIndex >= 0 && startChapterIndex != book.durChapterIndex) 0 else book.durChapterPos)
+        mutableIntStateOf(when {
+            readAloudState.isReadingBook(book.bookUrl) && chapterIndex == readAloudState.chapterIndex -> readAloudState.charOffset
+            startChapterIndex >= 0 && startChapterIndex != book.durChapterIndex -> 0
+            else -> book.durChapterPos
+        })
     }
     var jumpToLastPage by remember { mutableStateOf(false) }
 
@@ -324,8 +330,6 @@ fun BookReaderScreen(
     var showCache by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var showReadAloudSheet by remember { mutableStateOf(false) }
-    var showTtsManager by remember { mutableStateOf(false) }
     var showSwitchSource by remember { mutableStateOf(false) }
     var showTopOverflow by remember { mutableStateOf(false) }
     var switchingSource by remember { mutableStateOf(false) }
@@ -398,7 +402,7 @@ fun BookReaderScreen(
 
     val volEnabled by rememberUpdatedState(
         settings.volumeKeyTurnPage &&
-            !showChrome && !showSettings && !showToc && !showReadAloudSheet && !showTtsManager &&
+            !showChrome && !showSettings && !showToc && !playerVisible &&
             !(isReadingThisBook && readAloudState.isSpeaking),
     )
     val latestNext by rememberUpdatedState(volumeTurnNext)
@@ -459,7 +463,7 @@ fun BookReaderScreen(
                 chapterSwitching = false
                 loadError = false
                 bookManager.triggerPrefetch(book, ch.index, chapters)
-                if (openSettled) {
+                if (openSettled && !isReadingThisBook) {
                     bookManager.updateReadingProgress(
                         bookUrl = book.bookUrl,
                         chapterIndex = ch.index,
@@ -479,7 +483,7 @@ fun BookReaderScreen(
             loadedChapter = LoadedChapter(ch.index, ch.title, text)
             loading = false
             chapterSwitching = false
-            if (openSettled) {
+            if (openSettled && !isReadingThisBook) {
                 bookManager.updateReadingProgress(
                     bookUrl = book.bookUrl,
                     chapterIndex = ch.index,
@@ -501,7 +505,7 @@ fun BookReaderScreen(
 
     // Defer bumping durChapterTime (which reorders the bookshelf to #1) until the 3D book-open animation completes.
     LaunchedEffect(openSettled, book.bookUrl, chapters.size, chapterIndex) {
-        if (!openSettled) return@LaunchedEffect
+        if (!openSettled || isReadingThisBook) return@LaunchedEffect
         val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
         if (loadedChapter != null) {
             bookManager.updateReadingProgress(
@@ -735,7 +739,7 @@ fun BookReaderScreen(
                         onPageChanged = { charOffset ->
                             targetCharPos = charOffset
                             jumpToLastPage = false
-                            if (openSettled) {
+                            if (openSettled && !isReadingThisBook) {
                                 bookManager.updateReadingProgress(
                                     bookUrl = book.bookUrl,
                                     chapterIndex = displayed.index,
@@ -852,7 +856,7 @@ fun BookReaderScreen(
                     val tts = readAloud ?: return@ReaderBottomBar
                     showChrome = false
                     if (isReadingThisBook) {
-                        showReadAloudSheet = true
+                        if (!readAloudState.isSpeaking) tts.resume()
                     } else {
                         val cur = displayed
                         if (cur != null) {
@@ -864,7 +868,6 @@ fun BookReaderScreen(
                                 chapterBody = cur.text,
                                 startParaIndex = visibleStartParaIndex,
                             )
-                            showReadAloudSheet = true
                         }
                     }
                 },
@@ -902,17 +905,11 @@ fun BookReaderScreen(
                     color = palette.muted,
                 )
             }
-        } else if (isReadingThisBook && readAloud != null && !showChrome && !showToc) {
-            ReaderReadAloudPill(
-                state = readAloudState,
-                palette = palette,
-                onTogglePlayPause = readAloud::togglePlayPause,
-                onOpenControls = { showReadAloudSheet = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(end = 16.dp, bottom = 38.dp),
-            )
+        } else if (isReadingThisBook && readAloud != null && !showChrome && !showToc && !playerVisible &&
+            !showSettings && !showSwitchSource && !showCache && !showExport && !isClosing
+        ) {
+            NarrationBubble(readAloudState, book.coverUrl, palette, readAloud::togglePlayPause,
+                readAloud::stop, onOpenPlayer)
         }
 
         // Full-screen sliding TOC drawer with live search and cached-chapter badges.
@@ -975,23 +972,6 @@ fun BookReaderScreen(
             settingsStore = bookManager.readerSettingsStore,
             onUpdate = { transform -> bookManager.updateReaderSettings(transform) },
             onDismiss = { showSettings = false },
-        )
-    }
-
-    if (showReadAloudSheet && readAloud != null) {
-        BookReadAloudSheet(
-            bookManager = bookManager,
-            readAloud = readAloud,
-            onOpenEngineManager = { showTtsManager = true },
-            onDismiss = { showReadAloudSheet = false },
-        )
-    }
-
-    if (showTtsManager && readAloud != null) {
-        BookTtsManagerSheet(
-            bookManager = bookManager,
-            readAloud = readAloud,
-            onDismiss = { showTtsManager = false },
         )
     }
 

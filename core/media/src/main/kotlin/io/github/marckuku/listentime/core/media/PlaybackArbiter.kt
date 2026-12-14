@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.Playable
+import io.github.marckuku.listentime.core.model.PlaybackItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,14 +22,29 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Which kind of content holds the player; [None] while nothing has asked for it yet. */
-enum class PlaybackHolder { None, Episode, Song }
+enum class PlaybackHolder { None, Episode, Song, Narration }
+
+/** The app owns book data and synthesis. Only the playback service owns the audio player. */
+interface NarrationPlayback {
+    val playback: Flow<NowPlaying>
+    val active: Boolean
+    fun attach(player: ExoPlayer)
+    fun detach(player: ExoPlayer)
+    fun togglePlayPause()
+    fun resume()
+    fun pause()
+    fun stop()
+    fun previousChapter()
+    fun nextChapter()
+    fun restartChapter()
+}
 
 /**
  * Everything the mini player, the full player and the system notification show, from one place: whichever kind holds
  * the player is the only one in it, so the three of them cannot disagree about what is playing.
  */
 data class NowPlaying(
-    val item: Playable? = null,
+    val item: PlaybackItem? = null,
     val holder: PlaybackHolder = PlaybackHolder.None,
     val phase: PlaybackPhase = PlaybackPhase.Idle,
     val wantsToPlay: Boolean = false,
@@ -42,21 +58,18 @@ data class NowPlaying(
      * What the keys would move to, so the mini player can show the neighbour under the listener's finger before the
      * next episode or song is really there. Null where it is not known, an album's next page being the usual case.
      */
-    val previous: Playable? = null,
-    val next: Playable? = null,
+    val previous: PlaybackItem? = null,
+    val next: PlaybackItem? = null,
+    val textProgress: Float? = null,
 ) {
-    val kind: ContentKind? get() = item?.kind
+    val progress: Float get() = textProgress ?: if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val active: Boolean get() = item != null
 }
 
 /** From where a previous episode or song starts again instead of going back, as the system's player keys do. */
 const val PlaybackRestartThresholdMs = 3_000L
 
-/**
- * Owns the one player 听书 and 音乐 share, and answers for both of them: which of the two is playing, what the mini
- * player and the notification show, and what the keys do. Each side keeps its own queue and its own rules; only the
- * turn at the player and the published state are decided here.
- */
+/** One playback owner at a time. Each source keeps its own queue and navigation rules. */
 @MainThread
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackArbiter(
@@ -64,6 +77,7 @@ class PlaybackArbiter(
     private val episodes: PlaybackController,
     private val songs: MusicPlayback,
     private val cache: EpisodeMediaCache,
+    private val narration: NarrationPlayback,
 ) {
     private val appContext = context.applicationContext
     private val lastPlayed = PlaybackKindStore(context)
@@ -80,15 +94,17 @@ class PlaybackArbiter(
         // The hand-over both ways: whichever starts stops the other before it touches the player, and is what the next
         // launch shows even when both brought a queue back.
         songs.stopEpisodes = {
+            narration.stop()
             remember(ContentKind.Song)
             episodes.stopForSong()
         }
         episodes.stopMusic = {
+            narration.stop()
             remember(ContentKind.Episode)
             songs.stopForEpisode()
         }
         scope.launch {
-            combine(episodes.state, songs.state, episodes.queue, songs.queue, lastPlayed.last) { episode, song, queue, songQueue, last ->
+            val audio = combine(episodes.state, songs.state, episodes.queue, songs.queue, lastPlayed.last) { episode, song, queue, songQueue, last ->
                 val songLoaded = song.song != null
                 val episodeLoaded = episode.selection != null
                 when {
@@ -110,8 +126,15 @@ class PlaybackArbiter(
                     )
                     else -> NowPlaying()
                 }
-            }.collect { mutableNow.value = it }
+            }
+            audio.combine(narration.playback) { media, book -> if (book.active) book else media }
+                .collect { mutableNow.value = it }
         }
+    }
+
+    fun claimNarration() {
+        episodes.stopForSong()
+        songs.stopForEpisode()
     }
 
     /** A song one step away in the queue, wrapping as the queue itself does when a song ends. */
@@ -139,12 +162,14 @@ class PlaybackArbiter(
             transitionWakeLock = wakeLock,
         )
         songs.attach(player, transitionWakeLock = wakeLock)
+        narration.attach(player)
         watch(player)
     }
 
     internal fun detach(player: ExoPlayer) {
         watchJob?.cancel()
         watchJob = null
+        narration.detach(player)
         songs.detach(player)
         episodes.detach(player)
     }
@@ -165,6 +190,7 @@ class PlaybackArbiter(
                 val holds = when (now.holder) {
                     PlaybackHolder.Song -> id.startsWith(SongMediaId)
                     PlaybackHolder.Episode -> id.toLongOrNull() != null
+                    PlaybackHolder.Narration -> id.startsWith("tts:")
                     PlaybackHolder.None -> false
                 }
                 if (!holds) Log.e(Tag, "the player holds $id while ${now.holder} is shown")
@@ -173,23 +199,28 @@ class PlaybackArbiter(
     }
 
     fun toggle() {
+        if (narration.active) return narration.togglePlayPause()
         if (songAvailable()) songs.toggle() else episodes.toggle()
     }
 
     fun play() {
+        if (narration.active) return narration.resume()
         if (songAvailable()) songs.resume() else episodes.resume()
     }
 
     fun pause() {
+        if (narration.active) return narration.pause()
         if (songAvailable()) songs.pause() else episodes.pause()
     }
 
     /** The system's stop: 听书 puts the episode away keeping its progress, a song stays where it was left. */
     fun stop() {
+        if (narration.active) return narration.stop()
         if (songAvailable()) songs.pause() else episodes.stop()
     }
 
     fun next() {
+        if (narration.active) return narration.nextChapter()
         if (songHolds()) songs.next() else episodes.nextEpisode()
     }
 
@@ -198,11 +229,13 @@ class PlaybackArbiter(
      * goes back rather than starting the current one again as the system's previous key does.
      */
     fun previousItem() {
+        if (narration.active) return narration.previousChapter()
         if (songHolds()) songs.previous() else episodes.previousEpisode()
     }
 
     /** The previous key of a player: one that is under way starts again, one that has not begun goes back. */
     fun previous() {
+        if (narration.active) return narration.previousChapter()
         if (songHolds()) {
             if (songs.state.value.positionMs > PlaybackRestartThresholdMs) songs.seekTo(0) else songs.previous()
         } else {
@@ -211,22 +244,32 @@ class PlaybackArbiter(
     }
 
     fun seekToStart() {
+        if (narration.active) return narration.restartChapter()
         if (songHolds()) songs.seekTo(0) else episodes.seekTo(0)
     }
 
     /** Whether a next episode or song exists, which the album and the queue decide rather than the player. */
-    fun hasNext(): Boolean = if (songHolds()) songs.queue.value.items.isNotEmpty() else episodes.queue.value.hasNext
+    fun hasNext(): Boolean = when {
+        narration.active -> nowPlaying.value.next != null
+        songHolds() -> songs.queue.value.items.isNotEmpty()
+        else -> episodes.queue.value.hasNext
+    }
 
     /** True while auto-advancing or resolving the next episode/song so MediaSessionService stays foreground. */
     internal fun isTransitioning(): Boolean = episodes.isTransitioning || songs.isTransitioning
 
-    /** Whether a next episode or song exists, the active holder, and whether a transition is in progress. */
-    internal val commits: Flow<Triple<Boolean, PlaybackHolder, Boolean>> =
-        combine(nowPlaying, songs.queue, episodes.queue) { now, songQueue, episodeQueue ->
-            val next = if (now.holder == PlaybackHolder.Song) songQueue.items.isNotEmpty() else episodeQueue.hasNext
-            val transitioning = now.phase == PlaybackPhase.Preparing && now.wantsToPlay
-            Triple(next, now.holder, transitioning)
-        }
+    internal data class SessionChange(
+        val holder: PlaybackHolder,
+        val hasNext: Boolean,
+        val transitioning: Boolean,
+        val narration: NowPlaying?,
+    )
+
+    internal val commits = combine(nowPlaying, songs.queue, episodes.queue) { now, _, _ ->
+        // Chapter and phase changes must invalidate the session even when ExoPlayer is idle (system TTS).
+        val chapter = if (now.holder == PlaybackHolder.Narration) now.copy(textProgress = null) else null
+        SessionChange(now.holder, hasNext(), isTransitioning(), chapter)
+    }
 
     /** Whether a song is what the mini player shows, not merely one that was brought back and is waiting its turn. */
     private fun songHolds(): Boolean = nowPlaying.value.holder == PlaybackHolder.Song

@@ -2,6 +2,9 @@ package io.github.marckuku.listentime
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
+import io.github.marckuku.listentime.core.media.OpenPlayerAction
+import androidx.compose.runtime.mutableStateOf
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color as SystemColor
@@ -28,17 +31,23 @@ import io.github.marckuku.listentime.core.media.PlaybackOwner
 import io.github.marckuku.listentime.core.media.PlaybackService
 import io.github.marckuku.listentime.ui.XmApp
 import java.util.concurrent.Future
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.merge
 
 // AppCompatActivity: per-app language switching on API < 33 goes through AppCompat.
 class MainActivity : AppCompatActivity() {
     private var mediaConnection: Future<MediaController>? = null
 
+    private val openPlayer = mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OpenPlayerAction) openPlayer.value = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        openPlayer.value = savedInstanceState == null && intent.action == OpenPlayerAction
         enableEdgeToEdge()
         setContent {
             val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -48,11 +57,7 @@ class MainActivity : AppCompatActivity() {
                     ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
                 if (!allowed) {
                     val owner = application as PlaybackOwner
-                    // Either kind of playback gives the request a reason the listener can see.
-                    merge(
-                        owner.playback.state.filter { it.wantsToPlay },
-                        owner.music.state.filter { it.wantsToPlay },
-                    ).first()
+                    owner.arbiter.nowPlaying.first { it.wantsToPlay }
                     notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
@@ -80,7 +85,7 @@ class MainActivity : AppCompatActivity() {
                 dynamicColor = appearance.dynamicColor,
                 textScale = appearance.textScale,
             ) {
-                XmApp()
+                XmApp(openPlayer.value) { openPlayer.value = false }
             }
         }
     }
