@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -38,9 +36,10 @@ import io.github.marckuku.listentime.backup.BackupPreview
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.BrowsePage
-import io.github.marckuku.listentime.ui.components.SettingsCard
-import io.github.marckuku.listentime.ui.components.SettingsDivider
-import io.github.marckuku.listentime.ui.components.SettingsRow
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
+import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
+import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.time.Instant
 import java.time.LocalDate
@@ -142,43 +141,49 @@ internal fun BackupPage(
 
     BrowsePage(stringResource(R.string.settings_backup), onBack) {
         SettingsPage {
-            SettingsCard {
-                SettingsRow(
-                    title = stringResource(R.string.backup_include_logins),
-                    icon = XmIcons.Outlined.Key,
-                    supporting = stringResource(R.string.backup_include_logins_hint),
-                    enabled = !busy,
-                    role = Role.Switch,
-                    onClick = { includeLogins = !includeLogins },
-                    trailing = { Switch(checked = includeLogins, onCheckedChange = null, enabled = !busy) },
-                )
-                if (includeLogins) {
-                    Text(
-                        stringResource(R.string.backup_include_logins_warning),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
+            SplicedSettingsGroup(R.string.backup_section_archive) {
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.backup_include_logins),
+                        icon = XmIcons.Outlined.Key,
+                        tone = if (includeLogins) SettingsTone.Danger else SettingsTone.Amber,
+                        supporting = stringResource(
+                            if (includeLogins) R.string.backup_include_logins_warning else R.string.backup_include_logins_hint,
+                        ),
+                        enabled = !busy,
+                        checked = includeLogins,
+                        onClick = { includeLogins = !includeLogins },
+                        trailing = { XmSwitch(checked = includeLogins, onCheckedChange = null, enabled = !busy) },
                     )
                 }
-                SettingsDivider()
-                SettingsRow(
-                    title = stringResource(R.string.backup_export),
-                    icon = XmIcons.Outlined.CloudUpload,
-                    enabled = !busy,
-                    onClick = {
-                        if (includeLogins) confirmExportLogins = true else launchExport()
-                    },
-                )
-                SettingsDivider()
-                SettingsRow(
-                    title = stringResource(R.string.backup_restore),
-                    icon = XmIcons.Outlined.RestartAlt,
-                    supporting = stringResource(R.string.backup_restore_hint),
-                    enabled = !busy,
-                    onClick = {
-                        openDocument.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                    },
-                )
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.backup_export),
+                        icon = XmIcons.Outlined.CloudUpload,
+                        tone = SettingsTone.Listen,
+                        showChevron = true,
+                        enabled = !busy,
+                        onClick = {
+                            if (includeLogins) confirmExportLogins = true else launchExport()
+                        },
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.backup_restore),
+                        icon = XmIcons.Outlined.RestartAlt,
+                        tone = SettingsTone.Neutral,
+                        supporting = stringResource(R.string.backup_restore_hint),
+                        showChevron = true,
+                        enabled = !busy,
+                        onClick = {
+                            openDocument.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                        },
+                    )
+                }
             }
 
             if (busy) {

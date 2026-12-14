@@ -2,6 +2,10 @@ package io.github.marckuku.listentime.ui.screens
 
 import android.text.format.Formatter
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,11 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,15 +29,20 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
@@ -43,10 +53,14 @@ import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.SettingsCard
-import io.github.marckuku.listentime.ui.components.SettingsDivider
-import io.github.marckuku.listentime.ui.components.SettingsRow
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
+import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
+import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.quietSelectable
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,10 +99,11 @@ internal fun BookSettingsPage(
     val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
 
     var cacheBytes by remember { mutableLongStateOf(0L) }
-    var showAppearance by remember { mutableStateOf(false) }
-    var showAnimDialog by remember { mutableStateOf(false) }
-    var showPrefetchDialog by remember { mutableStateOf(false) }
-    var showConcurrencyDialog by remember { mutableStateOf(false) }
+    var showAppearance by rememberSaveable { mutableStateOf(false) }
+    var showAnimDialog by rememberSaveable { mutableStateOf(false) }
+    var showPrefetchDialog by rememberSaveable { mutableStateOf(false) }
+    var showConcurrencyDialog by rememberSaveable { mutableStateOf(false) }
+    var showClearCacheDialog by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -101,109 +116,106 @@ internal fun BookSettingsPage(
 
     BrowsePage(stringResource(R.string.settings_book_settings), onBack) {
         SettingsPage {
-            SettingsCard {
-                SettingsRow(
-                    title = stringResource(R.string.book_sources_title),
-                    icon = XmIcons.Outlined.LibraryBooks,
-                    supporting = if (sources.isEmpty()) {
-                        stringResource(R.string.book_settings_sources_empty)
-                    } else {
-                        stringResource(R.string.book_settings_sources_hint, enabledCount, sources.size)
-                    },
-                    onClick = onOpenSources,
-                )
-                SettingsDivider()
-                val activeHttpTts = httpTtsSources.firstOrNull { it.id == settings.ttsHttpSourceId }
-                    ?: httpTtsSources.firstOrNull()
-                val ttsSummary = if (settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null) {
-                    stringResource(R.string.book_tts_summary_http, activeHttpTts.name, settings.ttsSpeechRate)
-                } else {
-                    stringResource(R.string.book_tts_summary_system, settings.ttsSpeechRate)
+            SplicedSettingsGroup(R.string.book_settings_section_sources) {
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.book_sources_title),
+                        icon = XmIcons.Outlined.LibraryBooks,
+                        tone = SettingsTone.Book,
+                        supporting = if (sources.isEmpty()) {
+                            stringResource(R.string.book_settings_sources_empty)
+                        } else {
+                            stringResource(R.string.book_settings_sources_hint, enabledCount, sources.size)
+                        },
+                        showChevron = true,
+                        onClick = onOpenSources,
+                    )
                 }
-                SettingsRow(
-                    title = stringResource(R.string.book_tts_settings_title),
-                    icon = XmIcons.Outlined.Headphones,
-                    supporting = ttsSummary,
-                    onClick = onOpenTts,
-                )
+                item { shape ->
+                    val activeHttpTts = httpTtsSources.firstOrNull { it.id == settings.ttsHttpSourceId }
+                        ?: httpTtsSources.firstOrNull()
+                    val ttsSummary = if (settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null) {
+                        stringResource(R.string.book_tts_summary_http, activeHttpTts.name, settings.ttsSpeechRate)
+                    } else {
+                        stringResource(R.string.book_tts_summary_system, settings.ttsSpeechRate)
+                    }
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.book_tts_settings_title),
+                        icon = XmIcons.Outlined.Headphones,
+                        tone = SettingsTone.Listen,
+                        supporting = ttsSummary,
+                        showChevron = true,
+                        onClick = onOpenTts,
+                    )
+                }
             }
 
-            SettingsGroup(R.string.book_setting_controls) {
-                SettingsCard {
-                    SettingsRow(
+            SplicedSettingsGroup(R.string.book_settings_section_layout) {
+                item { shape ->
+                    ReaderLayoutPreviewCard(
+                        shape = shape,
+                        settings = settings,
+                        onAdjust = { showAppearance = true },
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
                         title = stringResource(R.string.book_settings_page_anim),
                         icon = settings.pageAnim.icon(),
-                        supporting = stringResource(settings.pageAnim.labelRes()),
+                        tone = SettingsTone.Book,
+                        endValue = stringResource(settings.pageAnim.labelRes()),
+                        showDropdownCaret = true,
                         onClick = { showAnimDialog = true },
                     )
-                    SettingsDivider()
-                    SettingsRow(
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
                         title = stringResource(R.string.book_settings_volume_turn),
                         icon = XmIcons.Outlined.VolumeUp,
-                        role = Role.Switch,
+                        tone = SettingsTone.Neutral,
+                        checked = settings.volumeKeyTurnPage,
                         onClick = {
                             bookManager.updateReaderSettings { it.copy(volumeKeyTurnPage = !it.volumeKeyTurnPage) }
                         },
-                        trailing = {
-                            Switch(
-                                checked = settings.volumeKeyTurnPage,
-                                onCheckedChange = { checked ->
-                                    bookManager.updateReaderSettings { it.copy(volumeKeyTurnPage = checked) }
-                                },
-                            )
-                        },
+                        trailing = { XmSwitch(checked = settings.volumeKeyTurnPage, onCheckedChange = null) },
                     )
                 }
-            }
-            SettingsGroup(R.string.book_setting_display) {
-                SettingsCard {
-                    val active = settings.activePreset()
-                    val themeName = if (active == null) stringResource(R.string.book_reader_theme_system)
-                    else presetDisplayName(active)
-                    SettingsRow(
-                        title = stringResource(R.string.book_appearance),
-                        supporting = stringResource(R.string.book_appearance_summary, themeName, settings.fontSizeSp.toInt()),
-                        icon = XmIcons.Outlined.Palette,
-                        onClick = { showAppearance = true },
-                    )
-                    SettingsDivider()
-                    SettingsRow(
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
                         title = stringResource(R.string.book_reader_keep_screen_on),
                         icon = XmIcons.Outlined.LightMode,
-                        role = Role.Switch,
+                        tone = SettingsTone.Neutral,
+                        checked = settings.keepScreenOn,
                         onClick = {
                             bookManager.updateReaderSettings { it.copy(keepScreenOn = !it.keepScreenOn) }
                         },
-                        trailing = {
-                            Switch(
-                                checked = settings.keepScreenOn,
-                                onCheckedChange = { checked ->
-                                    bookManager.updateReaderSettings { it.copy(keepScreenOn = checked) }
-                                },
-                            )
-                        },
+                        trailing = { XmSwitch(checked = settings.keepScreenOn, onCheckedChange = null) },
                     )
-                    SettingsDivider()
-                    SettingsRow(
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
                         title = stringResource(R.string.book_settings_immersive),
                         icon = XmIcons.Outlined.Fullscreen,
-                        role = Role.Switch,
+                        tone = SettingsTone.Neutral,
+                        checked = settings.immersiveStatusBar,
                         onClick = {
                             bookManager.updateReaderSettings { it.copy(immersiveStatusBar = !it.immersiveStatusBar) }
                         },
-                        trailing = {
-                            Switch(
-                                checked = settings.immersiveStatusBar,
-                                onCheckedChange = { checked ->
-                                    bookManager.updateReaderSettings { it.copy(immersiveStatusBar = checked) }
-                                },
-                            )
-                        },
+                        trailing = { XmSwitch(checked = settings.immersiveStatusBar, onCheckedChange = null) },
                     )
-                    SettingsDivider()
-                    SettingsRow(
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
                         title = stringResource(R.string.book_settings_reset_reader),
                         icon = XmIcons.Outlined.RestartAlt,
+                        tone = SettingsTone.Neutral,
                         onClick = {
                             bookManager.updateReaderSettings {
                                 ReaderSettings(
@@ -238,41 +250,63 @@ internal fun BookSettingsPage(
                 }
             }
 
-            SettingsCard {
-                SettingsRow(
-                    title = stringResource(R.string.book_settings_prefetch),
-                    icon = XmIcons.Outlined.Download,
-                    supporting = if (settings.prefetchChapterCount <= 0) {
+            SplicedSettingsGroup(R.string.book_settings_section_cache) {
+                item { shape ->
+                    val prefetchLabel = if (settings.prefetchChapterCount <= 0) {
                         stringResource(R.string.book_settings_prefetch_off)
                     } else {
                         stringResource(R.string.book_settings_prefetch_count, settings.prefetchChapterCount)
-                    },
-                    onClick = { showPrefetchDialog = true },
-                )
-                SettingsDivider()
-                SettingsRow(
-                    title = stringResource(R.string.book_settings_cache_concurrency),
-                    icon = XmIcons.Outlined.Speed,
-                    supporting = stringResource(
-                        R.string.book_settings_cache_concurrency_value,
-                        settings.cacheConcurrency.coerceIn(1, 8),
-                    ),
-                    onClick = { showConcurrencyDialog = true },
-                )
-                SettingsDivider()
-                SettingsRow(
-                    title = stringResource(R.string.book_settings_cache_title),
-                    icon = XmIcons.Outlined.Storage,
-                    supporting = Formatter.formatShortFileSize(context, cacheBytes),
-                    enabled = cacheBytes > 0L,
-                    onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { bookManager.chapterCache.clearAll() }
-                            cacheBytes = 0L
-                            snackbar?.showSnackbar(resources.getString(R.string.book_settings_cache_cleared))
-                        }
-                    },
-                )
+                    }
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.book_settings_prefetch),
+                        icon = XmIcons.Outlined.Downloading,
+                        tone = SettingsTone.Amber,
+                        supporting = stringResource(R.string.book_settings_prefetch_hint),
+                        endValue = prefetchLabel,
+                        showDropdownCaret = true,
+                        onClick = { showPrefetchDialog = true },
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.book_settings_cache_concurrency),
+                        icon = XmIcons.Outlined.Speed,
+                        tone = SettingsTone.Neutral,
+                        supporting = stringResource(R.string.book_settings_concurrency_hint),
+                        endValue = stringResource(
+                            R.string.book_settings_cache_concurrency_value,
+                            settings.cacheConcurrency.coerceIn(1, 8),
+                        ),
+                        showDropdownCaret = true,
+                        onClick = { showConcurrencyDialog = true },
+                    )
+                }
+                item { shape ->
+                    val hasCache = cacheBytes > 0L
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.book_settings_offline_cache),
+                        icon = XmIcons.Outlined.Storage,
+                        tone = SettingsTone.Danger,
+                        supporting = if (hasCache) {
+                            Formatter.formatShortFileSize(context, cacheBytes)
+                        } else {
+                            stringResource(R.string.book_settings_cache_count_zero)
+                        },
+                        enabled = hasCache,
+                        onClick = if (hasCache) ({ showClearCacheDialog = true }) else null,
+                        trailing = {
+                            SettingsPillButton(
+                                label = stringResource(R.string.settings_action_clear),
+                                danger = true,
+                                enabled = hasCache,
+                                onClick = { showClearCacheDialog = true },
+                            )
+                        },
+                    )
+                }
             }
         }
     }
@@ -283,6 +317,33 @@ internal fun BookSettingsPage(
             settingsStore = bookManager.readerSettingsStore,
             onUpdate = bookManager::updateReaderSettings,
             onDismiss = { showAppearance = false },
+        )
+    }
+
+    if (showClearCacheDialog) {
+        val sizeText = Formatter.formatShortFileSize(context, cacheBytes)
+        XmAlertDialog(
+            onDismissRequest = { showClearCacheDialog = false },
+            title = { Text(stringResource(R.string.book_settings_cache_clear_title)) },
+            text = { Text(stringResource(R.string.book_settings_cache_clear_body, sizeText)) },
+            dismissButton = {
+                TextButton(onClick = { showClearCacheDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearCacheDialog = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) { bookManager.chapterCache.clearAll() }
+                            cacheBytes = 0L
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.action_clear), color = MaterialTheme.colorScheme.error)
+                }
+            },
         )
     }
 
@@ -405,5 +466,68 @@ internal fun BookSettingsPage(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun ReaderLayoutPreviewCard(
+    shape: Shape,
+    settings: ReaderSettings,
+    onAdjust: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val splicedPalette = rememberSettingsSplicedPalette()
+    val readerPalette = resolveActivePalette(settings)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = splicedPalette.cardSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .quietClickable(role = Role.Button, onClick = onAdjust)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.book_settings_preview_label),
+                    fontSize = 12.5.sp,
+                    color = scheme.onSurfaceVariant,
+                )
+                SettingsPillButton(
+                    label = stringResource(R.string.book_settings_preview_adjust),
+                    onClick = onAdjust,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(readerPalette.background)
+                    .border(
+                        width = 1.dp,
+                        color = scheme.outlineVariant.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                val previewSize = settings.fontSizeSp.coerceIn(12f, 24f)
+                Text(
+                    text = stringResource(R.string.book_settings_preview_sample),
+                    color = readerPalette.text,
+                    fontSize = previewSize.sp,
+                    lineHeight = (previewSize * settings.lineHeightMultiplier).sp,
+                    fontWeight = settings.fontWeight.toComposeWeight(),
+                    letterSpacing = settings.letterSpacingEm.em,
+                )
+            }
+        }
     }
 }

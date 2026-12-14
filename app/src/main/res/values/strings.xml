@@ -1097,4 +1097,32 @@
     <string name="settings_appearance_mode_color">%1$s · %2$s</string>
     <string name="book_read_aloud_back_to_pos">Back to reading</string>
     <string name="book_read_aloud_from_page">Read from here</string>
+
+    <!-- UI v4.0 Music, Book, Appearance, Backup, Downloads -->
+    <string name="settings_music_section_sources">Plugins &amp; sources</string>
+    <string name="settings_music_section_quality">Audio quality</string>
+    <string name="music_play_quality_hint">Can be overridden per track</string>
+    <string name="music_download_quality_hint">Used when saving offline</string>
+    <string name="music_cache_section_label">Audio cache</string>
+    <string name="music_cache_hint">Caches songs during playback</string>
+    <string name="music_cache_limit_dialog_title">Audio cache limit</string>
+    <string name="book_settings_section_sources">Sources &amp; read aloud</string>
+    <string name="book_settings_section_layout">Typography &amp; layout</string>
+    <string name="book_settings_section_cache">Chapter cache</string>
+    <string name="book_settings_preview_label">Live preview</string>
+    <string name="book_settings_preview_adjust">Adjust</string>
+    <string name="book_settings_preview_sample">Morning mist drifted across the pines, leaving cool dew on the stone steps.</string>
+    <string name="book_settings_offline_cache">Offline chapter cache</string>
+    <string name="book_settings_cache_clear_title">Clear all cached chapters?</string>
+    <string name="book_settings_cache_clear_body">All offline chapters across your books (%1$s) will be removed. You can download them again anytime.</string>
+    <string name="book_settings_cache_count_zero">No cached chapters</string>
+    <string name="book_settings_prefetch_hint">Auto-cache upcoming chapters while reading</string>
+    <string name="book_settings_concurrency_hint">Parallel chapter downloads when caching</string>
+    <string name="appearance_section_mode">Theme mode</string>
+    <string name="appearance_section_accent">Accent color</string>
+    <string name="appearance_section_text">Text size</string>
+    <string name="appearance_text_size_hint_short">Does not change novel reader typography</string>
+    <string name="backup_section_archive">Backup &amp; restore</string>
+    <string name="downloads_storage_title">Offline storage</string>
+    <string name="downloads_storage_summary">%1$d done · %2$d active</string>
 </resources>

@@ -1060,4 +1060,32 @@
     <string name="settings_appearance_mode_color">%1$s · %2$s</string>
     <string name="book_read_aloud_back_to_pos">回到朗读位置</string>
     <string name="book_read_aloud_from_page">从本页开始</string>
+
+    <!-- UI v4.0 Music, Book, Appearance, Backup, Downloads -->
+    <string name="settings_music_section_sources">插件与来源</string>
+    <string name="settings_music_section_quality">音质偏好</string>
+    <string name="music_play_quality_hint">单曲页可临时覆盖</string>
+    <string name="music_download_quality_hint">离线保存时使用</string>
+    <string name="music_cache_section_label">音频缓存</string>
+    <string name="music_cache_hint">边播边存减少重复流量</string>
+    <string name="music_cache_limit_dialog_title">音频缓存上限</string>
+    <string name="book_settings_section_sources">书源与朗读</string>
+    <string name="book_settings_section_layout">阅读排版</string>
+    <string name="book_settings_section_cache">章节缓存</string>
+    <string name="book_settings_preview_label">实时排版预览</string>
+    <string name="book_settings_preview_adjust">调整排版</string>
+    <string name="book_settings_preview_sample">清晨的雾还浮在松林梢头，石阶上落着一层细潮的霜。</string>
+    <string name="book_settings_offline_cache">离线章节缓存</string>
+    <string name="book_settings_cache_clear_title">清理全部章节缓存？</string>
+    <string name="book_settings_cache_clear_body">将移除全部书籍的离线章节（共 %1$s），之后阅读需重新下载或缓存。</string>
+    <string name="book_settings_cache_count_zero">暂无缓存</string>
+    <string name="book_settings_prefetch_hint">阅读时自动缓存后续章节</string>
+    <string name="book_settings_concurrency_hint">整本或批量缓存时的并行数</string>
+    <string name="appearance_section_mode">主题模式</string>
+    <string name="appearance_section_accent">主题色</string>
+    <string name="appearance_section_text">字号</string>
+    <string name="appearance_text_size_hint_short">不影响小说正文独立排版</string>
+    <string name="backup_section_archive">备份与恢复</string>
+    <string name="downloads_storage_title">离线下载空间</string>
+    <string name="downloads_storage_summary">已下载 %1$d 项 · %2$d 项进行中</string>
 </resources>

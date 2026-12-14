@@ -3,6 +3,7 @@ package io.github.marckuku.listentime.ui.screens
 import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.components.XmMenu
@@ -31,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,15 +49,19 @@ import androidx.compose.runtime.setValue
 import androidx.annotation.StringRes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
@@ -69,8 +77,12 @@ import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.Cover
 import io.github.marckuku.listentime.ui.components.MusicCover
 import io.github.marckuku.listentime.ui.components.PagerTabs
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SettingsToneBadge
 import io.github.marckuku.listentime.ui.components.SettlingPager
+import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -148,11 +160,17 @@ fun DownloadsScreen(
         },
     ) {
         Column(Modifier.fillMaxSize()) {
-            StorageBar(used = done.sumOf { it.bytes } + active.sumOf { it.bytes }, free = free)
+            val doneCount = albums.sumOf { it.episodes.size } + songs.size
+            StorageBar(
+                used = done.sumOf { it.bytes } + active.sumOf { it.bytes },
+                free = free,
+                doneCount = doneCount,
+                activeCount = active.size,
+            )
             PagerTabs(
                 pager,
                 listOf(
-                    tabLabel(R.string.downloads_tab_done, albums.sumOf { it.episodes.size } + songs.size),
+                    tabLabel(R.string.downloads_tab_done, doneCount),
                     tabLabel(R.string.downloads_tab_active, active.size),
                 ),
             )
@@ -201,27 +219,99 @@ fun DownloadsScreen(
 private fun tabLabel(label: Int, count: Int): String =
     if (count == 0) stringResource(label) else stringResource(R.string.downloads_tab_count, stringResource(label), count)
 
-/** Space the downloads take against what the device has left, as one thin bar with both numbers under it. */
+/** Space the downloads take against what the device has left, styled as a M3 Expressive spliced storage card. */
 @Composable
-private fun StorageBar(used: Long, free: Long?) {
+private fun StorageBar(used: Long, free: Long?, doneCount: Int, activeCount: Int) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val fraction = if (free == null || used + free <= 0) 0f else used.toFloat() / (used + free)
-    Column(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)) {
-        LinearProgressIndicator(
-            progress = { fraction }, modifier = Modifier.fillMaxWidth().height(4.dp),
-            trackColor = scheme.surfaceContainerHighest, gapSize = 0.dp, drawStopIndicator = {},
-        )
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text(
-                stringResource(R.string.downloads_storage_used, Formatter.formatShortFileSize(context, used)),
-                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
-            if (free != null) {
-                Text(
-                    stringResource(R.string.downloads_storage_free, Formatter.formatShortFileSize(context, free)),
-                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                )
+    val palette = rememberSettingsSplicedPalette()
+    val fraction = if (free == null || used + free <= 0) 0f else (used.toFloat() / (used + free)).coerceIn(0f, 1f)
+    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
+        SplicedSettingsGroup {
+            item { shape ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = shape,
+                    color = palette.cardSurface,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SettingsToneBadge(icon = XmIcons.Outlined.Storage, tone = SettingsTone.Listen)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(R.string.downloads_storage_title),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.downloads_storage_summary, doneCount, activeCount),
+                                    fontSize = 12.5.sp,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = Formatter.formatShortFileSize(context, used),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                color = scheme.onSurface,
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(start = 48.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.softSurface),
+                            ) {
+                                if (fraction > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(fraction.coerceAtLeast(0.02f))
+                                            .clip(CircleShape)
+                                            .background(scheme.primary),
+                                    )
+                                }
+                            }
+                            if (free != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.downloads_storage_used, Formatter.formatShortFileSize(context, used)),
+                                        fontSize = 11.5.sp,
+                                        color = scheme.onSurfaceVariant,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.downloads_storage_free, Formatter.formatShortFileSize(context, free)),
+                                        fontSize = 11.5.sp,
+                                        color = scheme.onSurfaceVariant,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -58,6 +58,7 @@ import io.github.marckuku.listentime.library.CommentActions
 import io.github.marckuku.listentime.library.LibraryActions
 import io.github.marckuku.listentime.download.DownloadActions
 import io.github.marckuku.listentime.download.DownloadsViewModel
+import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.library.LibraryViewModel
 import io.github.marckuku.listentime.music.MusicBrowseViewModel
 import io.github.marckuku.listentime.music.MusicDetailKind
@@ -933,6 +934,12 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                     }
                     stringResource(R.string.settings_appearance_mode_color, modeLabel, colorLabel)
                 }
+                val downloadsTasks = downloads?.tasks?.collectAsStateWithLifecycle()?.value
+                val downloadsSummary = downloadsTasks?.takeIf { it.isNotEmpty() }?.let { tasks ->
+                    val done = tasks.count { it.state == DownloadState.Completed }
+                    val active = tasks.size - done
+                    stringResource(R.string.downloads_storage_summary, done, active)
+                }
                 MeScreen(
                     viewModel = accounts,
                     language = language,
@@ -949,6 +956,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                     musicSummary = musicSummary,
                     bookSummary = bookSummary,
                     appearanceSummary = appearanceSummary,
+                    downloadsSummary = downloadsSummary,
                     versionLabel = updates?.versionLabel?.let { "v$it" },
                 )
                 if (showLanguage) LanguageDialog(language, { showLanguage = false; setAppLanguage(it) }, { showLanguage = false })
