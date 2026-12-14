@@ -433,41 +433,57 @@ internal fun ChapterRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(if (current) colors.secondaryContainer else Color.Transparent)
-            .clickable(enabled = !chapter.isVolume, onClick = onClick)
-            .heightIn(min = 50.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (current) {
-            Icon(XmIcons.Outlined.MenuBook, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
-        }
-        Text(
-            chapter.title,
-            style = if (chapter.isVolume) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
-            fontWeight = if (current || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal,
-            color = when {
-                current -> colors.onSecondaryContainer
-                chapter.isVolume -> colors.primary
-                else -> colors.onSurface
-            },
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (cached && !chapter.isVolume) {
-            Icon(
-                XmIcons.Outlined.DownloadDone,
-                contentDescription = stringResource(R.string.book_toc_cached),
-                modifier = Modifier.size(16.dp),
-                tint = if (current) colors.onSecondaryContainer.copy(alpha = 0.78f)
-                else colors.primary.copy(alpha = 0.72f),
+    val rowBg = if (current) colors.primary.copy(alpha = 0.06f) else Color.Transparent
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(rowBg)
+                .clickable(enabled = !chapter.isVolume, onClick = onClick)
+                .heightIn(min = if (chapter.isVolume) 44.dp else 50.dp)
+                .padding(horizontal = 20.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (current && !chapter.isVolume) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 3.dp, height = 16.dp)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(colors.primary),
+                )
+            }
+            Text(
+                chapter.title,
+                style = if (chapter.isVolume) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (current || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal,
+                color = when {
+                    current || chapter.isVolume -> colors.primary
+                    else -> colors.onSurface
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (cached && !chapter.isVolume) {
+                Surface(
+                    color = if (current) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainerHigh,
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        text = stringResource(R.string.book_toc_cached),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (current) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 20.dp),
+            thickness = 0.5.dp,
+            color = colors.outlineVariant.copy(alpha = 0.25f),
+        )
     }
 }
 
@@ -483,7 +499,7 @@ internal fun BookSheetHeader(
 }
 
 /**
- * Unified tinted bottom sheet matching [BookReaderSettingsSheet]'s layered surface aesthetic.
+ * Floating rounded sheet matching the unified v4.0 sheet design across Book panels.
  */
 @Composable
 internal fun BookPanelSheet(
@@ -492,7 +508,9 @@ internal fun BookPanelSheet(
 ) {
     XmSheet(
         onDismissRequest = onDismiss,
+        floating = true,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets.safeDrawing },
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),

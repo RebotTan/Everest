@@ -29,9 +29,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -336,7 +337,7 @@ private fun BookShelfActionSheet(
                         modifier = Modifier.weight(1f),
                     )
                     BookActionTile(
-                        icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                        icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Backup,
                         label = if (cachePct != null) {
                             stringResource(R.string.book_progress_percent, cachePct)
                         } else {
@@ -347,13 +348,13 @@ private fun BookShelfActionSheet(
                         modifier = Modifier.weight(1f),
                     )
                     BookActionTile(
-                        icon = XmIcons.Outlined.FileOpen,
+                        icon = XmIcons.Outlined.Description,
                         label = stringResource(R.string.book_action_export),
                         onClick = onExport,
                         modifier = Modifier.weight(1f),
                     )
                     BookActionTile(
-                        icon = XmIcons.Outlined.SwapHoriz,
+                        icon = XmIcons.Outlined.ChangeCircle,
                         label = stringResource(R.string.book_action_source),
                         onClick = onSwitchSource,
                         modifier = Modifier.weight(1f),
@@ -389,7 +390,7 @@ private fun BookShelfActionSheet(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -447,14 +448,23 @@ private fun BookshelfItems(
             bottom = 16.dp + navBottom,
         ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(if (gridMode) 20.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (gridMode) 20.dp else 0.dp),
     ) {
-        items(books, key = { it.bookUrl }) { book ->
+        itemsIndexed(books, key = { _, it -> it.bookUrl }) { index, book ->
             val activeTask = cacheTasks[book.bookUrl]?.takeIf { it.isActive }
             if (gridMode) {
                 ShelfTile(book, activeTask, onClick, onMore)
             } else {
-                ShelfRow(book, activeTask, onClick, onMore)
+                Column(Modifier.fillMaxWidth()) {
+                    ShelfRow(book, activeTask, onClick, onMore)
+                    if (index < books.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 72.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        )
+                    }
+                }
             }
         }
     }
@@ -482,47 +492,17 @@ private fun ShelfTile(
                 },
             ),
     ) {
-        Box(
+        BookCover(
+            title = book.name,
+            coverUrl = book.coverUrl,
+            author = book.author,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.72f),
-        ) {
-            BookCover(
-                title = book.name,
-                coverUrl = book.coverUrl,
-                author = book.author,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
-                cornerRadius = 8.dp,
-                elevation = 3.dp,
-            )
-            if (activeTask != null) {
-                val pct = (activeTask.progress * 100f).toInt().coerceIn(0, 100)
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.64f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        XmIcons.Outlined.Downloading,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(11.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.book_progress_percent, pct),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = Color.White,
-                    )
-                }
-            }
-        }
+                .aspectRatio(0.72f)
+                .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
+            cornerRadius = 8.dp,
+            elevation = 3.dp,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             text = book.name,
@@ -532,15 +512,19 @@ private fun ShelfTile(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(2.dp))
-        val subtitle = if (progressPct == null) {
-            book.author.takeIf { it.isNotBlank() } ?: stringResource(R.string.book_unread)
-        } else {
-            stringResource(R.string.book_progress_percent, progressPct)
+        val subtitle = when {
+            activeTask != null -> stringResource(
+                R.string.book_cache_running,
+                activeTask.completed,
+                activeTask.totalTarget,
+            )
+            progressPct != null -> stringResource(R.string.book_progress_percent, progressPct)
+            else -> stringResource(R.string.book_unread)
         }
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (activeTask != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -615,14 +599,6 @@ private fun ShelfRow(
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val barProgress = activeTask?.progress ?: progressPct?.takeIf { it > 0 }?.let { it / 100f }
-            if (barProgress != null) {
-                Spacer(Modifier.height(2.dp))
-                BookPillProgress(
-                    progress = barProgress,
-                    height = 3.dp,
                 )
             }
         }

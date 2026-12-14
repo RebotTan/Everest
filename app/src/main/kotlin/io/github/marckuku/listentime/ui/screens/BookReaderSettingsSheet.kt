@@ -4,7 +4,9 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,11 +19,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,7 +50,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
@@ -55,7 +58,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -101,6 +103,8 @@ import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.io.File
 import java.util.Locale
@@ -159,19 +163,78 @@ internal fun BookReaderSettingsSheet(
     val pagerScope = rememberCoroutineScope()
 
     ReaderSettingsPanel(onDismiss) {
+        val motion = MaterialTheme.motionScheme
+        val animations = rememberAnimationsEnabled()
+        val raisedSurface = sheetRaisedSurfaceColor()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp),
+                .padding(top = 14.dp, bottom = 10.dp),
         ) {
-            PrimaryTabRow(selectedTabIndex = pagerState.currentPage, containerColor = Color.Transparent, divider = {}) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
                 CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                    tabLabels.forEachIndexed { idx, labelRes ->
-                        Tab(
-                            selected = pagerState.currentPage == idx,
-                            onClick = { pagerScope.launch { pagerState.animateScrollToPage(idx) } },
-                            text = { Text(stringResource(labelRes), maxLines = 1) },
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp)
+                            .selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        tabLabels.forEachIndexed { idx, labelRes ->
+                            val selected = pagerState.currentPage == idx
+                            val pillColor by animateColorAsState(
+                                targetValue = if (selected) raisedSurface else Color.Transparent,
+                                animationSpec = if (animations) motion.fastEffectsSpec() else snap(),
+                                label = "readerSettingsTab",
+                            )
+                            Surface(
+                                color = pillColor,
+                                shape = CircleShape,
+                                shadowElevation = if (selected) 1.dp else 0.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .selectable(
+                                        selected = selected,
+                                        role = Role.Tab,
+                                        onClick = {
+                                            pagerScope.launch {
+                                                if (animations) {
+                                                    pagerState.animateScrollToPage(idx)
+                                                } else {
+                                                    pagerState.scrollToPage(idx)
+                                                }
+                                            }
+                                        },
+                                    ),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -179,9 +242,11 @@ internal fun BookReaderSettingsSheet(
             SettlingPager(
                 state = pagerState,
                 verticalAlignment = Alignment.Top,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()),
+                modifier = if (animations) {
+                    Modifier.fillMaxWidth().animateContentSize(motion.fastSpatialSpec())
+                } else {
+                    Modifier.fillMaxWidth()
+                },
             ) { page ->
                 val scrollState = rememberScrollState()
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -1379,7 +1444,9 @@ internal fun ReaderSlider(
 private fun ReaderSettingsPanel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     XmSheet(
         onDismissRequest = onDismiss,
+        floating = true,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { WindowInsets.safeDrawing },
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),

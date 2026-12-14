@@ -381,7 +381,7 @@ private fun BookDetailHero(
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                             Icon(
-                                XmIcons.Outlined.SwapHoriz,
+                                XmIcons.Outlined.ChangeCircle,
                                 contentDescription = stringResource(R.string.book_switch_source),
                                 modifier = Modifier.size(14.dp),
                             )
@@ -414,7 +414,11 @@ private fun BookDetailHero(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
-                    Icon(if (onShelf) XmIcons.Outlined.Check else XmIcons.Outlined.Add, null, Modifier.size(18.dp))
+                    Icon(
+                        if (onShelf) XmIcons.Filled.CollectionsBookmark else XmIcons.Outlined.CollectionsBookmark,
+                        null,
+                        Modifier.size(18.dp),
+                    )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         stringResource(
