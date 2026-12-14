@@ -224,7 +224,12 @@ class BookContentProcessor(private val store: ReplaceRuleStore) {
         book: Book, chapter: BookChapter, raw: String, config: Purification, preview: Boolean,
     ): ProcessedChapter {
         val original = raw.lineSequence()
-            .map { it.trim { ch -> ch <= ' ' || ch == '\u3000' } }
+            .map { line ->
+                line.trim { ch ->
+                    ch <= ' ' || ch.isWhitespace() ||
+                        ch == '\u200B' || ch == '\u200C' || ch == '\u200D' || ch == '\uFEFF'
+                }
+            }
             .filter { it.isNotEmpty() }
             .joinToString("\n")
         val enabled = config.active(book)

@@ -30,9 +30,18 @@ data class ReplaceRule(
     val order: Int = Int.MIN_VALUE,
 ) {
     fun applies(book: Book): Boolean {
-        // Legado's DAO tests whether the scope string contains the book name OR origin.
-        fun String.matchesBook() = (book.name.isNotEmpty() && contains(book.name, true)) ||
-            (book.origin.isNotEmpty() && contains(book.origin, true))
+        val originHost = runCatching { java.net.URI(book.origin).host }.getOrNull().orEmpty()
+        // Legado's DAO tests whether the scope string contains the book name OR origin; also accept source name/host.
+        fun String.matchesBook(): Boolean {
+            if ((book.name.isNotEmpty() && contains(book.name, true)) ||
+                (book.origin.isNotEmpty() && contains(book.origin, true)) ||
+                (book.originName.isNotEmpty() && contains(book.originName, true))
+            ) {
+                return true
+            }
+            if (originHost.isEmpty()) return false
+            return split(',', '，', ';', '；').any { it.trim().equals(originHost, ignoreCase = true) }
+        }
         return isEnabled && (scope.isNullOrBlank() || scope.matchesBook()) &&
             (excludeScope.isNullOrBlank() || !excludeScope.matchesBook())
     }
