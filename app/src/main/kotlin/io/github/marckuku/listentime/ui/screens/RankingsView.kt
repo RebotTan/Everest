@@ -172,7 +172,7 @@ private fun Charts(blocks: List<RankBlock>, tab: RankTab?, onOpenAlbum: (String)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
-            contentPadding = PaddingValues(top = 6.dp, bottom = LocalHomeDockHeight.current + XmLayout.ItemGap),
+            contentPadding = PaddingValues(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
         ) {
             shown.forEachIndexed { index, block ->
                 val title = block.title.ifEmpty { if (index == 0) tab?.title.orEmpty() else "" }

@@ -34,9 +34,10 @@ fun EmptyState(
     detail: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    inList: Boolean = false,
 ) {
-    val dockHeight = LocalHomeDockHeight.current
-    val viewport = if (dockHeight > 0.dp) {
+    val dockHeight = LocalDockHeight.current
+    val viewport = if (!inList && dockHeight > 0.dp) {
         Modifier.padding(bottom = dockHeight).verticalScroll(rememberScrollState())
     } else Modifier
     Column(

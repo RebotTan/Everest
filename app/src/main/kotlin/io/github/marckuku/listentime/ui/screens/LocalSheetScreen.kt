@@ -59,6 +59,7 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.media.MusicPlaySource
 import io.github.marckuku.listentime.core.model.MusicItem
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.AddToSheetSheet
 import io.github.marckuku.listentime.ui.components.Cover
 import io.github.marckuku.listentime.ui.components.DetailHero
@@ -195,7 +196,7 @@ internal fun LocalSheetScreen(
             }
         },
     ) {
-        val bottomClearance = if (mode == SheetMode.Selecting) SelectionToolbarSpace else rememberBottomBarClearance()
+        val bottomClearance = if (mode == SheetMode.Selecting) rememberBottomBarClearance(SelectionToolbarSpace) else rememberBottomBarClearance()
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             val rows = if (mode == SheetMode.Sorting) reorder.items(songs) else songs
             LazyColumn(
@@ -250,7 +251,7 @@ internal fun LocalSheetScreen(
                     endMode()
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalDockHeight.current))
         }
     }
     adding?.let { AddToSheetSheet(it, onDismiss = { adding = null }, from = sheetId, onDone = ::endMode) }

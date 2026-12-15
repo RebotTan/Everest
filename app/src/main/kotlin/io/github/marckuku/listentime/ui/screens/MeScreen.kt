@@ -22,7 +22,7 @@ import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.ui.Destination
-import io.github.marckuku.listentime.ui.components.LocalHomeDockHeight
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
 import io.github.marckuku.listentime.ui.components.SettingsChoiceOption
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -67,7 +67,7 @@ fun MeScreen(
                     .widthIn(max = XmLayout.ContentWidth)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(top = 6.dp, bottom = LocalHomeDockHeight.current + XmLayout.ItemGap),
+                    .padding(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
                 verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap),
             ) {
                 SettingsGroups(

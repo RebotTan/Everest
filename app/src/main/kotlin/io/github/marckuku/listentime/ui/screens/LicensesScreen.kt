@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.SettingsCard
 import io.github.marckuku.listentime.ui.components.SettingsDivider
@@ -135,6 +136,7 @@ internal fun LicenseTextPage(license: License, onBack: () -> Unit) {
                     .widthIn(max = XmLayout.ContentWidth)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
+                    .padding(bottom = LocalDockHeight.current)
                     .padding(horizontal = XmLayout.PagePadding, vertical = XmLayout.SectionGap),
             ) {
                 SelectionContainer {

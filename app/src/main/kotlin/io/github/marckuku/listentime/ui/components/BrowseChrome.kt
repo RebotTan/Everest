@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -40,13 +37,13 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 /** Applies tabular numerals (`tnum`) so counts, ranks, durations, and scores align cleanly. */
 internal fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
-/** Full measured overlay including system insets. Only home tabs lay out behind it. */
-internal val LocalHomeDockHeight = compositionLocalOf { 0.dp }
+/** Measured navigation and mini player height, including the remaining system inset. */
+internal val LocalDockHeight = compositionLocalOf { 0.dp }
 
-/** Standard bottom list clearance above system navigation gestures/bars. */
+/** Space after the final item so it can scroll fully above the floating controls. */
 @Composable
 internal fun rememberBottomBarClearance(extra: Dp = XmLayout.SectionGap): Dp =
-    extra + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    extra + LocalDockHeight.current
 
 /** Indented hairline divider aligned to list item text start instead of spanning edge-to-edge under thumbnails. */
 @Composable

@@ -10,13 +10,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,6 +61,7 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.DetailHero
 import io.github.marckuku.listentime.ui.components.DetailPage
 import io.github.marckuku.listentime.ui.components.DetailTabs
@@ -431,13 +429,13 @@ private fun BookDetailHero(
 
 @Composable
 private fun ColumnScope.BookDetailListPage(list: LazyListState, content: LazyListScope.() -> Unit) {
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockHeight = LocalDockHeight.current
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
                 state = list,
-                contentPadding = PaddingValues(bottom = XmLayout.SectionGap + navBottom),
+                contentPadding = PaddingValues(bottom = XmLayout.SectionGap + dockHeight),
                 content = content,
             )
         }

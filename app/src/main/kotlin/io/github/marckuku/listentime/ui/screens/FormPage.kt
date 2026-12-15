@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ internal fun FormPage(
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = XmLayout.FormWidth).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(bottom = LocalDockHeight.current)
                     .padding(horizontal = XmLayout.FormPadding, vertical = XmLayout.PagePadding),
                 verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap + 4.dp),
             ) {

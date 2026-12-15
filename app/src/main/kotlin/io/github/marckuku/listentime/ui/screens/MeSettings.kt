@@ -36,6 +36,7 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.settings.ContentPreference
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
@@ -257,7 +258,7 @@ internal fun SettingsPage(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 24.dp),
+                .padding(top = 8.dp, bottom = rememberBottomBarClearance(24.dp)),
             verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap),
             content = content,
         )

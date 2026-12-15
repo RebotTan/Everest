@@ -27,6 +27,7 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.account.*
 import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
@@ -64,7 +65,8 @@ internal fun AccountsContent(
     AccountScaffold(R.string.account_manage, onBack) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth(),
-                contentPadding = PaddingValues(XmLayout.PagePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                contentPadding = PaddingValues(start = XmLayout.PagePadding, top = XmLayout.PagePadding,
+                    end = XmLayout.PagePadding, bottom = rememberBottomBarClearance(XmLayout.PagePadding)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { AccountOperationFeedback(busy, errorCode) }
                 when (state) {
                     AccountsState.Loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }

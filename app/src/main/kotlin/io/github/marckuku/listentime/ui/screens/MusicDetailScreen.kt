@@ -279,7 +279,7 @@ private fun ColumnScope.SongList(
     total: Int?,
     selection: SongSelection,
 ) {
-    val bottomClearance = if (selection.active) SelectionToolbarSpace else rememberBottomBarClearance()
+    val bottomClearance = if (selection.active) rememberBottomBarClearance(SelectionToolbarSpace) else rememberBottomBarClearance()
     PagedList(songs, list, onLoadMore, onRetry, bottomSpace = bottomClearance) {
         item(key = "play_all") {
             PlayAllRow(total ?: songs.items.size.takeIf { songs.isEnd }) { if (!selection.active) onPlay(songs.items, 0) }

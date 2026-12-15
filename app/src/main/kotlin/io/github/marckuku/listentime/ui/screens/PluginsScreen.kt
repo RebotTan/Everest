@@ -22,13 +22,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -108,6 +105,7 @@ import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.music.failureText
 import io.github.marckuku.listentime.music.installMessage
 import io.github.marckuku.listentime.music.installSummary
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
@@ -190,7 +188,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
         if (list.isEmpty()) selecting = false
     }
 
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockHeight = LocalDockHeight.current
     val scheme = MaterialTheme.colorScheme
     Scaffold(
         containerColor = scheme.surface,
@@ -263,7 +261,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
@@ -276,7 +274,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                 when {
                     plugins == null -> ListSkeleton(Modifier.weight(1f))
                     list.isEmpty() -> PluginsEmpty(Modifier.weight(1f)) { showInstall = true }
-                    sorting -> SortList(order.mapNotNull(::find), navBottom) { order = it }
+                    sorting -> SortList(order.mapNotNull(::find), dockHeight) { order = it }
                     else -> Column(
                         Modifier
                             .fillMaxSize()
@@ -299,7 +297,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                             }
                         }
                         val gap by animateDpAsState(
-                            if (selecting) SelectionToolbarSpace else 20.dp + navBottom,
+                            dockHeight + if (selecting) SelectionToolbarSpace else 20.dp,
                             MaterialTheme.motionScheme.defaultSpatialSpec(),
                             label = "toolbarGap",
                         )
@@ -310,8 +308,8 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
             val motion = MaterialTheme.motionScheme
             AnimatedVisibility(
                 visible = selecting,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = FloatingToolbarDefaults.ScreenOffset),
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = dockHeight + FloatingToolbarDefaults.ScreenOffset),
                 enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
                 exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
             ) {
@@ -550,7 +548,7 @@ private fun errorText(reason: PluginErrorReason) = when (reason) {
 
 /** Rows that move under the finger once their handle is dragged; the new order is kept until 完成. */
 @Composable
-private fun SortList(plugins: List<InstalledPlugin>, navBottom: androidx.compose.ui.unit.Dp, onOrder: (List<String>) -> Unit) {
+private fun SortList(plugins: List<InstalledPlugin>, dockHeight: androidx.compose.ui.unit.Dp, onOrder: (List<String>) -> Unit) {
     val rowPx = with(LocalDensity.current) { PluginRowHeight.toPx() }
     val haptics = LocalHapticFeedback.current
     val palette = rememberSettingsSplicedPalette()
@@ -622,7 +620,7 @@ private fun SortList(plugins: List<InstalledPlugin>, navBottom: androidx.compose
                 }
             }
         }
-        Spacer(Modifier.height(20.dp + navBottom))
+        Spacer(Modifier.height(20.dp + dockHeight))
     }
 }
 

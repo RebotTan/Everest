@@ -43,6 +43,7 @@ import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.library.LibraryViewModel
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.SongRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -132,7 +133,7 @@ internal fun LibrarySearchScreen(
         }
         LazyColumn(
             Modifier.fillMaxSize(), list,
-            contentPadding = PaddingValues(bottom = XmLayout.SectionGap),
+            contentPadding = PaddingValues(bottom = rememberBottomBarClearance()),
         ) {
             if (found.episodes.isNotEmpty()) {
                 item(key = "episodes-head") { SectionHead(R.string.tab_discover, found.episodes.size) }

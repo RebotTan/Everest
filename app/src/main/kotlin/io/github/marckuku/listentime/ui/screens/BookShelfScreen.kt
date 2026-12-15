@@ -61,7 +61,7 @@ import io.github.marckuku.listentime.core.book.BookCacheTask
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.ui.components.LocalHomeDockHeight
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.pressable
@@ -394,7 +394,7 @@ private fun BookshelfItems(
             start = XmLayout.PagePadding,
             end = XmLayout.PagePadding,
             top = 6.dp,
-            bottom = LocalHomeDockHeight.current + XmLayout.ItemGap,
+            bottom = LocalDockHeight.current + XmLayout.ItemGap,
         ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(if (gridMode) 20.dp else 0.dp),

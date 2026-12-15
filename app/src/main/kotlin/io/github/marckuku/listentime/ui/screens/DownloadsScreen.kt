@@ -25,6 +25,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import androidx.compose.material3.Icon
@@ -143,7 +145,7 @@ fun DownloadsScreen(
     val running = active.any { it.state == DownloadState.Queued || it.state == DownloadState.Running }
     BrowsePage(
         stringResource(R.string.downloads_title),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
         onBack = onBack ?: {},
         navigation = onBack != null,
         actions = {
@@ -364,7 +366,7 @@ private fun AlbumList(
     onDeleteAlbum: (DownloadedAlbum) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = XmLayout.SectionGap)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
         for (album in albums) {
             val open = album.id in expanded
             item(key = "album-${album.id}") {
@@ -387,7 +389,7 @@ private fun AlbumList(
 /** The downloaded songs, newest first, behind 播放全部. */
 @Composable
 private fun SongList(songs: List<DownloadTask>, onPlayAll: () -> Unit, onPlay: (DownloadTask) -> Unit, onDelete: (DownloadTask) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = XmLayout.SectionGap)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
         item(key = "play-all") { PlayAllRow(songs.size, onPlayAll) }
         items(songs, key = { "song-${it.trackId}" }) { task ->
             DoneSongRow(task, onPlay = { onPlay(task) }, onDelete = { onDelete(task) })
@@ -510,7 +512,7 @@ private fun ActivePage(active: List<DownloadTask>, viewModel: DownloadsViewModel
         EmptyPage(XmIcons.Outlined.Downloading, R.string.downloads_empty_active)
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = XmLayout.SectionGap)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
         items(active, key = { it.trackId }) { task ->
             ActiveRow(
                 task,

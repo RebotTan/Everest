@@ -224,7 +224,7 @@ private fun Feed(content: HomeContent, ranking: HotRanking?, rankingFailed: Bool
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
-            contentPadding = PaddingValues(top = 6.dp, bottom = LocalHomeDockHeight.current + XmLayout.ItemGap),
+            contentPadding = PaddingValues(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             if (featured != null) item(key = "featured") { Featured(featured, actions.onAllAlbums, actions.onAlbum) }

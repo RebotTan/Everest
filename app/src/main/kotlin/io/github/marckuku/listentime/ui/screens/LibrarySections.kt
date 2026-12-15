@@ -3,6 +3,7 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,8 @@ import io.github.marckuku.listentime.core.media.SongResume
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.library.LibraryViewModel
 import io.github.marckuku.listentime.library.ListState
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.Avatar
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.Cover
@@ -113,7 +116,7 @@ fun LibrarySectionScreen(
             }
         }
     }
-    BrowsePage(stringResource(section.label), onBack, snackbarHost = { SnackbarHost(snackbar) }) {
+    BrowsePage(stringResource(section.label), onBack, snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) }) {
         when (section) {
             LibrarySection.Cloud -> {
                 val cloud by viewModel.cloudHistory.flow.collectAsStateWithLifecycle()
@@ -249,7 +252,7 @@ private fun BookmarkPage(bookmarks: List<BookmarkEntry>?, onPlay: (BookmarkEntry
     when {
         bookmarks == null -> ListSkeleton(Modifier.fillMaxSize())
         bookmarks.isEmpty() -> Note(stringResource(R.string.listen_empty_bookmarks))
-        else -> LazyColumn(Modifier.fillMaxSize()) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
             items(bookmarks, key = { "${it.trackId}/${it.createdAtMs}" }) { entry ->
                 ListingRow(
                     cover = entry.source.coverUrl,
@@ -299,7 +302,7 @@ private fun <T> ListingPage(
             !state.loaded && failure == null -> ListSkeleton()
             state.items.isEmpty() && failure != null -> ErrorState(failure, onRefresh)
             state.items.isEmpty() -> Note(stringResource(emptyText))
-            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy) {
+            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy, contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
                 items(state.items, key = key) { row(it) }
                 item(key = "footer") { PagingFooter(state.loading, failure != null, state.next != null, onLoadMore) }
             }

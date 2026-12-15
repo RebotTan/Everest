@@ -16,12 +16,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,6 +82,7 @@ import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.book.store.SourceStateStore
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
@@ -480,7 +478,7 @@ private fun BookTtsManagerBody(
         }
     }
 
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockHeight = LocalDockHeight.current
     val showHttpSearch = httpSources.size >= 6
 
     val systemGroupContent: @Composable () -> Unit = {
@@ -752,7 +750,7 @@ private fun BookTtsManagerBody(
                 start = XmLayout.PagePadding,
                 end = XmLayout.PagePadding,
                 top = 10.dp,
-                bottom = 24.dp + navBottom,
+                bottom = 24.dp + dockHeight,
             ),
         ) {
             item(key = "sys_header") {

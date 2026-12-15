@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,7 +43,7 @@ internal fun BoxScope.SelectionToolbar(visible: Boolean, modifier: Modifier = Mo
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         visible = visible,
-        modifier = modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = FloatingToolbarDefaults.ScreenOffset),
+        modifier = modifier.align(Alignment.BottomCenter).padding(bottom = LocalDockHeight.current + FloatingToolbarDefaults.ScreenOffset),
         enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
         exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
     ) {

@@ -76,7 +76,7 @@ import io.github.marckuku.listentime.music.routeRaw
 import io.github.marckuku.listentime.core.model.PluginMedia
 import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.ui.components.ImportSheetSheet
-import io.github.marckuku.listentime.ui.components.LocalHomeDockHeight
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.settings.ThemeColors
@@ -407,7 +407,12 @@ internal fun XmAppContent(
     val spatial = rememberPageSlideSpec()
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-    val routeDecorator = remember(onRoutePopped) { NavEntryDecorator<NavKey>(onPop = onRoutePopped) { it.Content() } }
+    var dockHeight by remember { mutableStateOf(0.dp) }
+    val routeDecorator = remember(onRoutePopped) {
+        NavEntryDecorator<NavKey>(onPop = onRoutePopped) { entry ->
+            CompositionLocalProvider(LocalDockHeight provides dockHeight) { entry.Content() }
+        }
+    }
     CompositionLocalProvider(LocalBookCoverRegistry provides bookCoverRegistry) {
     Box(Modifier.fillMaxSize()) {
     NavigationSuiteScaffold(
@@ -427,16 +432,14 @@ internal fun XmAppContent(
             }
         },
     ) {
-        // Home lists scroll behind the controls. Pushed pages keep their existing usable viewport.
+        // Each route reserves space at the end of its scrollable content, never below the viewport.
         Box(Modifier.fillMaxSize().imePadding()) {
             val density = LocalDensity.current
-            var dockHeight by remember { mutableStateOf(0.dp) }
             val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
             NavDisplay(
                 backStack = pages,
                 onBack = { if (!isPlayer && activeBookReader == null) navigator.pop() },
                 modifier = Modifier.fillMaxSize()
-                    .padding(bottom = if (isHome) 0.dp else dockHeight)
                     .consumeWindowInsets(bottomInset)
                     .clipToBounds(),
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), routeDecorator),
@@ -446,7 +449,7 @@ internal fun XmAppContent(
                 predictivePopTransitionSpec = { backTransform(direction, spatial, effects) },
                 entryProvider = entryProvider {
                     entry<AppRoute.Home> {
-                        CompositionLocalProvider(LocalHomeDockHeight provides dockHeight) {
+                        Surface(Modifier.fillMaxSize()) {
                             Crossfade(selected, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tab") { tab ->
                                 TabContent(tab, stateHolder, accounts, discover, categories, rankings, hotWords, links,
                                     { navigator.push(AppRoute.Accounts) }, ::openPhone, library, downloads, ::openAlbum, ::openAnchor, { albumId, trackId, positionMs -> playback?.playSaved(albumId, trackId, positionMs) },

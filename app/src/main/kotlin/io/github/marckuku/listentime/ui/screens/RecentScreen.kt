@@ -50,6 +50,8 @@ import io.github.marckuku.listentime.core.media.ListenRecord
 import io.github.marckuku.listentime.core.media.SongResume
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.library.LibraryViewModel
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.PlayingMarkSize
@@ -133,7 +135,7 @@ fun RecentScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -158,7 +160,7 @@ fun RecentScreen(
                 rows.isEmpty() -> Note(stringResource(R.string.library_recent_empty))
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = if (selecting) SelectionToolbarSpace else 0.dp),
+                    contentPadding = PaddingValues(bottom = rememberBottomBarClearance(if (selecting) SelectionToolbarSpace else 0.dp)),
                 ) {
                     items(rows, key = { "${it.kind.key}:${it.albumId}" }) { record ->
                         RecentRow(

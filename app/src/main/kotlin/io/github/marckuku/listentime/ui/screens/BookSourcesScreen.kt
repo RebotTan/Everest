@@ -19,12 +19,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,6 +75,7 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettingsPillButton
@@ -262,10 +261,10 @@ fun BookSourcesScreen(
                             }
                         }
                     }
-                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val dockHeight = LocalDockHeight.current
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 28.dp + navBottom),
+                        contentPadding = PaddingValues(bottom = 28.dp + dockHeight),
                     ) {
                         item(key = "summary") {
                             Text(
@@ -281,6 +280,7 @@ fun BookSourcesScreen(
                                     text = stringResource(R.string.book_sources_none),
                                     icon = XmIcons.Outlined.Search,
                                     modifier = Modifier.fillMaxWidth().fillParentMaxHeight(0.72f),
+                                    inList = true,
                                 )
                             }
                         }
