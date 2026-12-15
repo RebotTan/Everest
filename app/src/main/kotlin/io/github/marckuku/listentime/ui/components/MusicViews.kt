@@ -1,10 +1,6 @@
 package io.github.marckuku.listentime.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,70 +11,87 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.pluralStringResource
-import io.github.marckuku.listentime.R
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.download.DownloadState
 import io.github.marckuku.listentime.core.download.DownloadTask
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.res.stringResource
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
-/** A music cover; without an image it is a tinted surface with a note, never a grey box. */
+/** Hairline divider indents matching the text start of each music list row variant. */
+internal val SongRowDividerIndent = 74.dp
+internal val MusicSquareRowDividerIndent = 80.dp
+internal val TopListCardDividerIndent = 82.dp
+
+/** A square cover; without an image it uses the neutral spliced palette surface with a subtle note glyph. */
 @Composable
-fun MusicCover(url: String?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium) {
+fun MusicCover(url: String?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(10.dp)) {
     if (url != null) {
         Cover(url, modifier, shape)
         return
     }
-    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+    val palette = rememberSettingsSplicedPalette()
+    Box(modifier.clip(shape).background(palette.softSurface), contentAlignment = Alignment.Center) {
         Icon(
-            XmIcons.Filled.MusicNote, contentDescription = null, Modifier.fillMaxSize(0.4f),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
+            XmIcons.Filled.MusicNote,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(0.4f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
         )
     }
 }
 
-/** A sheet in a grid: cover with its play count when the plugin gives one, and the title on two lines. */
+/** A sheet in a 3-column browse grid: rounded artwork with compact play-count pill and two-line title. */
 @Composable
 fun SheetCard(sheet: MusicSheet, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
-    Column(modifier.pressable(onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium)) {
-            MusicCover(sheet.coverUrl, Modifier.matchParentSize())
-            sheet.playCount?.takeIf { it > 0 }?.let { PlayCountBadge(it, Modifier.align(Alignment.BottomStart).fillMaxWidth()) }
+    Column(modifier.pressable(onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            MusicCover(sheet.coverUrl, Modifier.matchParentSize(), RoundedCornerShape(12.dp))
+            sheet.playCount?.takeIf { it > 0 }?.let { PlayCountBadge(it, Modifier.align(Alignment.BottomEnd)) }
         }
-        Text(sheet.title, style = MaterialTheme.typography.bodyMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = sheet.title,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
+            fontWeight = FontWeight.Medium,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 /**
- * A song: cover, title on one line and artist · album under it. The playing song shows the equalizer in place of
- * nothing, so the row keeps its width. With [onPlayNext] the row ends in the song menu (下一首播放, 加入歌单, then
- * [extraItems]); [trailing] replaces that menu, as check boxes do while selecting. [onLongClick] starts selection.
+ * A song row: 46dp artwork, title and artist · album without background tint or touch ripple. When playing,
+ * animates smoothly to primary accent text + live animated equalizer bars.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongRow(
     song: MusicItem,
@@ -90,29 +103,43 @@ fun SongRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit = {},
 ) {
-    val click = if (onLongClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    else Modifier.clickable(onClick = onClick)
+    val scheme = MaterialTheme.colorScheme
+    val titleColor = animateUiColor(if (playing) scheme.primary else scheme.onSurface, "songRowTitle")
     val ends = trailing != null || onPlayNext != null
     Row(
-        modifier.fillMaxWidth().then(click).heightIn(min = 64.dp)
+        modifier
+            .fillMaxWidth()
+            .quietClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+            .heightIn(min = 60.dp)
             .padding(start = XmLayout.PagePadding, end = if (ends) 4.dp else XmLayout.PagePadding)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MusicCover(song.artwork, Modifier.size(48.dp), MaterialTheme.shapes.small)
+        MusicCover(song.artwork, Modifier.size(46.dp), RoundedCornerShape(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                text = song.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             val meta = listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · ")
             if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        if (playing) PlayingBars(Modifier.padding(end = 12.dp).size(PlayingMarkSize))
+        if (playing) {
+            PlayingBars(Modifier.padding(end = 6.dp).size(PlayingMarkSize))
+        }
         when {
             trailing != null -> trailing()
             onPlayNext != null -> SongMenu(song, playing, onPlayNext, extraItems)
@@ -140,12 +167,23 @@ fun SongMenu(
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
     val added = stringResource(R.string.music_play_next_added)
+    val moreLabel = stringResource(R.string.music_song_more)
     val library = LocalMusicLibrary.current
     val downloads = LocalSongDownloads.current
     val task = downloads?.tasks?.collectAsStateWithLifecycle()?.value?.songDownload(song)
     Box {
-        IconButton(onClick = { open = true }) {
-            Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.music_song_more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .quietClickable(role = Role.Button, onClickLabel = moreLabel) { open = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                XmIcons.Outlined.MoreHoriz,
+                contentDescription = moreLabel,
+                modifier = Modifier.size(19.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         XmMenu(open, { open = false }) {
             val count = (if (onPlayNext != null) 1 else 0) + (if (library != null) 1 else 0) +
@@ -153,17 +191,24 @@ fun SongMenu(
             var index = 0
             if (onPlayNext != null) {
                 XmMenuItem(
-                    stringResource(R.string.music_play_next), {
+                    stringResource(R.string.music_play_next),
+                    {
                         open = false
                         onPlayNext()
                         showMessage(added)
-                    }, index++, count,
-                    icon = XmIcons.Outlined.QueueMusic, enabled = !playing,
+                    },
+                    index++,
+                    count,
+                    icon = XmIcons.Outlined.QueueMusic,
+                    enabled = !playing,
                 )
             }
             if (library != null) {
                 XmMenuItem(
-                    stringResource(R.string.music_add_to_sheet), { open = false; adding = true }, index++, count,
+                    stringResource(R.string.music_add_to_sheet),
+                    { open = false; adding = true },
+                    index++,
+                    count,
                     icon = XmIcons.Outlined.PlaylistAdd,
                 )
             }
@@ -184,15 +229,19 @@ fun SongMenu(
                     DownloadState.Failed -> XmIcons.Outlined.Refresh
                 }
                 XmMenuItem(
-                    label, {
+                    label,
+                    {
                         open = false
                         when (state) {
                             null -> downloading = true
                             DownloadState.Failed -> scope.launch { downloads.download(song, null) }
                             else -> Unit
                         }
-                    }, index++, count,
-                    icon = icon, enabled = state == null || state == DownloadState.Failed,
+                    },
+                    index++,
+                    count,
+                    icon = icon,
+                    enabled = state == null || state == DownloadState.Failed,
                 )
             }
             extraItems.forEach { item ->
@@ -214,91 +263,164 @@ private fun downloadProgress(task: DownloadTask): String? {
 /** An album in a list: cover, title, and the date and song count when the plugin gives them. */
 @Composable
 fun MusicAlbumRow(album: MusicAlbum, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+    val scheme = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp)
-            .padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+        modifier
+            .fillMaxWidth()
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = XmLayout.PagePadding, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MusicCover(album.artwork, Modifier.size(56.dp))
+        MusicCover(album.artwork, Modifier.size(52.dp), RoundedCornerShape(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(album.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                album.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val count = album.worksNum?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.music_song_count, it, it) }
             val meta = listOfNotNull(album.date.takeIf { it.isNotBlank() }, count).joinToString(" · ")
             if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    meta,
+                    style = MaterialTheme.typography.bodySmall.tabular().copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
+        Icon(XmIcons.Outlined.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant.copy(alpha = 0.65f))
     }
 }
 
 /** An artist in a list: round avatar, name, and fans or works when the plugin gives them. */
 @Composable
 fun MusicArtistRow(artist: MusicArtist, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+    val scheme = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp)
-            .padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+        modifier
+            .fillMaxWidth()
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 60.dp)
+            .padding(horizontal = XmLayout.PagePadding, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MusicCover(artist.avatar, Modifier.size(48.dp), CircleShape)
+        MusicCover(artist.avatar, Modifier.size(46.dp), CircleShape)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(artist.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                artist.name,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val meta = listOfNotNull(
                 artist.fans?.takeIf { it > 0 }?.let { stringResource(R.string.music_fans, formatCount(it)) },
                 artist.worksNum?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.music_song_count, it, it) },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    meta,
+                    style = MaterialTheme.typography.bodySmall.tabular().copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
+        Icon(XmIcons.Outlined.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant.copy(alpha = 0.65f))
     }
 }
 
 /** A sheet in a list: cover, title, and who made it with its song count. */
 @Composable
 fun MusicSheetRow(sheet: MusicSheet, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+    val scheme = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp)
-            .padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+        modifier
+            .fillMaxWidth()
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = XmLayout.PagePadding, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MusicCover(sheet.coverUrl, Modifier.size(56.dp))
+        MusicCover(sheet.coverUrl, Modifier.size(52.dp), RoundedCornerShape(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(sheet.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                sheet.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val meta = listOfNotNull(
                 sheet.artist.takeIf { it.isNotBlank() },
                 sheet.worksNum?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.music_song_count, it, it) },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-/** A ranking: cover, name, and what the plugin says about it, which is usually its first songs. */
-@Composable
-fun TopListRow(sheet: MusicSheet, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
-    Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp)
-            .padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-    ) {
-        MusicCover(sheet.coverUrl, Modifier.size(80.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(sheet.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sheet.description.isNotBlank()) {
                 Text(
-                    sheet.description.trim(), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    meta,
+                    style = MaterialTheme.typography.bodySmall.tabular().copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+        Icon(XmIcons.Outlined.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant.copy(alpha = 0.65f))
+    }
+}
+
+/** A ranking chart row inside [RankingPane]'s grouped cards: 56dp rounded artwork, title, and compact summary. */
+@Composable
+fun TopListRow(
+    sheet: MusicSheet,
+    modifier: Modifier = Modifier,
+    horizontalPadding: androidx.compose.ui.unit.Dp = XmLayout.PagePadding,
+    onClick: () -> Unit = {},
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .fillMaxWidth()
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 68.dp)
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        MusicCover(sheet.coverUrl, Modifier.size(56.dp), RoundedCornerShape(11.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                sheet.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val preview = sheet.description.trim().lineSequence().map(String::trim).filter(String::isNotEmpty).joinToString(" · ")
+            if (preview.isNotEmpty()) {
+                Text(
+                    preview,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            XmIcons.Outlined.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+        )
     }
 }

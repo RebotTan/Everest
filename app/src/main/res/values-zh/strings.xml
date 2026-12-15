@@ -509,6 +509,9 @@
     <plurals name="music_song_count">
         <item quantity="other">%d 首</item>
     </plurals>
+    <plurals name="music_search_result_count">
+        <item quantity="other">共 %d 条结果</item>
+    </plurals>
     <string name="plugins_title">插件</string>
     <string name="plugins_empty">还没有插件</string>
     <string name="plugin_sort">排序</string>

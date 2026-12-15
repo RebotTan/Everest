@@ -1,32 +1,18 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Checkbox
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.unit.Dp
-import io.github.marckuku.listentime.ui.components.AddToSheetSheet
-import io.github.marckuku.listentime.ui.components.LocalSongDownloads
-import io.github.marckuku.listentime.ui.components.SelectionToolbar
-import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
-import io.github.marckuku.listentime.ui.components.ToolbarAction
-import io.github.marckuku.listentime.ui.components.rememberShowMessage
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -41,23 +27,36 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
@@ -70,23 +69,39 @@ import io.github.marckuku.listentime.core.model.PluginMedia
 import io.github.marckuku.listentime.music.MusicDetailKind
 import io.github.marckuku.listentime.music.MusicDetailViewModel
 import io.github.marckuku.listentime.music.Paged
+import io.github.marckuku.listentime.ui.components.AddToSheetSheet
 import io.github.marckuku.listentime.ui.components.DetailHero
 import io.github.marckuku.listentime.ui.components.DetailPage
 import io.github.marckuku.listentime.ui.components.ErrorState
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.ListSkeleton
-import io.github.marckuku.listentime.ui.components.LocalMusicLibrary
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
+import io.github.marckuku.listentime.ui.components.LocalMusicLibrary
+import io.github.marckuku.listentime.ui.components.LocalSongDownloads
+import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
 import io.github.marckuku.listentime.ui.components.MusicAlbumRow
 import io.github.marckuku.listentime.ui.components.MusicCover
+import io.github.marckuku.listentime.ui.components.MusicSquareRowDividerIndent
 import io.github.marckuku.listentime.ui.components.PagerTabs
 import io.github.marckuku.listentime.ui.components.PagingFooter
+import io.github.marckuku.listentime.ui.components.SelectionToolbar
+import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.SongRow
+import io.github.marckuku.listentime.ui.components.SongRowDividerIndent
+import io.github.marckuku.listentime.ui.components.ToolbarAction
+import io.github.marckuku.listentime.ui.components.TopGlassIconButton
 import io.github.marckuku.listentime.ui.components.formatCount
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
+import io.github.marckuku.listentime.ui.components.rememberShowMessage
+import io.github.marckuku.listentime.ui.components.tabular
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import kotlinx.coroutines.launch
 
-private val HeroCover = 120.dp
-private val ArtistAvatar = 96.dp
+private val HeroCover = 114.dp
+private val ArtistAvatar = 78.dp
 
 /**
  * 歌单, 榜单, 专辑 and 歌手 from a plugin. The first three share the album page's head and a song list with 播放全部 on
@@ -111,7 +126,7 @@ internal fun MusicDetailScreen(
     val showMessage = rememberShowMessage()
     val downloads = LocalSongDownloads.current
     val library = LocalMusicLibrary.current
-    // A long press on a song selects it; 加入歌单 and 下载 then act on all the chosen songs.
+    val scheme = MaterialTheme.colorScheme
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var adding by remember { mutableStateOf<List<MusicItem>?>(null) }
@@ -136,20 +151,19 @@ internal fun MusicDetailScreen(
         if (selecting) stringResource(R.string.history_selected, selected.size) else title,
         header = { MusicHero(item) },
         navigation = if (selecting) ({
-            IconButton(onClick = ::endSelection) { Icon(XmIcons.Outlined.Close, stringResource(R.string.action_cancel)) }
+            TopGlassIconButton(XmIcons.Outlined.Close, stringResource(R.string.action_cancel), ::endSelection)
         }) else null,
         pinTitle = selecting,
         actions = {
             if (selecting) {
                 val all = songs.items.isNotEmpty() && songs.items.all { it.key in selected }
-                IconButton(onClick = { selected = if (all) emptySet() else songs.items.mapTo(HashSet()) { it.key } }) {
-                    Icon(
-                        XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all),
-                        tint = if (all) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                    )
-                }
+                TopGlassIconButton(
+                    icon = XmIcons.Outlined.DoneAll,
+                    contentDescription = stringResource(R.string.history_select_all),
+                    onClick = { selected = if (all) emptySet() else songs.items.mapTo(HashSet()) { it.key } },
+                    tint = if (all) scheme.primary else scheme.onSurface,
+                )
             } else {
-                // MusicFree lets a plugin sheet be starred; the other kinds have nothing to keep.
                 val sheet = item as? MusicSheet
                 if (sheet != null && library != null) StarAction(library, sheet)
             }
@@ -171,7 +185,6 @@ internal fun MusicDetailScreen(
                     val queue = chosen
                     endSelection()
                     scope.launch {
-                        // Each song downloads in the download quality setting; songs already listed are skipped.
                         val added = queue.count { downloads.download(it, null) }
                         if (added > 0) showMessage(resources.getQuantityString(R.plurals.music_download_added, added, added))
                     }
@@ -198,23 +211,23 @@ private fun StarAction(library: MusicLibrary, sheet: MusicSheet) {
     val showMessage = rememberShowMessage()
     val starredText = stringResource(R.string.music_star_done)
     val unstarredText = stringResource(R.string.music_unstar_done)
-    IconButton(onClick = {
-        if (on) {
-            library.unstar(sheet)
-            haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
-            showMessage(unstarredText)
-        } else {
-            library.star(sheet)
-            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-            showMessage(starredText)
-        }
-    }) {
-        Icon(
-            if (on) XmIcons.Filled.Star else XmIcons.Outlined.Star,
-            stringResource(if (on) R.string.library_unstar else R.string.library_star),
-            tint = if (on) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-        )
-    }
+    val scheme = MaterialTheme.colorScheme
+    TopGlassIconButton(
+        icon = if (on) XmIcons.Filled.Star else XmIcons.Outlined.Star,
+        contentDescription = stringResource(if (on) R.string.library_unstar else R.string.library_star),
+        onClick = {
+            if (on) {
+                library.unstar(sheet)
+                haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                showMessage(unstarredText)
+            } else {
+                library.star(sheet)
+                haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                showMessage(starredText)
+            }
+        },
+        tint = if (on) scheme.primary else scheme.onSurface,
+    )
 }
 
 @Composable
@@ -231,6 +244,7 @@ private fun ColumnScope.ArtistPages(
     val songList = rememberLazyListState()
     val albumList = rememberLazyListState()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val bottomClearance = rememberBottomBarClearance()
     LaunchedEffect(pager.currentPage) { if (pager.currentPage == 1) viewModel.startAlbums() }
     PagerTabs(pager, listOf(stringResource(R.string.music_tab_songs), stringResource(R.string.music_tab_albums)))
     SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
@@ -238,9 +252,14 @@ private fun ColumnScope.ArtistPages(
             if (page == 0) {
                 SongList(songs, songList, viewModel::loadMoreSongs, viewModel::retrySongs, onPlay, onPlayNext, playingKey, total = null, selection)
             } else {
-                PagedList(albums, albumList, viewModel::loadMoreAlbums, viewModel::retryAlbums) {
-                    itemsIndexed(albums.items, key = { index, album -> "$index:${album.id}" }) { _, album ->
-                        MusicAlbumRow(album) { onOpenAlbum(album) }
+                PagedList(albums, albumList, viewModel::loadMoreAlbums, viewModel::retryAlbums, bottomSpace = bottomClearance) {
+                    itemsIndexed(albums.items, key = { index, album -> "$index:${album.id}" }) { index, album ->
+                        Column(Modifier.fillMaxWidth()) {
+                            MusicAlbumRow(album) { onOpenAlbum(album) }
+                            if (index < albums.items.lastIndex) {
+                                MediaHairlineDivider(startIndent = MusicSquareRowDividerIndent)
+                            }
+                        }
                     }
                 }
             }
@@ -260,20 +279,26 @@ private fun ColumnScope.SongList(
     total: Int?,
     selection: SongSelection,
 ) {
-    PagedList(songs, list, onLoadMore, onRetry, bottomSpace = if (selection.active) SelectionToolbarSpace else 8.dp) {
+    val bottomClearance = if (selection.active) SelectionToolbarSpace else rememberBottomBarClearance()
+    PagedList(songs, list, onLoadMore, onRetry, bottomSpace = bottomClearance) {
         item(key = "play_all") {
             PlayAllRow(total ?: songs.items.size.takeIf { songs.isEnd }) { if (!selection.active) onPlay(songs.items, 0) }
         }
         itemsIndexed(songs.items, key = { index, song -> "$index:${song.id}" }) { index, song ->
-            SongRow(
-                song,
-                playing = song.key == playingKey,
-                onPlayNext = { onPlayNext(song) },
-                onLongClick = if (selection.active) null else ({ selection.onStart(song) }),
-                trailing = if (selection.active) ({
-                    Checkbox(checked = song.key in selection.selected, onCheckedChange = null, Modifier.padding(12.dp))
-                }) else null,
-            ) { if (selection.active) selection.onToggle(song) else onPlay(songs.items, index) }
+            Column(Modifier.fillMaxWidth()) {
+                SongRow(
+                    song,
+                    playing = song.key == playingKey,
+                    onPlayNext = { onPlayNext(song) },
+                    onLongClick = if (selection.active) null else ({ selection.onStart(song) }),
+                    trailing = if (selection.active) ({
+                        Checkbox(checked = song.key in selection.selected, onCheckedChange = null, Modifier.padding(12.dp))
+                    }) else null,
+                ) { if (selection.active) selection.onToggle(song) else onPlay(songs.items, index) }
+                if (index < songs.items.lastIndex) {
+                    MediaHairlineDivider(startIndent = SongRowDividerIndent)
+                }
+            }
         }
     }
 }
@@ -303,87 +328,185 @@ internal fun <T> ColumnScope.PagedList(
     }
 }
 
-/** The page's main action, as QQ 音乐 places it: under the head, with the count beside it. */
+/** The page's main action: crisp tonal play badge, label, tabular count, and hairline divider without touch ripple. */
 @Composable
 internal fun PlayAllRow(count: Int?, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = XmLayout.PagePadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(XmIcons.Outlined.PlayCircle, contentDescription = null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.music_play_all), style = MaterialTheme.typography.titleMedium)
-        if (count != null && count > 0) {
-            Spacer(Modifier.width(6.dp))
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .quietClickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = 50.dp)
+                .padding(horizontal = XmLayout.PagePadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    XmIcons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = scheme.onPrimaryContainer,
+                )
+            }
             Text(
-                pluralStringResource(R.plurals.music_song_count, count, count), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                stringResource(R.string.music_play_all),
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                fontWeight = FontWeight.SemiBold,
             )
+            if (count != null && count > 0) {
+                Text(
+                    pluralStringResource(R.plurals.music_song_count, count, count),
+                    style = MaterialTheme.typography.bodySmall.tabular().copy(fontSize = 12.5.sp),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
         }
+        MediaHairlineDivider(startIndent = 0.dp, endIndent = 0.dp)
     }
 }
 
 /**
- * The head of an artist page: the avatar centred over its own blurred picture, then the name, the numbers and the
- * introduction the plugin gives. It reads differently from a sheet or an album, whose cover sits beside the title.
+ * The head of an artist page: bordered & shadowed circular avatar over its own blurred backdrop, tabular numbers,
+ * and a collapsible introduction opening a full floating sheet when truncated.
  */
 @Composable
 private fun ArtistHero(artist: MusicArtist) {
+    val scheme = MaterialTheme.colorScheme
     DetailHero(artist.avatar) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding).padding(bottom = 18.dp),
+            Modifier
+                .widthIn(max = XmLayout.ContentWidth)
+                .fillMaxWidth()
+                .padding(horizontal = XmLayout.PagePadding)
+                .padding(top = 4.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             MusicCover(
-                artist.avatar, Modifier.size(ArtistAvatar).shadow(elevation = 8.dp, shape = CircleShape), CircleShape,
+                artist.avatar,
+                Modifier
+                    .size(ArtistAvatar)
+                    .shadow(elevation = 6.dp, shape = CircleShape)
+                    .border(2.dp, scheme.surface.copy(alpha = 0.85f), CircleShape),
+                CircleShape,
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
-                artist.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                artist.name,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 25.sp),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
             heroNumbers(artist)?.let {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    it,
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
-            artist.description.takeIf { it.isNotBlank() }?.let {
+            artist.description.takeIf { it.isNotBlank() }?.let { intro ->
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                )
+                var truncated by remember(intro) { mutableStateOf(false) }
+                var showIntro by rememberSaveable(artist.id) { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (truncated) Modifier.quietClickable(role = Role.Button) { showIntro = true } else Modifier),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        intro,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        onTextLayout = { if (!truncated && it.hasVisualOverflow) truncated = true },
+                    )
+                    if (truncated) {
+                        Icon(
+                            XmIcons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp).padding(bottom = 1.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (showIntro) {
+                    FloatingSheet(onDismiss = { showIntro = false }, scrollable = true) { dismiss ->
+                        FloatingSheetHeader(title = artist.name, onDismiss = dismiss)
+                        Text(
+                            intro,
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                            color = scheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** The head: blurred cover behind, the cover (round for an artist), the title, who made it and one line of numbers. */
+/** The head of a playlist, chart, or album: blurred backdrop, 114dp cover, title, byline, and tabular stats. */
 @Composable
 private fun MusicHero(item: PluginMedia) {
     if (item is MusicArtist) {
         ArtistHero(item)
         return
     }
-    val shape = MaterialTheme.shapes.large
+    val shape = RoundedCornerShape(14.dp)
+    val scheme = MaterialTheme.colorScheme
     DetailHero(item.cover()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding).padding(bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .widthIn(max = XmLayout.ContentWidth)
+                .fillMaxWidth()
+                .padding(horizontal = XmLayout.PagePadding)
+                .padding(top = 4.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             MusicCover(item.cover(), Modifier.size(HeroCover).shadow(elevation = 10.dp, shape = shape), shape)
             Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    item.title(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    item.title(),
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 item.byline()?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 heroNumbers(item)?.let {
                     Text(
-                        it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        it,
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

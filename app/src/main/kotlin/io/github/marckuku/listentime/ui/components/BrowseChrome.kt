@@ -68,9 +68,11 @@ internal fun TopGlassIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val palette = rememberSettingsSplicedPalette()
     val scheme = MaterialTheme.colorScheme
+    val animatedTint = animateUiColor(tint, "topGlassTint")
     val isOled = palette.isDark && scheme.background == Color.Black
     val glassBrush = if (palette.isDark) {
         val base = if (isOled) Color(0xFF1A1D24) else Color(0xFF232730)
@@ -107,7 +109,7 @@ internal fun TopGlassIconButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 modifier = Modifier.size(19.dp),
-                tint = scheme.onSurface,
+                tint = animatedTint,
             )
         }
     }

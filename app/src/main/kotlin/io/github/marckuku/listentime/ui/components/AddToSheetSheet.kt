@@ -3,27 +3,24 @@
 package io.github.marckuku.listentime.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,14 +38,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.MusicLibrary
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -100,60 +98,88 @@ fun AddToSheetSheet(
         return
     }
     val likesName = stringResource(R.string.music_favorites)
-    XmSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
-        Text(
-            stringResource(if (move) R.string.music_move_to else R.string.music_add_to_sheet),
-            Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
-            style = MaterialTheme.typography.titleMedium,
+    val availableSheets = sheets.filter { it.id != from }
+    FloatingSheet(onDismiss = onDismiss, verticalSpacing = 12.dp) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(if (move) R.string.music_move_to else R.string.music_add_to_sheet),
+            onDismiss = dismiss,
         )
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
-            item(key = "new") {
-                TargetRow(null, XmIcons.Outlined.Add, stringResource(R.string.library_sheet_new), null) { creating = true }
-            }
-            if (from != MusicLibrary.LikesId) {
-                item(key = MusicLibrary.LikesId) {
-                    TargetRow(liked.firstOrNull()?.artwork, XmIcons.Outlined.FavoriteBorder, likesName, liked.size) {
-                        put(MusicLibrary.LikesId, likesName)
+        Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                item(key = "new") {
+                    TargetRow(null, XmIcons.Outlined.Add, stringResource(R.string.library_sheet_new), null, toneAccent = true) {
+                        creating = true
                     }
                 }
-            }
-            items(sheets.filter { it.id != from }, key = { it.id }) { sheet ->
-                TargetRow(sheet.coverUrl, null, sheet.name, sheet.songs.size) { put(sheet.id, sheet.name) }
+                if (from != MusicLibrary.LikesId) {
+                    item(key = MusicLibrary.LikesId) {
+                        MediaHairlineDivider(startIndent = 72.dp, endIndent = 14.dp)
+                        TargetRow(liked.firstOrNull()?.artwork, XmIcons.Outlined.FavoriteBorder, likesName, liked.size) {
+                            put(MusicLibrary.LikesId, likesName)
+                        }
+                    }
+                }
+                itemsIndexed(availableSheets, key = { _, it -> it.id }) { _, sheet ->
+                    MediaHairlineDivider(startIndent = 72.dp, endIndent = 14.dp)
+                    TargetRow(sheet.coverUrl, null, sheet.name, sheet.songs.size) { put(sheet.id, sheet.name) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TargetRow(cover: String?, icon: ImageVector?, name: String, count: Int?, onClick: () -> Unit) {
+private fun TargetRow(
+    cover: String?,
+    icon: ImageVector?,
+    name: String,
+    count: Int?,
+    toneAccent: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val palette = rememberSettingsSplicedPalette()
+    val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp)
-            .padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (cover == null && icon != null) {
             Box(
-                Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.secondaryContainer),
+                Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (toneAccent) palette.musicBg else palette.softSurface),
                 contentAlignment = Alignment.Center,
-            ) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = if (toneAccent) palette.musicFg else scheme.onSurfaceVariant,
+                )
+            }
         } else {
-            MusicCover(cover, Modifier.size(48.dp), MaterialTheme.shapes.small)
+            MusicCover(cover, Modifier.size(46.dp), RoundedCornerShape(10.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                name,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (count != null) {
                 Text(
                     pluralStringResource(R.plurals.music_song_count, count, count),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    style = MaterialTheme.typography.bodySmall.tabular().copy(fontSize = 12.5.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
         }

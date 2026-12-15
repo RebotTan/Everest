@@ -3,34 +3,70 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.core.plugin.InstalledPlugin
 import io.github.marckuku.listentime.music.MusicBrowseViewModel
+import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.ModeSwitch
+import io.github.marckuku.listentime.ui.components.SettlingPager
+import io.github.marckuku.listentime.ui.components.TopGlassIconButton
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuChoice
-import io.github.marckuku.listentime.ui.components.EmptyState
+import io.github.marckuku.listentime.ui.components.pressable
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
+import io.github.marckuku.listentime.ui.components.rememberPlayerGlassStyle
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import kotlinx.coroutines.launch
 
 /** 推荐 lists sheets by tag, 榜单 the top lists; a plugin is offered for a mode only when it has that method. */
 enum class MusicMode(@StringRes val label: Int, val method: String) {
@@ -39,10 +75,9 @@ enum class MusicMode(@StringRes val label: Int, val method: String) {
 }
 
 /**
- * The 音乐 tab: mode headings as on 听书, and at the end of the same row the plugin the content comes from, changed
- * from a menu since it rarely changes. Both modes share the chosen plugin; a mode it cannot show uses the first
- * plugin that can, without changing the choice. Without plugins it shows only the way to import one.
- * [onOpenSheet] says whether the sheet is a ranking, whose songs come from another method.
+ * The 音乐 tab: mode headings (swipeable & clickable) merged with a Liquid Glass source capsule and search circle on the
+ * same top row. Both modes share the chosen plugin; a mode it cannot show falls back to the first capable plugin without
+ * overwriting the user's preferred choice.
  */
 @Composable
 fun MusicScreen(
@@ -54,28 +89,60 @@ fun MusicScreen(
     browse: MusicBrowseViewModel? = null,
     onOpenSheet: (MusicSheet, Boolean) -> Unit = { _, _ -> },
 ) {
-    var mode by rememberSaveable { mutableStateOf(MusicMode.Recommend) }
     val usable = plugins.orEmpty().filter { it.enabled }
-    val supporting = usable.filter { mode.method in it.info.methods }
+    val pager = rememberPagerState { MusicMode.entries.size }
+    val scope = rememberCoroutineScope()
+    val animated = rememberAnimationsEnabled()
+    val activeMode = MusicMode.entries[pager.currentPage.coerceIn(0, MusicMode.entries.lastIndex)]
+    val supporting = usable.filter { activeMode.method in it.info.methods }
     val current = supporting.firstOrNull { it.platform == source } ?: supporting.firstOrNull()
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-            ModeSwitch(MusicMode.entries, mode, { stringResource(it.label) }, { mode = it }, Modifier.weight(1f))
-            if (current != null) SourcePicker(supporting, current.platform, onSource)
-            if (onSearch != null && usable.isNotEmpty()) {
-                IconButton(onSearch) { Icon(XmIcons.Outlined.Search, stringResource(R.string.search_submit)) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp, end = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ModeSwitch(
+                MusicMode.entries,
+                activeMode,
+                { stringResource(it.label) },
+                { target ->
+                    scope.launch {
+                        if (animated) pager.animateScrollToPage(target.ordinal) else pager.scrollToPage(target.ordinal)
+                    }
+                },
+                Modifier.weight(1f),
+                textStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+            )
+            if (current != null) {
+                SourcePicker(supporting, current.platform, maxWidth = 124.dp, onSelect = onSource)
             }
-            Spacer(Modifier.width(4.dp))
+            if (onSearch != null && usable.isNotEmpty()) {
+                TopGlassIconButton(XmIcons.Outlined.Search, stringResource(R.string.search_submit), onSearch)
+            }
         }
         when {
             plugins == null -> ListSkeleton(Modifier.weight(1f))
             usable.isEmpty() -> MusicMessage(R.string.music_empty, R.string.music_import_plugin, onPlugins, filled = true)
-            current == null -> MusicMessage(R.string.music_unsupported, R.string.plugins_title, onPlugins, filled = false)
             browse == null -> Box(Modifier.weight(1f).fillMaxWidth())
-            else -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (mode) {
-                    MusicMode.Recommend -> RecommendPane(current.platform, browse) { onOpenSheet(it, false) }
-                    MusicMode.Ranking -> RankingPane(current.platform, browse) { onOpenSheet(it, true) }
+            else -> SettlingPager(pager, Modifier.weight(1f), key = { MusicMode.entries[it].name }) { pageIndex ->
+                val pageMode = MusicMode.entries[pageIndex]
+                val pageSupporting = usable.filter { pageMode.method in it.info.methods }
+                val pageCurrent = pageSupporting.firstOrNull { it.platform == source } ?: pageSupporting.firstOrNull()
+                Column(Modifier.fillMaxSize()) {
+                    if (pageCurrent == null) {
+                        MusicMessage(R.string.music_unsupported, R.string.plugins_title, onPlugins, filled = false)
+                    } else {
+                        when (pageMode) {
+                            MusicMode.Recommend -> RecommendPane(pageCurrent.platform, browse) { onOpenSheet(it, false) }
+                            MusicMode.Ranking -> RankingPane(pageCurrent.platform, browse) { onOpenSheet(it, true) }
+                        }
+                    }
                 }
             }
         }
@@ -83,33 +150,64 @@ fun MusicScreen(
 }
 
 /**
- * The plugin's name in a tonal pill, opening the expressive menu of the others: one rounded group whose chosen item
- * is filled and checked. Just the name when there is no other.
+ * Static Liquid Glass source capsule: quiet single-source label without dropdown affordance, or interactive capsule
+ * opening an anchored [XmMenu] when multiple capable plugins exist.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun SourcePicker(plugins: List<InstalledPlugin>, selected: String, onSelect: (String) -> Unit) {
+internal fun SourcePicker(
+    plugins: List<InstalledPlugin>,
+    selected: String,
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 124.dp,
+    onSelect: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val description = stringResource(R.string.music_source_value, selected)
     val single = plugins.size <= 1
     val arrow by animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "arrow")
-    Box {
-        Surface(
-            onClick = { open = true },
-            enabled = !single,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.heightIn(min = 32.dp).semantics { contentDescription = if (single) selected else description },
+    val glass = rememberPlayerGlassStyle()
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier) {
+        val interactiveModifier = if (single) {
+            Modifier
+        } else {
+            Modifier.pressable(onClick = { open = true }, role = Role.Button, onClickLabel = description)
+        }
+        Row(
+            modifier = Modifier
+                .heightIn(min = 34.dp)
+                .shadow(
+                    elevation = if (glass.isDark) 5.dp else 3.dp,
+                    shape = CircleShape,
+                    ambientColor = glass.shadowAmbient,
+                    spotColor = glass.shadowSpot,
+                )
+                .clip(CircleShape)
+                .background(glass.fill)
+                .border(0.6.dp, glass.border, CircleShape)
+                .then(interactiveModifier)
+                .semantics { this.contentDescription = if (single) selected else description }
+                .padding(start = 12.dp, end = if (single) 12.dp else 7.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.padding(start = 14.dp, end = if (single) 14.dp else 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(selected, Modifier.widthIn(max = 120.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                if (!single) {
-                    Icon(XmIcons.Filled.ArrowDropDown, contentDescription = null, Modifier.size(20.dp).graphicsLayer { rotationZ = arrow })
-                }
+            Text(
+                text = selected,
+                modifier = Modifier.widthIn(max = maxWidth),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+            )
+            if (!single) {
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = XmIcons.Filled.ArrowDropDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = arrow },
+                    tint = scheme.onSurfaceVariant,
+                )
             }
         }
         XmMenu(open, onDismissRequest = { open = false }) {
