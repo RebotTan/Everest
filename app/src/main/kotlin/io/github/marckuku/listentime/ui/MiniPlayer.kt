@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -373,10 +371,7 @@ private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier) {
         // says that what is showing has changed.
         val cover = item.coverUrl
         if (item.key?.startsWith("tts:") == true) {
-            Box(coverSize, contentAlignment = Alignment.Center) {
-                BookCover(item.subtitle.orEmpty(), cover, Modifier.height(CoverSize).aspectRatio(.75f),
-                    cornerRadius = CoverCorner, elevation = 0.dp)
-            }
+            BookCover(item.subtitle, cover, coverSize, cornerRadius = CoverCorner, elevation = 0.dp)
         } else if (cover != null) Cover(cover, coverSize, shape, crossfade = false)
         else Surface(modifier = coverSize, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
             Box(contentAlignment = Alignment.Center) {
