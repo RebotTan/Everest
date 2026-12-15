@@ -159,7 +159,7 @@ internal fun NarrationPlayer(
                 speed = settings.ttsSpeechRate, scope = null, narration = true, onDismiss = dismiss,
                 onSpeed = { rate ->
                     manager.updateReaderSettings { it.copy(ttsSpeechRate = rate) }
-                    controller.applySettingsChanged()
+                    controller.applySettingsChanged(speedOnly = true)
                 },
             )
             NarrationTool.Timer -> PlayerSleepSheet(

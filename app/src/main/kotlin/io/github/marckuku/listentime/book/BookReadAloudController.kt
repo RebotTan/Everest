@@ -571,6 +571,7 @@ class BookReadAloudController(
             generation.incrementAndGet()
             playJob?.cancel()
             playJob = null
+            cancelPendingPrefetch()
             stopSystemTtsSpeaking()
             exoPlayer?.pause()
             unregisterNoisyReceiver()
@@ -663,28 +664,49 @@ class BookReadAloudController(
     }
 
     /** Re-applies changed engine/voice/speed/pitch immediately if currently speaking. */
-    fun applySettingsChanged(requeueAudio: Boolean = true) {
+    fun applySettingsChanged(requeueAudio: Boolean = true, speedOnly: Boolean = false) {
         mainScope.launch {
             val st = _state.value
             val updatedLabel = resolvedEngineLabel()
             val updatedType = resolvedEngineType()
-            val rate = bookManager.readerSettings.value.ttsSpeechRate
+            val rate = bookManager.readerSettings.value.ttsSpeechRate.coerceIn(0.5f, 3.0f)
             val timeline = NarrationTimeline(st.textLength, rate)
+            val source = if (updatedType == TtsEngineType.Http) activeHttpSource() else null
+            val localSpeedOnly = speedOnly && updatedType == TtsEngineType.Http &&
+                (source == null || !sourceUsesSpeakSpeed(source))
+
+            val adjustedStartAt = if (st.phase == ReadAloudPhase.Speaking && st.paraIndex >= 0) {
+                val curOffset = st.timeline.offsetAt(st.positionMs())
+                val deltaFromUtteranceStart = (timeline.timeAt(curOffset) - timeline.timeAt(st.charOffset)).coerceAtLeast(0L)
+                SystemClock.elapsedRealtime() - deltaFromUtteranceStart
+            } else {
+                st.speechStartedAt
+            }
+
             _state.value = st.copy(
-                engineType = updatedType, engineLabel = updatedLabel, speechRate = rate,
+                engineType = updatedType,
+                engineLabel = updatedLabel,
+                speechRate = rate,
+                speechStartedAt = adjustedStartAt,
                 pausedPositionMs = st.pausedPositionMs?.let { timeline.timeAt(st.timeline.offsetAt(it)) },
             )
             if (!st.isActive) return@launch
+
+            if (localSpeedOnly) {
+                exoPlayer?.let { player ->
+                    player.playbackParameters = PlaybackParameters(rate)
+                }
+                return@launch
+            }
+
             clearPrefetch()
             if (st.isSpeaking && requeueAudio && utterances.isNotEmpty()) {
                 keepCursor(st)
                 beginSpeakingCurrentUtterance()
             } else if (updatedType == TtsEngineType.Http) {
                 exoPlayer?.let { player ->
-                    val source = activeHttpSource()
-                    val rate = if (source != null && sourceUsesSpeakSpeed(source)) 1.0f
-                    else bookManager.readerSettings.value.ttsSpeechRate.coerceIn(0.5f, 3.0f)
-                    player.playbackParameters = PlaybackParameters(rate)
+                    val playbackRate = if (source != null && sourceUsesSpeakSpeed(source)) 1.0f else rate
+                    player.playbackParameters = PlaybackParameters(playbackRate)
                 }
             }
         }
@@ -1071,11 +1093,6 @@ class BookReadAloudController(
         val settings = bookManager.readerSettings.value
         val rate = settings.ttsSpeechRate.coerceIn(0.5f, 3.0f)
 
-        // Kick off concurrent prefetch for current + next 2 utterances.
-        for (lookahead in idx..minOf(idx + HTTP_PREFETCH_COUNT, utterances.lastIndex)) {
-            scheduleHttpPrefetch(lookahead, source, rate)
-        }
-
         val audioFile = try {
             val deferred = scheduleHttpPrefetch(idx, source, rate)
             deferred.await()
@@ -1098,11 +1115,18 @@ class BookReadAloudController(
         player.prepare()
         player.play()
         _state.value = _state.value.copy(phase = ReadAloudPhase.Speaking, speechStartedAt = SystemClock.elapsedRealtime(), errorMessage = null)
+
+        // Prefetch next 2 utterances only after current audio has succeeded and started playing.
+        for (lookahead in (idx + 1)..minOf(idx + HTTP_PREFETCH_COUNT, utterances.lastIndex)) {
+            scheduleHttpPrefetch(lookahead, source, rate)
+        }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun scheduleHttpPrefetch(idx: Int, source: HttpTtsSource, rate: Float): Deferred<File> {
         prefetchMap[idx]?.let { existing ->
-            if (!existing.isCancelled) return existing
+            val completedOk = existing.isCompleted && !existing.isCancelled && existing.getCompletionExceptionOrNull() == null
+            if (existing.isActive || completedOk) return existing
         }
         val text = chunkAt(idx)?.text.orEmpty()
         val job = mainScope.async(Dispatchers.IO) {
@@ -1151,6 +1175,17 @@ class BookReadAloudController(
 
         override fun onPlayerError(error: PlaybackException) {
             if (current()) failPlayback(error.message.orEmpty())
+        }
+    }
+
+    private fun cancelPendingPrefetch() {
+        val iterator = prefetchMap.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (!entry.value.isCompleted) {
+                entry.value.cancel()
+                iterator.remove()
+            }
         }
     }
 
@@ -1266,6 +1301,7 @@ class BookReadAloudController(
         generation.incrementAndGet()
         playJob?.cancel()
         playJob = null
+        cancelPendingPrefetch()
         stopSystemTtsSpeaking()
         exoPlayer?.pause()
         unregisterNoisyReceiver()

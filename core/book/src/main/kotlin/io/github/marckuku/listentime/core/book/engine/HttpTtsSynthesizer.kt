@@ -25,14 +25,12 @@ object HttpTtsSynthesizer {
     private const val DEFAULT_TIMEOUT_MS = 30_000L
 
     /**
-     * Converts a playback rate multiplier (`0.5f..3.0f`) to Legado's `speakSpeed` scale (`5..50`, where `10 = 1.0x`).
-     * If the source defines an explicit `speed` override (`0..80`, where `5 = 1.0x`), honors Legado's `(speed + 5)` formula.
+     * Converts a playback rate multiplier (`0.5f..3.0f`) to Legado's `speakSpeed` scale (`5..85`, where `10 = 1.0x`).
+     * When a source defines a baseline `speed` override (`0..80`, where `5 = 1.0x`), scales `(speed + 5)` by [rateMultiplier].
      */
     fun toLegadoSpeakSpeed(rateMultiplier: Float, sourceSpeedOverride: Int? = null): Int {
-        if (sourceSpeedOverride != null) {
-            return (sourceSpeedOverride + 5).coerceIn(5, 85)
-        }
-        return (rateMultiplier * 10f).roundToInt().coerceIn(5, 50)
+        val base = ((sourceSpeedOverride ?: 5) + 5).coerceIn(5, 85)
+        return (base * rateMultiplier).roundToInt().coerceIn(5, 85)
     }
 
     suspend fun synthesize(
