@@ -1,7 +1,8 @@
 package io.github.marckuku.listentime.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -37,7 +39,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -55,15 +56,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.core.model.Playable
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.media.NowPlaying
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
+import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.ui.components.Cover
+import io.github.marckuku.listentime.ui.components.frostedDock
+import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import io.github.marckuku.listentime.ui.screens.BookCover
 import io.github.marckuku.listentime.ui.screens.playbackMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -85,7 +90,7 @@ fun MiniPlayer(
     val phase = now.phase
     val wantsToPlay = now.wantsToPlay
     val loadingQueue = now.isLoadingQueue
-    val progress = if (now.durationMs > 0) (now.positionMs.toFloat() / now.durationMs).coerceIn(0f, 1f) else 0f
+    val progress = now.progress
     val toggle: () -> Unit = { arbiter?.toggle() }
     // Swiping left plays the next episode or song, swiping right the previous one, as QQ音乐 and 喜马拉雅 do. Going
     // back moves to the previous one even when the current one has only just begun, since the bar has already shown
@@ -110,8 +115,9 @@ fun MiniPlayer(
     val scope = rememberCoroutineScope()
     val latestSwipe by rememberUpdatedState(swipe)
     val latestItem by rememberUpdatedState(item)
-    val latestSpec by rememberUpdatedState<() -> FiniteAnimationSpec<Float>> { motion.defaultEffectsSpec() }
-    val latestAnimated by rememberUpdatedState(animated)
+    val latestSpec by rememberUpdatedState<() -> FiniteAnimationSpec<Float>> {
+        if (animated) motion.defaultEffectsSpec() else snap()
+    }
     val latestOpen by rememberUpdatedState(onOpen)
     val openLabel = stringResource(R.string.player_open)
     // A change of item is what a swipe and an advance have in common, so both slide the same way: the one leaving
@@ -158,148 +164,144 @@ fun MiniPlayer(
         bar.enter.snapTo(0f)
     }
 
-    Surface(
+    Row(
         modifier = modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 2.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .pointerInput(active, density) {
-                    // Dragging the bar up opens the player, as the design asks of the floating bar.
-                    if (!active) return@pointerInput
-                    val open = with(density) { OpenThreshold.toPx() }
-                    var dragged = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { dragged = 0f },
-                        onDragCancel = { dragged = 0f },
-                        onDragEnd = { if (dragged < -open) latestOpen() },
-                    ) { change, amount ->
-                        dragged += amount
-                        if (dragged < 0f) change.consume()
-                    }
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = DockMargin, vertical = DockGap)
+            .fillMaxWidth()
+            .heightIn(min = DockHeight)
+            .frostedDock(24.dp)
+            .pointerInput(active, density) {
+                // Dragging the bar up opens the player, as the design asks of the floating bar.
+                if (!active) return@pointerInput
+                val open = with(density) { OpenThreshold.toPx() }
+                var dragged = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onDragCancel = { dragged = 0f },
+                    onDragEnd = { if (dragged < -open) latestOpen() },
+                ) { change, amount ->
+                    dragged += amount
+                    if (dragged < 0f) change.consume()
                 }
-                .pointerInput(active, density) {
-                    if (!active) return@pointerInput
-                    val threshold = with(density) { SwipeThreshold.toPx() }
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            // A settle still under way hands the bar over, so it never jumps under the finger.
-                            bar.generation++
-                            // Runs before the next frame, so the finger's travel moves from the drag to the curve
-                            // without the words jumping back to the middle for one frame.
-                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                runCatching { bar.enter.stop() }
-                                bar.drag = bar.enter.value
-                                runCatching { bar.enter.snapTo(0f) }
-                            }
-                        },
-                        onDragCancel = { settle(bar, scope, latestSpec) },
-                        onDragEnd = {
-                            val travelled = bar.drag
-                            bar.drag = 0f
-                            val forward = when {
-                                travelled < -threshold -> true
-                                travelled > threshold -> false
-                                else -> null
-                            }
-                            val width = bar.width.toFloat()
-                            if (forward == null || width <= 0f) {
-                                settle(bar, scope, latestSpec)
-                                return@detectHorizontalDragGestures
-                            }
-                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                val mine = ++bar.generation
-                                // What is on screen stays on screen, carried by the finger, while the bar asks for
-                                // the item the swipe was for.
-                                bar.direction = if (forward) -1 else 1
-                                bar.outgoing = latestItem
-                                bar.exit.snapTo(travelled)
-                                // Where the neighbour was under the finger, so nothing jumps when it lets go.
-                                bar.enter.snapTo(-bar.direction * width + travelled)
-                                bar.own = true
-                                val before = latestKey
-                                try {
-                                    latestSwipe(forward)
-                                    // The next episode may take a moment to arrive, and may not arrive at all: the
-                                    // item that is leaving waits under the finger instead of leaving an empty bar.
-                                    withTimeoutOrNull(SwipeSwapTimeoutMs) {
-                                        while (latestKey == before) delay(FrameMs)
-                                    }
-                                    if (mine != bar.generation) return@launch
-                                    if (latestKey == before) {
-                                        // Nothing came of it, so the same item comes back where it was.
-                                        bar.exit.animateTo(0f, latestSpec())
-                                    } else {
-                                        // Noted here too, so the effect above does not slide the same change again.
-                                        bar.shownKey = latestKey
-                                        bar.shown = latestItem
-                                        coroutineScope {
-                                            launch { bar.exit.animateTo(bar.direction * width, latestSpec()) }
-                                            launch { bar.enter.animateTo(0f, latestSpec()) }
-                                        }
-                                    }
-                                } finally {
-                                    bar.own = false
-                                    if (mine == bar.generation) {
-                                        bar.outgoing = null
-                                        bar.exit.snapTo(0f)
-                                        bar.enter.snapTo(0f)
+            }
+            .pointerInput(active, density) {
+                if (!active) return@pointerInput
+                val threshold = with(density) { SwipeThreshold.toPx() }
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        // A settle still under way hands the bar over, so it never jumps under the finger.
+                        bar.generation++
+                        // Runs before the next frame, so the finger's travel moves from the drag to the curve
+                        // without the words jumping back to the middle for one frame.
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            runCatching { bar.enter.stop() }
+                            bar.drag = bar.enter.value
+                            runCatching { bar.enter.snapTo(0f) }
+                        }
+                    },
+                    onDragCancel = { settle(bar, scope, latestSpec) },
+                    onDragEnd = {
+                        val travelled = bar.drag
+                        val forward = when {
+                            travelled < -threshold -> true
+                            travelled > threshold -> false
+                            else -> null
+                        }
+                        val width = bar.width.toFloat()
+                        if (forward == null || width <= 0f) {
+                            settle(bar, scope, latestSpec)
+                            return@detectHorizontalDragGestures
+                        }
+                        bar.drag = 0f
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            val mine = ++bar.generation
+                            // What is on screen stays on screen, carried by the finger, while the bar asks for
+                            // the item the swipe was for.
+                            bar.direction = if (forward) -1 else 1
+                            bar.outgoing = latestItem
+                            bar.exit.snapTo(travelled)
+                            // Where the neighbour was under the finger, so nothing jumps when it lets go.
+                            bar.enter.snapTo(-bar.direction * width + travelled)
+                            bar.own = true
+                            val before = latestKey
+                            try {
+                                latestSwipe(forward)
+                                // The next episode may take a moment to arrive, and may not arrive at all: the
+                                // item that is leaving waits under the finger instead of leaving an empty bar.
+                                withTimeoutOrNull(SwipeSwapTimeoutMs) {
+                                    while (latestKey == before) delay(FrameMs)
+                                }
+                                if (mine != bar.generation) return@launch
+                                if (latestKey == before) {
+                                    // Nothing came of it, so the same item comes back where it was.
+                                    bar.exit.animateTo(0f, latestSpec())
+                                } else {
+                                    // Noted here too, so the effect above does not slide the same change again.
+                                    bar.shownKey = latestKey
+                                    bar.shown = latestItem
+                                    coroutineScope {
+                                        launch { bar.exit.animateTo(bar.direction * width, latestSpec()) }
+                                        launch { bar.enter.animateTo(0f, latestSpec()) }
                                     }
                                 }
+                            } finally {
+                                bar.own = false
+                                if (mine == bar.generation) {
+                                    bar.outgoing = null
+                                    bar.exit.snapTo(0f)
+                                    bar.enter.snapTo(0f)
+                                }
                             }
-                        },
-                    ) { change, amount ->
-                        change.consume()
-                        bar.drag += amount
-                    }
+                        }
+                    },
+                ) { change, amount ->
+                    change.consume()
+                    bar.drag += amount
                 }
-                .clickable(enabled = active, onClickLabel = openLabel, role = Role.Button, onClick = onOpen)
-                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Only the picture and the words move; the keys stay where they are, so a swipe never takes them from
-            // under a finger. The item that is leaving is drawn on top of the newcomer until it is out of sight.
-            // Clipped like a carousel's window: what is leaving disappears at the edge instead of crossing the keys.
-            Box(Modifier.weight(1f).padding(end = 4.dp).clipToBounds().onSizeChanged { bar.width = it.width }) {
-                bar.outgoing?.let { leaving ->
-                    MiniContent(leaving, Modifier.graphicsLayer { translationX = bar.exit.value })
-                }
-                // Behind the finger, on the side the change is coming from; the bar is already showing it once the
-                // change runs, so it is only drawn while the finger is the one moving things.
-                if (bar.outgoing == null) peek?.let { neighbour ->
-                    MiniContent(
-                        neighbour,
-                        Modifier.graphicsLayer { translationX = bar.drag + side * bar.width.toFloat() },
-                    )
-                }
+            }
+            .quietClickable(enabled = active, onClickLabel = openLabel, role = Role.Button, onClick = onOpen)
+            .padding(start = 8.dp, top = 5.dp, bottom = 5.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Only the picture and the words move; the keys stay where they are, so a swipe never takes them from
+        // under a finger. The item that is leaving is drawn on top of the newcomer until it is out of sight.
+        // Clipped like a carousel's window: what is leaving disappears at the edge instead of crossing the keys.
+        Box(Modifier.weight(1f).padding(end = 4.dp).clipToBounds().onSizeChanged { bar.width = it.width }) {
+            bar.outgoing?.let { leaving ->
+                MiniContent(leaving, Modifier.graphicsLayer { translationX = bar.exit.value })
+            }
+            // Behind the finger, on the side the change is coming from; the bar is already showing it once the
+            // change runs, so it is only drawn while the finger is the one moving things.
+            if (bar.outgoing == null) peek?.let { neighbour ->
                 MiniContent(
-                    item,
-                    Modifier.graphicsLayer { translationX = bar.enter.value + bar.drag },
+                    neighbour,
+                    Modifier.graphicsLayer { translationX = bar.drag + side * bar.width.toFloat() },
                 )
             }
-            // The two buttons sit together at the end: the queue keeps the edge, play moves over to it.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PlayProgressButton(
-                    active = active,
-                    retry = phase == PlaybackPhase.Failed,
-                    playing = wantsToPlay,
-                    progress = progress,
-                    onClick = toggle,
-                )
-                // The queue opens from here for both kinds, as in QQ音乐 and 喜马拉雅. While the album's queue is still
-                // being read there is nothing to open yet, so the same place shows that it is on its way.
-                if (loadingQueue) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                } else if (active) IconButton(onClick = onQueue) {
-                    Icon(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue))
+            MiniContent(
+                item,
+                Modifier.graphicsLayer { translationX = bar.enter.value + bar.drag },
+            )
+        }
+        // The two buttons sit together at the end: the queue keeps the edge, play moves over to it.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PlayProgressButton(
+                active = active,
+                retry = phase == PlaybackPhase.Failed,
+                playing = wantsToPlay,
+                progress = progress.takeIf { now.durationMs > 0 },
+                onClick = toggle,
+            )
+            // The queue opens from here for both kinds, as in QQ音乐 and 喜马拉雅. While the album's queue is still
+            // being read there is nothing to open yet, so the same place shows that it is on its way.
+            if (loadingQueue) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 }
+            } else if (active) IconButton(onClick = onQueue) {
+                if (now.holder == PlaybackHolder.Narration) Icon(XmIcons.Outlined.Toc, stringResource(R.string.book_reader_toc))
+                else Icon(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue))
             }
         }
     }
@@ -318,7 +320,7 @@ private fun settle(bar: Carousel, scope: CoroutineScope, spec: () -> FiniteAnima
 }
 
 /** Everything the bar draws for one item, frozen when it is time for it to leave the bar. */
-private fun Playable.asMini(): MiniItem = MiniItem(
+private fun PlaybackItem.asMini(): MiniItem = MiniItem(
     key = key,
     title = title,
     subtitle = subtitle.orEmpty(),
@@ -368,7 +370,9 @@ private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier) {
         // No crossfade: a picture that fades up from the placeholder blinks during redraws, and the slide already
         // says that what is showing has changed.
         val cover = item.coverUrl
-        if (cover != null) Cover(cover, coverSize, shape, crossfade = false)
+        if (item.key?.startsWith("tts:") == true) {
+            BookCover(item.subtitle, cover, coverSize, cornerRadius = CoverCorner, elevation = 0.dp)
+        } else if (cover != null) Cover(cover, coverSize, shape, crossfade = false)
         else Surface(modifier = coverSize, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -397,16 +401,12 @@ private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * Play/pause button wrapped in a compact circular progress ring, keeping the same visual weight and 2 dp stroke as the
- * queue icon beside it so the two controls read as one family without inflating the bar.
- */
 @Composable
 private fun PlayProgressButton(
     active: Boolean,
     retry: Boolean,
     playing: Boolean,
-    progress: Float,
+    progress: Float?,
     onClick: () -> Unit,
 ) {
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (active) 0.14f else 0.08f)
@@ -416,7 +416,7 @@ private fun PlayProgressButton(
             modifier = Modifier
                 .size(PlayRingSize)
                 .circularProgressRing(
-                    progress = if (active) progress else 0f,
+                    progress = progress,
                     color = progressColor,
                     trackColor = trackColor,
                 ),
@@ -431,9 +431,8 @@ private fun PlayProgressButton(
     }
 }
 
-/** Concentric with the 24 dp card corner and 8 dp inner padding (24 - 8 = 16). */
-private val CoverCorner = 16.dp
-private val CoverSize = 48.dp
+private val CoverCorner = 13.dp
+private val CoverSize = 42.dp
 
 /** How far a finger has to travel to change what is playing. */
 private val SwipeThreshold = 64.dp
@@ -441,9 +440,8 @@ private val SwipeThreshold = 64.dp
 /** How far the bar has to be dragged up to open the player. */
 private val OpenThreshold = 24.dp
 
-/** Compact ring matching the 24 dp queue icon's visual tier and 2 dp stroke weight. */
 private val PlayRingSize = 30.dp
-private val PlayRingStroke = 2.dp
+private val PlayRingStroke = 2.2.dp
 private val PlayIconSize = 20.dp
 private val RetryIconSize = 18.dp
 
@@ -454,10 +452,10 @@ private const val SwipeSwapTimeoutMs = 600L
 private const val FrameMs = 16L
 
 /**
- * Circular progress ring starting at 12 o'clock and sweeping clockwise with rounded caps. The subtle track always stays
- * visible so starting or pausing playback never causes the button to jump or inflate.
+ * Keep the button size stable even when the duration is unknown.
  */
-private fun Modifier.circularProgressRing(progress: Float, color: Color, trackColor: Color): Modifier = drawBehind {
+private fun Modifier.circularProgressRing(progress: Float?, color: Color, trackColor: Color): Modifier = drawBehind {
+    if (progress == null) return@drawBehind
     val stroke = PlayRingStroke.toPx()
     val inset = stroke / 2f
     val diameter = size.minDimension - stroke

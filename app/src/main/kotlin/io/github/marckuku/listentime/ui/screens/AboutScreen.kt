@@ -2,23 +2,21 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.ui.components.BrowsePage
-import io.github.marckuku.listentime.ui.components.SettingsCard
-import io.github.marckuku.listentime.ui.components.SettingsDivider
-import io.github.marckuku.listentime.ui.components.SettingsRow
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
+import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
+import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.openReleasePage
 import io.github.marckuku.listentime.ui.components.openUrl
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -39,37 +37,54 @@ internal fun AboutPage(updates: UpdateService, onLicenses: () -> Unit, onBack: (
 
     BrowsePage(stringResource(R.string.settings_about), onBack) {
         SettingsPage {
-            SettingsGroup(R.string.settings_app) {
-                SettingsCard {
-                    SettingsRow(
-                        stringResource(R.string.about_app_name),
+            SplicedSettingsGroup(R.string.settings_app) {
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_app_name),
+                        icon = XmIcons.Outlined.Info,
+                        tone = SettingsTone.Listen,
                         supporting = stringResource(R.string.about_version, updates.versionLabel),
                     )
-                    SettingsDivider()
-                    SettingsRow(
-                        stringResource(R.string.settings_licenses),
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.settings_licenses),
                         icon = XmIcons.Outlined.FileOpen,
+                        tone = SettingsTone.Neutral,
+                        showChevron = true,
                         onClick = onLicenses,
                     )
-                    SettingsDivider()
-                    SettingsRow(
-                        stringResource(R.string.about_project_page),
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_project_page),
                         icon = XmIcons.Outlined.Link,
+                        tone = SettingsTone.Neutral,
+                        showChevron = true,
                         onClick = { openUrl(context, ProjectPage) },
                     )
-                    SettingsDivider()
-                    SettingsRow(
-                        stringResource(R.string.about_feedback),
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_feedback),
                         icon = XmIcons.Outlined.ChatBubbleOutline,
+                        tone = SettingsTone.Neutral,
+                        showChevron = true,
                         onClick = { openUrl(context, IssuesPage) },
                     )
                 }
             }
-            SettingsGroup(R.string.settings_updates) {
-                SettingsCard {
-                    SettingsRow(
-                        stringResource(R.string.about_update_check),
+            SplicedSettingsGroup(R.string.settings_updates) {
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_update_check),
                         icon = XmIcons.Outlined.Refresh,
+                        tone = SettingsTone.Amber,
                         supporting = checkSummary(state.checking, state.result, state.release?.version),
                         enabled = !state.checking,
                         onClick = { updates.check(manual = true) },
@@ -79,30 +94,40 @@ internal fun AboutPage(updates: UpdateService, onLicenses: () -> Unit, onBack: (
                             null
                         },
                     )
-                    SettingsDivider()
-                    SettingsRow(
-                        stringResource(R.string.about_update_auto),
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_update_auto),
                         icon = XmIcons.Outlined.Sync,
+                        tone = SettingsTone.Neutral,
                         supporting = stringResource(R.string.about_update_auto_hint),
-                        role = Role.Switch,
+                        checked = state.autoCheck,
                         onClick = { updates.setAutoCheck(!state.autoCheck) },
-                        trailing = { Switch(checked = state.autoCheck, onCheckedChange = null) },
+                        trailing = { XmSwitch(checked = state.autoCheck, onCheckedChange = null) },
                     )
-                    val ignored = state.ignored
-                    if (ignored != null) {
-                        SettingsDivider()
-                        SettingsRow(
-                            stringResource(R.string.about_update_ignored, ignored),
+                }
+                val ignored = state.ignored
+                if (ignored != null) {
+                    item { shape ->
+                        SplicedSettingsRow(
+                            shape = shape,
+                            title = stringResource(R.string.about_update_ignored, ignored),
                             icon = XmIcons.Outlined.Cancel,
+                            tone = SettingsTone.Neutral,
                             supporting = stringResource(R.string.about_update_restore),
                             onClick = updates::restoreIgnored,
                         )
                     }
-                    if (state.result == UpdateResult.Failed || state.release != null) {
-                        SettingsDivider()
-                        SettingsRow(
-                            stringResource(R.string.update_open_page),
+                }
+                if (state.result == UpdateResult.Failed || state.release != null) {
+                    item { shape ->
+                        SplicedSettingsRow(
+                            shape = shape,
+                            title = stringResource(R.string.update_open_page),
                             icon = XmIcons.Outlined.Link,
+                            tone = SettingsTone.Neutral,
+                            showChevron = true,
                             onClick = { openReleasePage(context, state.release?.tag) },
                         )
                     }

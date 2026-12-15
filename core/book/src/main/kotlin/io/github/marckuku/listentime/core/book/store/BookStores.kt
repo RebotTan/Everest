@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.core.book.store
 
+import android.graphics.Bitmap
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookJson
@@ -18,7 +19,12 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-private fun atomicWrite(target: File, text: String) {
+internal fun localBookCover(root: File, path: String): File? {
+    val file = File(path)
+    return file.takeIf { it.parentFile == File(root, "covers") && it.extension == "jpg" }
+}
+
+internal fun atomicWrite(target: File, text: String) {
     target.parentFile?.mkdirs()
     val tmp = File(target.parentFile, "${target.name}.tmp")
     tmp.writeText(text, Charsets.UTF_8)
@@ -102,6 +108,21 @@ class BookSourceStore(private val rootDir: File) {
         writeLocked(list)
     }
 
+    fun updateDetails(sourceUrl: String, name: String, group: String?, comment: String?) = synchronized(lock) {
+        val list = mutable.value.map {
+            if (it.bookSourceUrl == sourceUrl) {
+                it.copy(
+                    bookSourceName = name,
+                    bookSourceGroup = group?.takeIf(String::isNotBlank),
+                    bookSourceComment = comment?.takeIf(String::isNotBlank),
+                )
+            } else {
+                it
+            }
+        }
+        writeLocked(list)
+    }
+
     fun remove(sourceUrl: String) = synchronized(lock) {
         writeLocked(mutable.value.filterNot { it.bookSourceUrl == sourceUrl })
     }
@@ -132,11 +153,11 @@ class BookshelfStore(private val rootDir: File) {
         return runCatching {
             BookJson.decodeFromString(ListSerializer(Book.serializer()), shelfFile.readText(Charsets.UTF_8))
         }.getOrDefault(emptyList())
-            .sortedByDescending { maxOf(it.durChapterTime, it.addedAt) }
+            .sortedByDescending(::shelfOrderKey)
     }
 
     private fun writeLocked(list: List<Book>) {
-        val sorted = list.sortedByDescending { maxOf(it.durChapterTime, it.addedAt) }
+        val sorted = list.sortedByDescending(::shelfOrderKey)
         mutable.value = sorted
         // Persist sequentially on a background thread so page turns never block the UI thread on disk I/O.
         diskWriter.execute {
@@ -148,18 +169,64 @@ class BookshelfStore(private val rootDir: File) {
 
     fun find(bookUrl: String): Book? = mutable.value.firstOrNull { it.bookUrl == bookUrl }
 
+    /** Called on IO with a downsampled image. Publish only after the whole file is written. */
+    fun importCover(bookUrl: String, bitmap: Bitmap): Boolean {
+        val dir = File(rootDir, "covers").apply { mkdirs() }
+        val file = File.createTempFile("cover-", ".jpg", dir)
+        var saved = false
+        try {
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+            saved = setCover(bookUrl, file.absolutePath)
+            return saved
+        } finally {
+            if (!saved) file.delete()
+        }
+    }
+
+    fun setCover(bookUrl: String, cover: String?): Boolean = synchronized(lock) {
+        val old = find(bookUrl) ?: return@synchronized false
+        writeLocked(mutable.value.map { if (it.bookUrl == bookUrl) it.copy(customCoverUrl = cover) else it })
+        discardUnusedCover(old)
+        true
+    }
+
+    private fun discardUnusedCover(book: Book) {
+        val path = book.customCoverUrl ?: return
+        if (mutable.value.none { it.customCoverUrl == path }) {
+            diskWriter.execute { localBookCover(rootDir, path)?.delete() }
+        }
+    }
+
+    fun markOpened(bookUrl: String) = synchronized(lock) {
+        if (mutable.value.none { it.bookUrl == bookUrl }) return@synchronized
+        val now = System.currentTimeMillis()
+        writeLocked(mutable.value.map { if (it.bookUrl == bookUrl) it.copy(lastOpenedAt = now) else it })
+    }
+
     fun isOnShelf(bookUrl: String): Boolean = mutable.value.any { it.bookUrl == bookUrl }
 
     fun save(book: Book) = synchronized(lock) {
         val snap = book.snapshot()
         val list = mutable.value.toMutableList()
         val idx = list.indexOfFirst { it.bookUrl == snap.bookUrl }
-        if (idx >= 0) list[idx] = snap else list.add(0, snap)
+        if (idx >= 0) {
+            // A metadata request can complete after the user changes or resets the cover.
+            list[idx] = snap.copy(
+                customCoverUrl = list[idx].customCoverUrl,
+                lastOpenedAt = maxOf(snap.lastOpenedAt, list[idx].lastOpenedAt),
+            )
+        } else {
+            list.add(0, snap)
+        }
         writeLocked(list)
     }
 
     fun replace(oldBookUrl: String, newBook: Book) = synchronized(lock) {
-        val snap = newBook.snapshot()
+        val previous = mutable.value.firstOrNull { it.bookUrl == oldBookUrl }
+        val snap = newBook.snapshot().copy(
+            customCoverUrl = if (previous == null) newBook.customCoverUrl else previous.customCoverUrl,
+            lastOpenedAt = maxOf(newBook.lastOpenedAt, previous?.lastOpenedAt ?: 0L),
+        )
         val list = mutable.value.filterNot { it.bookUrl == oldBookUrl || it.bookUrl == snap.bookUrl }.toMutableList()
         list.add(0, snap)
         writeLocked(list)
@@ -169,10 +236,16 @@ class BookshelfStore(private val rootDir: File) {
         }
     }
 
-    fun remove(bookUrl: String) = synchronized(lock) {
-        writeLocked(mutable.value.filterNot { it.bookUrl == bookUrl })
-        tocMemory.remove(bookUrl)
-        tocFile(bookUrl).delete()
+    fun remove(bookUrl: String) = removeAll(setOf(bookUrl))
+
+    fun removeAll(urls: Set<String>) = synchronized(lock) {
+        val removed = mutable.value.filter { it.bookUrl in urls }
+        writeLocked(mutable.value.filterNot { it.bookUrl in urls })
+        removed.forEach(::discardUnusedCover)
+        urls.forEach { url ->
+            tocMemory.remove(url)
+            tocFile(url).delete()
+        }
     }
 
     fun updateProgress(
@@ -197,6 +270,8 @@ class BookshelfStore(private val rootDir: File) {
         }
         writeLocked(list)
     }
+
+    private fun shelfOrderKey(book: Book): Long = maxOf(book.lastOpenedAt, book.addedAt)
 
     private fun tocFile(bookUrl: String): File = File(tocDir, "${stableHash(bookUrl)}.json")
 
@@ -274,6 +349,8 @@ class BookshelfStore(private val rootDir: File) {
  * backed by a small in-memory LRU cache and reactive [version] for live TOC indicators.
  */
 class ChapterCache(private val rootDir: File) {
+    internal fun localCover(path: String) = localBookCover(rootDir, path)
+
     private val chaptersDir = File(rootDir, "chapters")
     private val memLock = Any()
     private val memory = LinkedHashMap<String, String>(24, 0.75f, true)

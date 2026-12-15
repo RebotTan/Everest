@@ -6,10 +6,17 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 
 /**
  * False when the system has animations removed.
@@ -23,6 +30,30 @@ fun rememberAnimationsEnabled(): Boolean {
     val context = LocalContext.current
     SideEffect { AnimationSetting.watch(context) }
     return AnimationSetting.enabled
+}
+
+/** Smoothly animates a UI color transition with [MaterialTheme.motionScheme], snapping when animations are disabled. */
+@Composable
+fun animateUiColor(target: Color, label: String = "uiColor"): Color {
+    val animated = rememberAnimationsEnabled()
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+    return animateColorAsState(target, if (animated) spec else snap(), label = label).value
+}
+
+/** Smoothly animates a UI dimension/elevation transition with [MaterialTheme.motionScheme], snapping when disabled. */
+@Composable
+fun animateUiDp(target: Dp, label: String = "uiDp"): Dp {
+    val animated = rememberAnimationsEnabled()
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
+    return animateDpAsState(target, if (animated) spec else snap(), label = label).value
+}
+
+/** Smoothly animates a UI float (e.g. alpha) transition with [MaterialTheme.motionScheme], snapping when disabled. */
+@Composable
+fun animateUiFloat(target: Float, label: String = "uiFloat"): Float {
+    val animated = rememberAnimationsEnabled()
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    return animateFloatAsState(target, if (animated) spec else snap(), label = label).value
 }
 
 private object AnimationSetting {

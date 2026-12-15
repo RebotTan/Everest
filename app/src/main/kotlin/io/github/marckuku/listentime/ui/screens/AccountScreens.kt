@@ -1,11 +1,12 @@
 package io.github.marckuku.listentime.ui.screens
 
-import androidx.compose.foundation.clickable
+import io.github.marckuku.listentime.ui.components.softScrollEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,27 +19,38 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmSheet
-import io.github.marckuku.listentime.ui.icons.XmIcons
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.account.*
 import io.github.marckuku.listentime.core.designsystem.*
-import kotlinx.coroutines.launch
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
+import io.github.marckuku.listentime.ui.components.BrowsePage
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
+import io.github.marckuku.listentime.ui.components.SettingsAvatarBadge
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SettingsToneBadge
+import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.quietToggleable
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
+import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AccountScaffold(title: Int, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(title)) }, navigationIcon = {
-        IconButton(onClick = onBack) { Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back)) }
-    }) }, contentWindowInsets = WindowInsets(0, 0, 0, 0), content = content)
+internal fun AccountScaffold(title: Int, onBack: () -> Unit, content: @Composable () -> Unit) {
+    BrowsePage(stringResource(title), onBack) {
+        content()
+    }
 }
 
 @Composable
@@ -52,10 +64,12 @@ internal fun AccountsContent(
     var rewardPrompt by rememberSaveable { mutableStateOf<RewardPrompt?>(null) }
     var rewardTarget by rememberSaveable { mutableStateOf<String?>(null) }
     val accounts = (state as? AccountsState.Ready)?.accounts.orEmpty()
-    AccountScaffold(R.string.account_manage, onBack) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth(),
-                contentPadding = PaddingValues(XmLayout.PagePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    AccountScaffold(R.string.account_manage, onBack) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val edgeState = rememberLazyListState()
+            LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().softScrollEdges(edgeState), state = edgeState,
+                contentPadding = PaddingValues(start = XmLayout.PagePadding, top = XmLayout.PagePadding,
+                    end = XmLayout.PagePadding, bottom = rememberBottomBarClearance(XmLayout.PagePadding)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { AccountOperationFeedback(busy, errorCode) }
                 when (state) {
                     AccountsState.Loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -107,31 +121,49 @@ internal fun AccountsContent(
             }, onDismiss = { rewardPrompt = null })
     }
     val target = accounts.firstOrNull { it.identity == removing }
-    if (target != null) XmAlertDialog(onDismissRequest = { removing = null },
+    if (target != null) XmAlertDialog(
+        onDismissRequest = { removing = null },
         title = { Text(stringResource(R.string.account_remove_title)) },
         text = { Text(stringResource(R.string.account_remove_detail, accountName(target))) },
-        confirmButton = { TextButton(onClick = { removing = null; onRemove(target.identity) }, enabled = !busy) {
-            Text(stringResource(R.string.account_remove), color = MaterialTheme.colorScheme.error)
-        } }, dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.action_cancel)) } })
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.account_remove),
+                danger = true,
+                enabled = !busy,
+                onClick = { removing = null; onRemove(target.identity) },
+            )
+        },
+        dismissButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = { removing = null },
+            )
+        },
+    )
 }
 
 @Composable
 private fun AccountRow(account: AccountSummary, avatar: String?, busy: Boolean, onPrimary: () -> Unit, onRemove: () -> Unit,
     onRefresh: () -> Unit, onImport: () -> Unit, onClaim: () -> Unit, onResume: () -> Unit) {
     var actions by remember { mutableStateOf(false) }
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 4.dp),
+    val palette = rememberSettingsSplicedPalette()
+    Surface(shape = RoundedCornerShape(18.dp), color = palette.cardSurface) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-            AccountAvatar(avatar)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(accountName(account), style = MaterialTheme.typography.titleMedium)
+            SettingsAvatarBadge(
+                url = avatar,
+                fallbackText = account.uid.take(1),
+                tone = if (account.expired || account.rewardPaused) SettingsTone.Danger else SettingsTone.Listen,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(accountName(account), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (account.primary) Text(stringResource(R.string.account_primary), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary)
                     Text(stringResource(R.string.account_device, account.deviceHint), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(stringResource(R.string.account_quota_value, quotaText(account)), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.account_quota_value, quotaText(account)), style = MaterialTheme.typography.bodyMedium)
                 Text(if (account.expired) stringResource(R.string.account_expired) else checkedText(account),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (account.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -146,41 +178,45 @@ private fun AccountRow(account: AccountSummary, avatar: String?, busy: Boolean, 
     if (actions) AccountActions(account, onDismiss = { actions = false }, onPrimary, onRefresh, onImport, onClaim, onResume, onRemove)
 }
 
-/** The per-account actions, as a bottom sheet: a short list reads better there than in a small popup menu. */
+/** The per-account actions, as a floating v4.0 sheet matching other settings/player sheets. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccountActions(account: AccountSummary, onDismiss: () -> Unit, onPrimary: () -> Unit, onRefresh: () -> Unit,
     onImport: () -> Unit, onClaim: () -> Unit, onResume: () -> Unit, onRemove: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState()
-    val scope = rememberCoroutineScope()
-    // Slide the sheet away first so the chosen action does not start under a half-closed sheet.
-    fun choose(action: () -> Unit) {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss(); action() }
-    }
-    XmSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Text(accountName(account), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
-        if (!account.primary) AccountAction(XmIcons.Outlined.Star, R.string.account_make_primary) { choose(onPrimary) }
-        AccountAction(XmIcons.Outlined.Refresh, R.string.account_refresh) { choose(onRefresh) }
-        if (account.rewardPaused) AccountAction(XmIcons.Outlined.PlayArrow, R.string.reward_resume) { choose(onResume) }
-        else AccountAction(XmIcons.Outlined.Redeem, R.string.reward_claim) { choose(onClaim) }
-        AccountAction(XmIcons.Outlined.Key, R.string.account_reimport) { choose(onImport) }
-        AccountAction(XmIcons.Outlined.Delete, R.string.account_remove, destructive = true) { choose(onRemove) }
-        Spacer(Modifier.height(16.dp))
+    FloatingSheet(onDismiss = onDismiss, verticalSpacing = 4.dp) { dismiss ->
+        FloatingSheetHeader(title = accountName(account), onDismiss = dismiss)
+        Spacer(Modifier.height(4.dp))
+        if (!account.primary) AccountAction(XmIcons.Outlined.Star, R.string.account_make_primary) { dismiss(); onPrimary() }
+        AccountAction(XmIcons.Outlined.Refresh, R.string.account_refresh) { dismiss(); onRefresh() }
+        if (account.rewardPaused) AccountAction(XmIcons.Outlined.PlayArrow, R.string.reward_resume) { dismiss(); onResume() }
+        else AccountAction(XmIcons.Outlined.Redeem, R.string.reward_claim) { dismiss(); onClaim() }
+        AccountAction(XmIcons.Outlined.Key, R.string.account_reimport) { dismiss(); onImport() }
+        AccountAction(XmIcons.Outlined.Delete, R.string.account_remove, destructive = true) { dismiss(); onRemove() }
     }
 }
 
 @Composable
 private fun AccountAction(icon: ImageVector, @StringRes label: Int, destructive: Boolean = false, onClick: () -> Unit) {
-    val colors = if (destructive) {
-        val error = MaterialTheme.colorScheme.error
-        ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = error, leadingIconColor = error)
-    } else {
-        ListItemDefaults.colors(containerColor = Color.Transparent)
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsToneBadge(
+            icon = icon,
+            tone = if (destructive) SettingsTone.Danger else SettingsTone.Neutral,
+        )
+        Text(
+            text = stringResource(label),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (destructive) scheme.error else scheme.onSurface,
+        )
     }
-    ListItem(
-        headlineContent = { Text(stringResource(label)) }, leadingContent = { Icon(icon, contentDescription = null) },
-        colors = colors, modifier = Modifier.clickable(onClick = onClick),
-    )
 }
 
 @Composable
@@ -224,28 +260,51 @@ private fun RewardConfirmation(prompt: RewardPrompt, uid: String, onConfirm: () 
         RewardPrompt.Resume -> Triple(R.string.reward_resume_title, stringResource(R.string.reward_resume_detail, uid), R.string.reward_resume_confirm)
         RewardPrompt.AutoClaim -> Triple(R.string.reward_auto_title, stringResource(R.string.reward_auto_detail), R.string.reward_auto_enable)
     }
-    XmAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(title)) }, text = { Text(detail) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(action)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = { Text(detail) },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(action),
+                primary = true,
+                onClick = onConfirm,
+            )
+        },
+        dismissButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @Composable
 private fun SwitchRow(@StringRes title: Int, @StringRes summary: Int, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-        .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-        .padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val palette = rememberSettingsSplicedPalette()
+    Surface(shape = RoundedCornerShape(18.dp), color = palette.cardSurface) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .quietToggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsToneBadge(icon = XmIcons.Outlined.Redeem, tone = SettingsTone.Listen)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(title), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(summary), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            XmSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
 @Composable
 internal fun PrimaryAccountOption(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+        .quietToggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
         .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
         Spacer(Modifier.width(12.dp))

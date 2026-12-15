@@ -1,95 +1,114 @@
 # Listen Time
 
-[![CI](https://github.com/marckuku/listen-time/actions/workflows/android.yml/badge.svg)](https://github.com/marckuku/listen-time/actions/workflows/android.yml)
-[![Release](https://img.shields.io/github/v/release/marckuku/listen-time?include_prereleases)](https://github.com/marckuku/listen-time/releases)
-[![License](https://img.shields.io/github/license/marckuku/listen-time)](LICENSE)
+[![Android CI](https://github.com/marckuku/listen-time/actions/workflows/android.yml/badge.svg?branch=dev)](https://github.com/marckuku/listen-time/actions/workflows/android.yml)
+[![稳定版](https://img.shields.io/github/v/release/marckuku/listen-time?label=stable)](https://github.com/marckuku/listen-time/releases/latest)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DA675)](#下载安装)
+[![AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-5267B0)](LICENSE)
 
-听书与听歌合一的 Android 应用，Kotlin + Jetpack Compose + Material 3。
+**Listen Time 是一款集听书、音乐和小说阅读于一体的开源 Android 应用。** 采用 Kotlin、Jetpack Compose 和 Material 3 构建，兼容 MusicFree 插件和 Legado 文本书源。
 
-听书部分是 [XMPlus](https://github.com/teikengstudio/XMPlus)（Flutter）的原生重写；听歌部分是兼容 [MusicFree](https://github.com/maotoumao/MusicFree) 插件的插件化平台。两者共用播放器、下载管理与界面语言。
+听书时可以对照文稿，点一句就能跳回去重听。读小说时可以从当前章节开始朗读，收起阅读页后继续听。听书、音乐和朗读共用播放控件，轻点迷你播放器即可回到播放页。
 
-## 功能
-
-**听书**
-
-- 账号登录：短信验证码、口令登录、多账号与主账号切换
-- 发现、分类、榜单、搜索、热词，专辑详情与声音列表
-- 播放：倍速、定时关闭、跳过片头片尾、书签、评论、文稿、记忆上次位置
-- 听时账本：免费额度与付费时长的扣减、补记与自动领取奖励
-- 整专辑离线下载，限速重试、断点续传与存储管理
-
-**听歌**
-
-- 导入 MusicFree 插件（`.js`），插件安装、订阅、更新、启用与排序
-- 浏览、搜索、歌单、专辑与歌手页，音质选择与播放模式
-- 歌词、播放队列、本地歌单（我喜欢与自建歌单）、收藏歌单
-- 歌曲下载与标签写入
-
-**通用**
-
-- 内容偏好：听书或音乐优先，底部栏与「听过」随之排序
-- 外观：明暗主题、九种主题色与自定义取色、纯黑、字号、壁纸取色
-- 应用内检查更新与安装，开源许可清单
+[下载稳定版](https://github.com/marckuku/listen-time/releases/latest) · [反馈问题](https://github.com/marckuku/listen-time/issues) · [参与开发](#参与开发)
 
 ## 下载安装
 
-从 [Releases](https://github.com/marckuku/listen-time/releases) 下载最新 APK。
+发布版 APK 适用于 **Android 8.0（API 26）及以上的 ARM64 设备**。在发布页展开 **Assets**，下载并安装 `.apk` 文件。标有 **Pre-release** 的版本用于体验新功能。
 
-- Android 8.0（API 26）及以上
-- 通用 APK，含 arm64-v8a、armeabi-v7a、x86 与 x86_64 的动态库
-- 应用内可检查更新；更新包会校验大小与 SHA-256 后才交给系统安装
+### 第一次使用
 
-## 插件
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 听书 | 打开「听书」浏览推荐、分类和排行。需要登录或切换账号时，前往「我的 → 听书设置」。 |
+| 听音乐 | 在「我的 → 音乐设置 → 插件」导入并启用 MusicFree 插件，再回到「音乐」选择来源。 |
+| 读小说 | 在「我的 → 读书设置 → 书源」导入并启用文本书源，再到「读书」搜索书名、加入书架。 |
+| 朗读小说 | 在阅读页轻点屏幕中央，选择「朗读」。可使用系统语音，也可自行配置网络语音。 |
 
-音乐功能需要自行导入 MusicFree 插件（`.js` 文件）。本应用不内置、不推荐、不提供任何插件或订阅地址，音频内容来自插件声明的平台。
+音乐插件和小说书源需自行导入。可用的搜索、播放、下载和阅读功能取决于所选来源。音乐和阅读无需登录听书账号，也不消耗听时。
 
-插件的运行环境内置了 MusicFree 同款的 npm 依赖（axios、cheerio、crypto-js、dayjs、qs、he、webdav 等），因此按 MusicFree 接口编写的插件无需改动即可运行。
+## 功能一览
 
-## 构建
+### 听书
 
-需要 JDK 17 以上（推荐 25）与 Android SDK 37。
+- **发现与追更**　按频道、分类和榜单找书，订阅专辑、关注主播，查看更新和评论。
+- **播放与续听**　记住上次播放位置，支持进度同步、书签、倍速、定时关闭，以及按专辑设置音量和跳过片头片尾的时长。
+- **同步文稿**　查看节目文稿。缺少文稿时，下载离线语音识别包即可在设备上转写，跟随播放高亮当前句，也可以点按句子定位。
+- **离线收听**　按集或整张专辑下载，支持断点续传。可管理多个账号、查看听时余额并设置自动领取。
+
+### 音乐
+
+- **插件与来源**　导入、订阅、更新和排序插件。按来源浏览推荐歌单和榜单，搜索单曲、专辑、歌手、歌单和歌词。
+- **播放与歌词**　查看滚动歌词和译文，拖动歌词定位播放位置。支持单曲循环、列表循环、随机播放和队列排序。
+- **收藏与下载**　管理「我喜欢」、自建歌单和收藏歌单。播放与下载可分别设置默认音质，也能为当前歌曲单独选择音质。
+
+### 小说阅读
+
+- **书架与换源**　跨书源搜索，合并同一本书的结果。书架支持网格和列表视图，可更换封面、查看进度、切换书源。
+- **阅读与排版**　自定义纸张、背景图、字号、字重、行距和页边距。支持覆盖、滑动、淡入、滚动和无动画翻页，也可用音量键翻页。
+- **朗读与跟读**　选择声音和语速，支持跟随朗读翻页、自动续读下一章，以及读完本章后停止。
+- **缓存与导出**　预存后续章节或按范围批量缓存，用替换规则整理正文，将已缓存的章节导出为 EPUB 或 TXT。
+
+### 日常使用
+
+- **启动偏好**　在「我的」选择启动时打开听书、音乐或读书，底部导航随之调整。
+- **外观**　支持跟随系统、浅色、深色和纯黑背景，可调整应用字号、自定义主题色或使用壁纸取色。
+- **下载与备份**　统一管理听书和音乐下载。可备份设置、词表、书签、收听历史、歌单和下载记录，恢复前可预览内容。
+
+## 参与开发
+
+日常开发在 `dev` 分支进行，正式发布时合并到 `main`。欢迎通过 [Issues](https://github.com/marckuku/listen-time/issues) 报告问题或提出建议。反馈问题时请附上应用版本、Android 版本、复现步骤和预期结果，并隐去截图或日志中的账号信息。
+
+### 本地构建
+
+准备 JDK 25 和 Android SDK Platform 37，使用仓库自带的 Gradle Wrapper 构建调试版。
 
 ```bash
-./gradlew assembleDebug
+git clone --branch dev https://github.com/marckuku/listen-time.git
+cd listen-time
+./gradlew :app:assembleDebug
 ```
 
-产物在 `app/build/outputs/apk/debug/`。
+生成的 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。Windows 下请使用 `gradlew.bat`。
 
-发布签名从 `keystore.properties`（本地）或环境变量 `KEYSTORE_FILE` / `STORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`（CI）读取；两者都没有时构建仍会成功，但产物未签名。
+<details>
+<summary>发布签名与插件运行时</summary>
 
-插件运行时已把打包结果提交在 `core/plugin/src/main/assets/musicfree/packages.js`，因此构建应用不需要 Node。需要更新其中的依赖时才运行：
+发布签名从本地 `keystore.properties` 或环境变量 `KEYSTORE_FILE`、`STORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD` 读取。未配置签名时，`./gradlew :app:assembleRelease` 生成未签名的 APK。
+
+插件运行时依赖已打包在 [packages.js](core/plugin/src/main/assets/musicfree/packages.js) 中。常规构建无需安装 Node.js，仅在更新这些依赖时执行以下命令。
 
 ```bash
 cd tools/plugin-runtime
-npm ci && npm run build
+npm ci
+npm run build
 ```
 
-## 项目结构
+</details>
 
+### 项目结构
+
+| 模块 | 职责 |
+| --- | --- |
+| [app](app) · [designsystem](core/designsystem) | 应用入口、页面、导航、主题和共享组件 |
+| [model](core/model) · [data](core/data) | 共享数据模型、内容浏览与搜索 |
+| [protocol](core/protocol) · [account](core/account) | 听书协议、登录、账号和听时管理 |
+| [media](core/media) · [download](core/download) | 播放、队列、进度、历史、书签和下载 |
+| [speech](core/speech) | 离线语音识别、文稿与词表 |
+| [plugin](core/plugin) · [plugin-runtime](tools/plugin-runtime) | 音乐插件运行环境与依赖打包工具 |
+| [book](core/book) · [rhino](core/rhino) | 书源解析、脚本执行、书架、章节缓存与导出 |
+
+### 提交改动
+
+请以 `dev` 为目标分支提交 Pull Request，说明改动内容和验证结果。界面文案需同时提供英文（`values/`）和简体中文（`values-zh/`）资源。提交前运行以下检查。
+
+```bash
+./gradlew checkUiText lint assembleDebug
 ```
-app/                    界面、导航、设置与更新
-core/designsystem/      主题、排版与通用组件
-core/model/             数据模型
-core/protocol/          听书协议：签名、加解密与请求
-core/account/           账号、登录与听时账本
-core/data/              发现、搜索、专辑等内容接口
-core/media/             播放器、进度、历史与书签
-core/download/          下载管理
-core/plugin/            MusicFree 插件运行时（QuickJS）
-tools/plugin-runtime/   插件运行时 JS 依赖的打包脚本
-```
 
-## 参与
+## 社区支持
 
-- 问题与建议提 [Issues](https://github.com/marckuku/listen-time/issues)
-- 代码改动请从 `dev` 分支发起 Pull Request，并保证 `./gradlew checkUiText lint assembleDebug` 通过
-- 界面文案需要同时提供英文与简体中文（`values/` 与 `values-zh/`）
+欢迎在 [LINUX DO](https://linux.do/) 交流使用经验、反馈问题或提出建议。
 
-## 社区支持 
-- [LINUX DO](https://linux.do/)：交流使用经验、反馈问题与建议。
+## 许可与致谢
 
-## 许可
-
-[AGPL-3.0-or-later](LICENSE)。
-
-本项目是 [XMPlus](https://github.com/teikengstudio/XMPlus)、[MusicFree](https://github.com/maotoumao/MusicFree) 与 [Ximalaya-Downloader-Next](https://github.com/sld272/Ximalaya-Downloader-Next) 的移植与重写，上游署名见 [NOTICE](NOTICE)。应用内的「关于 → 开源许可」列出了随应用分发的全部第三方许可全文。
+Listen Time 采用 [GNU AGPL v3.0 或更高版本](LICENSE) 开源。感谢为本项目提供基础的开源项目和贡献者。上游项目、移植范围与授权说明见 [NOTICE](NOTICE)，随应用分发的第三方许可可在「我的 → 关于 → 开源许可」中查看。

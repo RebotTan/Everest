@@ -12,18 +12,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
@@ -69,6 +72,7 @@ fun UpdateDialogs(updates: UpdateService) {
     val askPermission = remember(permission) { { permission.launch(unknownSources(context)) } }
 
     val release = state.release
+    val palette = rememberSettingsSplicedPalette()
     if (release != null && state.download == null) {
         // Left unchecked, the version is offered again the next time the app looks.
         var skip by rememberSaveable { mutableStateOf(false) }
@@ -80,13 +84,15 @@ fun UpdateDialogs(updates: UpdateService) {
                 Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
                     Text(
                         stringResource(R.string.update_available_body, updates.versionLabel),
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (release.notes.isNotBlank()) {
                         Surface(
-                            Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = palette.cardSurface,
                         ) {
                             Text(
                                 release.notes,
@@ -94,12 +100,13 @@ fun UpdateDialogs(updates: UpdateService) {
                                     .verticalScroll(rememberScrollState())
                                     .padding(NotesPadding),
                                 style = MaterialTheme.typography.bodyMedium,
+                                lineHeight = 20.sp,
                             )
                         }
                     }
                     Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                            .toggleable(value = skip, role = Role.Checkbox, onValueChange = { skip = it })
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .quietToggleable(value = skip, role = Role.Checkbox, onValueChange = { skip = it })
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -110,13 +117,22 @@ fun UpdateDialogs(updates: UpdateService) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    // Asked before the download so the system screen is out of the way by the time it finishes.
-                    if (!canInstall(context)) askPermission()
-                    updates.download()
-                }) { Text(stringResource(R.string.update_download)) }
+                SettingsPillButton(
+                    label = stringResource(R.string.update_download),
+                    primary = true,
+                    onClick = {
+                        // Asked before the download so the system screen is out of the way by the time it finishes.
+                        if (!canInstall(context)) askPermission()
+                        updates.download()
+                    },
+                )
             },
-            dismissButton = { TextButton(onClick = leave) { Text(stringResource(R.string.update_later)) } },
+            dismissButton = {
+                SettingsPillButton(
+                    label = stringResource(R.string.update_later),
+                    onClick = leave,
+                )
+            },
         )
     }
 
@@ -125,24 +141,42 @@ fun UpdateDialogs(updates: UpdateService) {
             onDismissRequest = {},
             title = { Text(stringResource(R.string.update_available_title, download.release.version)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val progress = download.progress
-                    if (progress != null) Text(stringResource(R.string.update_downloading, (progress * 100).toInt()))
+                    if (progress != null) {
+                        Text(
+                            stringResource(R.string.update_downloading, (progress * 100).toInt()),
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val barMod = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
                     if (progress == null) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        LinearProgressIndicator(barMod)
                     } else {
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(progress = { progress }, modifier = barMod)
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = updates::closeDownload) { Text(stringResource(R.string.update_cancel)) }
+                SettingsPillButton(
+                    label = stringResource(R.string.update_cancel),
+                    onClick = updates::closeDownload,
+                )
             },
         )
         is UpdateDownload.Verifying -> XmAlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.update_available_title, download.release.version)) },
-            text = { Text(stringResource(R.string.update_verifying)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(R.string.update_verifying),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape))
+                }
+            },
             confirmButton = {},
         )
         is UpdateDownload.Ready -> XmAlertDialog(
@@ -151,24 +185,34 @@ fun UpdateDialogs(updates: UpdateService) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
                     Text(stringResource(R.string.update_ready_body))
-                    if (installFailed) Text(stringResource(R.string.update_install_failed))
+                    if (installFailed) {
+                        Text(
+                            stringResource(R.string.update_install_failed),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    installFailed = false
-                    if (canInstall(context)) {
-                        updates.onInstallStarted()
-                        install(context, download.file) { installFailed = true }
-                    } else {
-                        askPermission()
-                    }
-                }) { Text(stringResource(R.string.update_install)) }
+                SettingsPillButton(
+                    label = stringResource(R.string.update_install),
+                    primary = true,
+                    onClick = {
+                        installFailed = false
+                        if (canInstall(context)) {
+                            updates.onInstallStarted()
+                            install(context, download.file) { installFailed = true }
+                        } else {
+                            askPermission()
+                        }
+                    },
+                )
             },
             dismissButton = {
-                TextButton(onClick = { openReleasePage(context, download.release.tag) }) {
-                    Text(stringResource(R.string.update_open_page))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.update_open_page),
+                    onClick = { openReleasePage(context, download.release.tag) },
+                )
             },
         )
         is UpdateDownload.Failed -> XmAlertDialog(
@@ -181,8 +225,19 @@ fun UpdateDialogs(updates: UpdateService) {
                     ),
                 )
             },
-            confirmButton = { TextButton(onClick = updates::retry) { Text(stringResource(R.string.action_retry)) } },
-            dismissButton = { TextButton(onClick = updates::dismiss) { Text(stringResource(R.string.action_cancel)) } },
+            confirmButton = {
+                SettingsPillButton(
+                    label = stringResource(R.string.action_retry),
+                    primary = true,
+                    onClick = updates::retry,
+                )
+            },
+            dismissButton = {
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = updates::dismiss,
+                )
+            },
         )
         null -> Unit
     }

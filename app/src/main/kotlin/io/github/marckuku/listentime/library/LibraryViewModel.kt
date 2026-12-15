@@ -38,6 +38,7 @@ class LibraryViewModel(
     private val anchors: XmlyAnchor,
     private val actions: LibraryActions,
     private val names: BookmarkNames,
+    val resumeNarration: (ListenRecord) -> Unit,
 ) : ViewModel() {
     /**
      * Local history, newest first: one row per album for 听书 (the episode last played from it) and one per song.
@@ -50,6 +51,9 @@ class LibraryViewModel(
 
     /** Every bookmark on this device, newest first. Null until [loadBookmarks] has read them. */
     val bookmarks: StateFlow<List<BookmarkEntry>?> = bookmarkState
+
+    internal fun activeIdentity() = (accounts.state.value as? AccountsState.Ready)
+        ?.accounts?.firstOrNull { it.primary && !it.expired }?.identity
 
     private val signedIn: suspend () -> Boolean = { accounts.primaryCredentials() != null }
 
@@ -147,7 +151,7 @@ class LibraryViewModel(
             initializer {
                 LibraryViewModel(
                     app.listens, app.bookmarks, app.accounts, app.history, app.library, app.anchor, app.libraryActions,
-                    app.bookmarkNames,
+                    app.bookmarkNames, { app.bookReadAloud.resumeHistory(it) },
                 )
             }
         }

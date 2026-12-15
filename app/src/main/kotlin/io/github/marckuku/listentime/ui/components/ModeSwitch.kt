@@ -40,9 +40,9 @@ fun <T> ModeSwitch(
     Row(modifier.padding(horizontal = XmLayout.PagePadding), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
         items.forEach { item ->
             val active = item == selected
-            val color by animateColorAsState(
-                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                MaterialTheme.motionScheme.defaultEffectsSpec(), label = "modeColor",
+            val color = animateUiColor(
+                if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                label = "modeColor",
             )
             Box(
                 Modifier.heightIn(min = 48.dp).selectable(
@@ -53,7 +53,7 @@ fun <T> ModeSwitch(
             ) {
                 Text(
                     label(item), color = color, style = textStyle,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }

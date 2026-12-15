@@ -73,10 +73,14 @@ class MusicPlayback(
     /** The speed songs play at until the app closes. */
     val speed = mutableSpeed.asStateFlow()
     private val sleepStore = SleepTimerStore(context)
-    private val mutableSleep = MutableStateFlow(SleepTimerState())
+    private val sleepController = SleepTimerController(
+        readMinutes = sleepStore::minutes,
+        saveMinutes = sleepStore::setMinutes,
+        scope = scope,
+        onExpire = ::pause,
+    )
     /** [SleepTimerState.atEpisodeEnd] means at the end of the current song. */
-    val sleepTimer = mutableSleep.asStateFlow()
-    private var sleepJob: Job? = null
+    val sleepTimer = sleepController.state
     /** Downloads the playing song whole into the cache, so seeking within it needs no new request. */
     private var preloading: Job? = null
     private var transitionWakeLock: TransitionWakeLock? = null
@@ -133,7 +137,7 @@ class MusicPlayback(
                     fail(request, SongUnavailable)
                 }
                 player.playbackState == Player.STATE_ENDED -> {
-                    val willAdvance = !mutableSleep.value.atEpisodeEnd
+                    val willAdvance = !sleepController.atEpisodeEnd
                     if (willAdvance) {
                         autoAdvancing = true
                         transitionWakeLock?.acquire()
@@ -293,37 +297,25 @@ class MusicPlayback(
     /** Pause after [minutes] of wall-clock time. */
     fun startSleepTimer(minutes: Int) {
         if (mutableState.value.song == null) return
-        sleepStore.setMinutes(minutes)
-        cancelSleepTimer()
-        val deadline = SystemClock.elapsedRealtime() + minutes * 60_000L
-        sleepJob = scope.launch {
-            while (true) {
-                val remaining = deadline - SystemClock.elapsedRealtime()
-                if (remaining <= 0) break
-                mutableSleep.value = SleepTimerState(remainingMs = (remaining + 999) / 1000 * 1000)
-                delay(minOf(remaining, 1_000L))
-            }
-            sleepJob = null
-            mutableSleep.value = SleepTimerState()
-            pause()
-        }
+        sleepController.start(minutes)
+    }
+
+    /** Adds [deltaMinutes] to the active countdown timer without altering the saved preset length. */
+    fun extendSleepTimer(deltaMinutes: Int) {
+        if (mutableState.value.song == null) return
+        sleepController.extend(deltaMinutes)
     }
 
     /** The length of the last sleep timer started on this device, shared with 听书. */
-    fun lastSleepMinutes(): Int = sleepStore.minutes()
+    fun lastSleepMinutes(): Int = sleepController.lastMinutes()
 
     /** Pause when the current song ends, in place of moving to the next one. */
     fun sleepAtSongEnd() {
         if (mutableState.value.song == null) return
-        cancelSleepTimer()
-        mutableSleep.value = SleepTimerState(atEpisodeEnd = true)
+        sleepController.stopAtEpisodeEnd()
     }
 
-    fun cancelSleepTimer() {
-        sleepJob?.cancel()
-        sleepJob = null
-        if (mutableSleep.value.active) mutableSleep.value = SleepTimerState()
-    }
+    fun cancelSleepTimer() = sleepController.cancel()
 
     /** Empties the queue and stops. */
     fun clear() {
@@ -603,7 +595,7 @@ class MusicPlayback(
 
     private fun finishSong(player: ExoPlayer) {
         failures = 0
-        if (mutableSleep.value.atEpisodeEnd) {
+        if (sleepController.atEpisodeEnd) {
             autoAdvancing = false
             transitionWakeLock?.release()
             cancelSleepTimer()
@@ -739,7 +731,7 @@ class MusicPlayback(
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         if (player.currentPosition < duration * PrefetchAt) return
         prefetchedFor = revision
-        if (mutableQueue.value.mode == MusicPlayMode.Single || mutableSleep.value.atEpisodeEnd) return
+        if (mutableQueue.value.mode == MusicPlayMode.Single || sleepController.atEpisodeEnd) return
         val current = list.current ?: return
         val next = list.at(list.currentIndex + 1)?.takeIf { it.key != current.key } ?: return
         val request = revision

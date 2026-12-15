@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,10 +16,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,13 +37,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,9 +69,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.AlbumState
@@ -88,7 +85,6 @@ import io.github.marckuku.listentime.core.model.AlbumDetail
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.download.DownloadRange
-import io.github.marckuku.listentime.library.LibraryToggle
 import io.github.marckuku.listentime.ui.components.rememberShowMessage
 import io.github.marckuku.listentime.ui.components.*
 
@@ -102,7 +98,6 @@ private val AlbumTabs = listOf(R.string.album_tab_introduction, R.string.album_t
 
 /** The toolbar over the episodes, and the search field that takes its place. */
 private val ToolbarHeight = 48.dp
-private val SearchHeight = 44.dp
 
 /**
  * One album: a header that scrolls away over its blurred cover, then the tabs and their pages. The header comes back only
@@ -115,6 +110,8 @@ internal fun AlbumScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenAnchor: (String?) -> Unit,
     onPlayEpisode: (AlbumDetail, Track) -> Unit,
+    onPlaySaved: (albumId: String, trackId: String, positionMs: Long) -> Unit = { _, _, _ -> },
+    playingTrackId: String? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.start() }
@@ -149,18 +146,46 @@ internal fun AlbumScreen(
             DetailPage(onBack) { ErrorState(state.headerErrorCode.orEmpty(), viewModel::retryHeader) }
         }
     } else {
+        val activeEpisode = remember(state.episodes, playingTrackId) {
+            playingTrackId?.let { id -> state.episodes.firstOrNull { it.id == id } }
+        }
+        val savedRecord = state.savedRecord
+        val hasHistory = savedRecord != null || activeEpisode != null
+        val canPlay = activeEpisode != null || savedRecord != null || state.episodes.isNotEmpty() ||
+            (state.episodesLoading && detail.album.trackCount > 0)
+        val tabLabels = listOf(
+            stringResource(R.string.album_tab_introduction),
+            if (detail.album.trackCount > 0) "${stringResource(R.string.album_tab_episodes)} ${detail.album.trackCount}"
+            else stringResource(R.string.album_tab_episodes),
+            stringResource(R.string.album_tab_reviews),
+        )
         DetailPage(
             onBack, detail.album.title,
-            header = { AlbumHero(detail) { onOpenAnchor(detail.album.anchorUid) } },
-            actions = { SubscribeAction(state.subscription, viewModel::toggleSubscription) },
+            header = {
+                AlbumHero(
+                    detail = detail,
+                    playingHere = hasHistory,
+                    canPlay = canPlay,
+                    onPlayAll = {
+                        when {
+                            activeEpisode != null -> onPlayEpisode(detail, activeEpisode)
+                            savedRecord != null -> onPlaySaved(detail.album.id, savedRecord.trackId, savedRecord.positionMs)
+                            else -> state.episodes.firstOrNull()?.let { onPlayEpisode(detail, it) }
+                        }
+                    },
+                    subscription = state.subscription,
+                    onToggleSubscribe = viewModel::toggleSubscription,
+                    onOpenAnchor = { onOpenAnchor(detail.album.anchorUid) },
+                )
+            },
         ) {
-            DetailTabs(pager, AlbumTabs)
+            PagerTabs(pager, tabLabels, Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth())
             // Picking episodes belongs to the episode list; another tab, or back, ends it.
             LaunchedEffect(pager.currentPage) { if (pager.currentPage != AlbumTab.Episodes) viewModel.stopSelecting() }
             SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                 when (page) {
                     AlbumTab.Episodes -> EpisodesPage(
-                        state, detail, viewModel, episodesList, downloads, prompt,
+                        state, detail, viewModel, episodesList, downloads, prompt, playingTrackId,
                         onPlay = { onPlayEpisode(detail, it) },
                     )
                     AlbumTab.Reviews -> ReviewsPage(state, viewModel, reviewsList)
@@ -173,27 +198,6 @@ internal fun AlbumScreen(
     DownloadPromptHost(prompt)
 }
 
-/**
- * 订阅 at the end of the top bar, with the icons the 订阅 list in 听过 uses: filled in the accent colour when subscribed.
- * Before the account's list has been read it waits disabled; after a failed read a tap reads it again.
- */
-@Composable
-private fun SubscribeAction(state: LibraryToggle, onToggle: () -> Unit) {
-    if (!state.signedIn) return
-    val subscribed = state.on == true
-    IconToggleButton(
-        checked = subscribed,
-        onCheckedChange = { onToggle() },
-        enabled = !state.busy && (state.on != null || state.failed),
-    ) {
-        if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        else Icon(
-            if (subscribed) XmIcons.Filled.LibraryAddCheck else XmIcons.Outlined.LibraryAdd,
-            stringResource(if (subscribed) R.string.listen_unsubscribe else R.string.album_subscribe),
-        )
-    }
-}
-
 /** An episode that can be picked for download: not in the download list, or failed there. */
 private fun DownloadTask?.pickable(): Boolean = this == null || state == DownloadState.Failed
 
@@ -204,8 +208,10 @@ private fun ColumnScope.AlbumListPage(list: LazyListState, content: LazyListScop
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(), list,
-                contentPadding = PaddingValues(bottom = XmLayout.SectionGap), content = content,
+                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(list),
+                list,
+                contentPadding = PaddingValues(bottom = rememberBottomBarClearance()),
+                content = content,
             )
         }
     }
@@ -226,6 +232,7 @@ private fun EpisodesPage(
     list: LazyListState,
     downloads: Map<String, DownloadTask>,
     prompt: DownloadPrompt?,
+    playingTrackId: String?,
     onPlay: (Track) -> Unit,
 ) {
     var pickingRange by rememberSaveable { mutableStateOf(false) }
@@ -235,7 +242,7 @@ private fun EpisodesPage(
     }
     val pickable = state.episodes.filter { downloads[it.id].pickable() }.mapTo(HashSet()) { it.id }
     val allPicked = pickable.isNotEmpty() && state.selected.containsAll(pickable)
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         // The toolbar sits above the list rather than inside it. A field inside a list is scrolled into view when it takes
         // focus, which would pull the list back to its first row every time search opens.
         EpisodeToolbar(
@@ -251,8 +258,8 @@ private fun EpisodesPage(
                 },
             ),
         )
-        if (searchResultsShown(state)) SearchResults(state, viewModel, onPlay)
-        else EpisodeList(state, viewModel, list, downloads, onPlay, onDownload = if (prompt == null) null else { track -> download { listOf(track) } })
+        if (searchResultsShown(state)) SearchResults(state, viewModel, playingTrackId, onPlay)
+        else EpisodeList(state, viewModel, list, downloads, playingTrackId, onPlay, onDownload = if (prompt == null) null else { track -> download { listOf(track) } })
     }
     if (pickingRange) {
         RangeDialog(total, onDismiss = { pickingRange = false }) { numbers ->
@@ -295,6 +302,7 @@ private fun ColumnScope.EpisodeList(
     viewModel: AlbumViewModel,
     list: LazyListState,
     downloads: Map<String, DownloadTask>,
+    playingTrackId: String?,
     onPlay: (Track) -> Unit,
     onDownload: ((Track) -> Unit)?,
 ) {
@@ -309,22 +317,28 @@ private fun ColumnScope.EpisodeList(
                 item(key = "episodes-error") { InlineError(state.episodesErrorCode.orEmpty(), viewModel::retryEpisodes) }
             state.episodes.isEmpty() -> item(key = "episodes-empty") { EmptyText(R.string.album_episodes_empty) }
             else -> {
-                items(state.episodes, key = { it.id }) { track ->
+                itemsIndexed(state.episodes, key = { _, it -> it.id }) { index, track ->
                     val task = downloads[track.id]
-                    EpisodeRow(
-                        track = track,
-                        task = task,
-                        selecting = state.selecting,
-                        selected = track.id in state.selected,
-                        onClick = {
-                            if (!state.selecting) onPlay(track)
-                            else if (task.pickable()) viewModel.toggleSelected(track.id)
-                        },
-                        onLongClick = if (onDownload != null && !state.selecting && task.pickable()) ({ viewModel.startSelecting(track.id) }) else null,
-                        onDownload = onDownload?.let { { it(track) } },
-                        onPause = { viewModel.pauseDownload(track.id) },
-                        onResume = { viewModel.resumeDownload(track.id) },
-                    )
+                    Column(Modifier.fillMaxWidth()) {
+                        EpisodeRow(
+                            track = track,
+                            task = task,
+                            playing = track.id == playingTrackId,
+                            selecting = state.selecting,
+                            selected = track.id in state.selected,
+                            onClick = {
+                                if (!state.selecting) onPlay(track)
+                                else if (task.pickable()) viewModel.toggleSelected(track.id)
+                            },
+                            onLongClick = if (onDownload != null && !state.selecting && task.pickable()) ({ viewModel.startSelecting(track.id) }) else null,
+                            onDownload = onDownload?.let { { it(track) } },
+                            onPause = { viewModel.pauseDownload(track.id) },
+                            onResume = { viewModel.resumeDownload(track.id) },
+                        )
+                        if (index < state.episodes.lastIndex) {
+                            MediaHairlineDivider(startIndent = 60.dp)
+                        }
+                    }
                 }
                 item(key = "episodes-footer") {
                     PagingFooter(state.episodesLoading, state.episodesErrorCode != null, state.episodesHasMore, viewModel::retryEpisodes)
@@ -336,7 +350,7 @@ private fun ColumnScope.EpisodeList(
 
 /** The search hits. A new search starts at its first hit; closing search returns to the episodes where they were. */
 @Composable
-private fun ColumnScope.SearchResults(state: AlbumState, viewModel: AlbumViewModel, onPlay: (Track) -> Unit) {
+private fun ColumnScope.SearchResults(state: AlbumState, viewModel: AlbumViewModel, playingTrackId: String?, onPlay: (Track) -> Unit) {
     val list = rememberLazyListState()
     LoadMoreEffect(
         { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
@@ -349,7 +363,14 @@ private fun ColumnScope.SearchResults(state: AlbumState, viewModel: AlbumViewMod
                 item(key = "hits-error") { InlineError(state.hitsErrorCode.orEmpty(), viewModel::retryHits) }
             state.hits.isEmpty() -> item(key = "hits-empty") { EmptyText(R.string.search_empty) }
             else -> {
-                items(state.hits, key = { "hit-" + it.id }) { track -> TrackRow(track, onClick = { onPlay(track) }) }
+                itemsIndexed(state.hits, key = { _, it -> "hit-" + it.id }) { index, track ->
+                    Column(Modifier.fillMaxWidth()) {
+                        TrackRow(track, playing = track.id == playingTrackId, onClick = { onPlay(track) })
+                        if (index < state.hits.lastIndex) {
+                            MediaHairlineDivider(startIndent = TrackRowDividerIndent)
+                        }
+                    }
+                }
                 item(key = "hits-footer") {
                     PagingFooter(state.hitsLoading, state.hitsErrorCode != null, state.hitsHasMore, viewModel::retryHits)
                 }
@@ -359,6 +380,12 @@ private fun ColumnScope.SearchResults(state: AlbumState, viewModel: AlbumViewMod
 }
 
 private fun LazyListScope.introduction(state: AlbumState, viewModel: AlbumViewModel, onOpenAlbum: (String) -> Unit) {
+    val tags = state.detail?.tags.orEmpty()
+    if (tags.isNotEmpty()) {
+        item(key = "album-tags") {
+            AlbumTagsRow(tags, Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 10.dp))
+        }
+    }
     val html = state.introduction
     when {
         html != null -> item(key = "introduction") {
@@ -373,11 +400,11 @@ private fun LazyListScope.introduction(state: AlbumState, viewModel: AlbumViewMo
     state.similarErrorCode?.let { code -> item(key = "similar-error") { InlineError(code, viewModel::retrySimilar) } }
     val similar = state.similar ?: return
     if (similar.anchorAlbums.isNotEmpty()) {
-        item(key = "anchor-albums-title") { SectionHeader(stringResource(R.string.album_more_from_anchor), Modifier.padding(top = 8.dp)) }
+        item(key = "anchor-albums-title") { SectionHeader(stringResource(R.string.album_more_from_anchor), Modifier.padding(top = 18.dp, bottom = 10.dp)) }
         item(key = "anchor-albums") { AlbumShelf(similar.anchorAlbums, onOpenAlbum) }
     }
     if (similar.recommendations.isNotEmpty()) {
-        item(key = "recommend-title") { SectionHeader(stringResource(R.string.album_listeners_also), Modifier.padding(top = 8.dp)) }
+        item(key = "recommend-title") { SectionHeader(stringResource(R.string.album_listeners_also), Modifier.padding(top = 20.dp, bottom = 10.dp)) }
         item(key = "recommend") { AlbumShelf(similar.recommendations, onOpenAlbum) }
     }
 }
@@ -386,7 +413,7 @@ private fun LazyListScope.introduction(state: AlbumState, viewModel: AlbumViewMo
 private fun AlbumShelf(albums: List<Album>, onOpenAlbum: (String) -> Unit) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(albums, key = { it.id }) { album -> AlbumCard(album, null) { onOpenAlbum(album.id) } }
     }
@@ -401,7 +428,14 @@ private fun LazyListScope.reviews(state: AlbumState, viewModel: AlbumViewModel) 
             item(key = "reviews-error") { InlineError(state.reviewsErrorCode.orEmpty(), viewModel::retryReviews) }
         state.reviewPage == 0 -> item(key = "reviews-loading") { SkeletonRow() }
         state.reviews.isEmpty() -> item(key = "reviews-empty") { EmptyText(R.string.album_reviews_empty) }
-        else -> items(state.reviews, key = { it.id }) { ReviewRow(it, viewModel::openReplies) }
+        else -> itemsIndexed(state.reviews, key = { _, it -> it.id }) { index, review ->
+            Column(Modifier.fillMaxWidth()) {
+                ReviewRow(review, viewModel::openReplies)
+                if (index < state.reviews.lastIndex) {
+                    MediaHairlineDivider(startIndent = 62.dp)
+                }
+            }
+        }
     }
     if (state.reviewPage > 0 && state.reviews.isNotEmpty()) {
         item(key = "reviews-footer") {
@@ -426,7 +460,7 @@ private fun EpisodeToolbar(state: AlbumState, total: Int, viewModel: AlbumViewMo
     }
     AnimatedContent(
         targetState = mode,
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp),
+        modifier = Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().background(MaterialTheme.colorScheme.surface),
         transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
         label = "episodeToolbar",
     ) { shown ->
@@ -446,32 +480,74 @@ private fun EpisodeToolbar(state: AlbumState, total: Int, viewModel: AlbumViewMo
 
 @Composable
 private fun ToolbarRow(ascending: Boolean, total: Int, onOrder: () -> Unit, onSearch: () -> Unit, onSelect: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().height(ToolbarHeight), verticalAlignment = Alignment.CenterVertically) {
+    val palette = rememberSettingsSplicedPalette()
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().height(ToolbarHeight).padding(start = XmLayout.PagePadding, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            listOf(
-                stringResource(R.string.album_total, total),
-                stringResource(if (ascending) R.string.album_order_oldest else R.string.album_order_newest),
-            ).joinToString(" · "),
-            Modifier.weight(1f).padding(start = 12.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            stringResource(R.string.album_total, total),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        IconButton(onClick = onOrder) {
-            Icon(XmIcons.Outlined.SwapVert, stringResource(if (ascending) R.string.album_order_to_newest else R.string.album_order_to_oldest))
+        val sortTint = animateUiColor(if (ascending) scheme.onSurfaceVariant else scheme.primary, "albumSortTint")
+        Row(
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .clip(CircleShape)
+                .background(palette.cardSurface)
+                .quietClickable(role = Role.Button, onClick = onOrder)
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                XmIcons.Outlined.Sort,
+                contentDescription = stringResource(if (ascending) R.string.album_order_to_newest else R.string.album_order_to_oldest),
+                modifier = Modifier.size(16.dp),
+                tint = sortTint,
+            )
+            Text(
+                stringResource(if (ascending) R.string.album_order_short_asc else R.string.album_order_short_desc),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                fontWeight = FontWeight.Medium,
+                color = sortTint,
+                maxLines = 1,
+            )
         }
-        IconButton(onClick = onSearch) { Icon(XmIcons.Outlined.Search, stringResource(R.string.album_search_hint)) }
-        if (onSelect != null) IconButton(onClick = onSelect) { Icon(XmIcons.Outlined.Download, stringResource(R.string.album_select_download)) }
+        Spacer(Modifier.width(4.dp))
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).quietClickable(role = Role.Button, onClick = onSearch),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(XmIcons.Outlined.Search, stringResource(R.string.album_search_hint), Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+        }
+        if (onSelect != null) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).quietClickable(role = Role.Button, onClick = onSelect),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(XmIcons.Outlined.Download, stringResource(R.string.album_select_download), Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+            }
+        } else {
+            Spacer(Modifier.width(10.dp))
+        }
     }
 }
 
 /** While picking: close, how many are picked, pick by number, pick everything loaded, and download what is picked. */
 @Composable
 private fun SelectionRow(count: Int, selection: EpisodeSelection, onClose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(ToolbarHeight), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(ToolbarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose) { Icon(XmIcons.Outlined.Close, stringResource(R.string.action_cancel)) }
         Text(
             pluralStringResource(R.plurals.album_selected, count, count), Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall.tabular(), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         IconButton(onClick = selection.onRange) { Icon(XmIcons.Outlined.FormatListNumbered, stringResource(R.string.album_select_range)) }
         IconButton(onClick = selection.onPickAll, enabled = selection.canPickAll) {
@@ -525,8 +601,12 @@ private fun RangeDialog(total: Int, onDismiss: () -> Unit, onConfirm: (List<Int>
 
 @Composable
 private fun SearchRow(query: String, viewModel: AlbumViewModel) {
-    Row(Modifier.fillMaxWidth().height(ToolbarHeight), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().height(ToolbarHeight).padding(start = XmLayout.PagePadding, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         SearchField(query, viewModel::setQuery, viewModel::submitSearch, Modifier.weight(1f))
+        Spacer(Modifier.width(4.dp))
         TextButton(onClick = viewModel::closeSearch) { Text(stringResource(R.string.action_cancel)) }
     }
 }
@@ -537,30 +617,31 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSubmit: () -
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val colors = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
     Row(
-        modifier.height(SearchHeight).clip(CircleShape).background(colors.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
+        modifier.height(42.dp).clip(CircleShape).background(palette.cardSurface).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = query,
             onValueChange = onQuery,
             modifier = Modifier.weight(1f).focusRequester(focus),
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 15.sp),
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
             decorationBox = { inner ->
                 if (query.isEmpty()) {
-                    Text(stringResource(R.string.album_search_hint), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    Text(stringResource(R.string.album_search_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 inner()
             },
         )
         if (query.isNotEmpty()) {
-            IconButton(onClick = { onQuery("") }, Modifier.size(48.dp)) {
+            IconButton(onClick = { onQuery("") }, Modifier.size(44.dp)) {
                 Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear), Modifier.size(18.dp))
             }
         }
@@ -568,13 +649,14 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSubmit: () -
 }
 
 /**
- * Number, title and details, then the episode's download state at the end. While picking, a checkbox takes the
- * state's place on episodes that can still be downloaded. A long press starts picking with this episode.
+ * Number, title and details, then the episode's playing indicator and download state at the end.
+ * While picking, a checkbox takes the state's place on episodes that can still be downloaded.
  */
 @Composable
 private fun EpisodeRow(
     track: Track,
     task: DownloadTask?,
+    playing: Boolean,
     selecting: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
@@ -584,25 +666,49 @@ private fun EpisodeRow(
     onResume: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
+    val scheme = MaterialTheme.colorScheme
+    val indexColor = animateUiColor(if (playing) scheme.primary else scheme.onSurfaceVariant, "epIdxColor")
+    val titleColor = animateUiColor(if (playing) scheme.primary else scheme.onSurface, "epTitleColor")
     Row(
-        Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
-            .padding(start = XmLayout.PagePadding, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth()
+            .quietClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+            .padding(start = XmLayout.PagePadding, end = 6.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            track.officialPosition?.toString().orEmpty(), Modifier.width(48.dp), style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            track.officialPosition?.toString().orEmpty(),
+            Modifier.width(36.dp),
+            style = MaterialTheme.typography.labelLarge.tabular(),
+            fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
+            color = indexColor,
+            textAlign = TextAlign.Start,
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                track.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = titleColor,
+                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             val meta = listOfNotNull(
                 track.durationSeconds.takeIf { it > 0 }?.let { formatDuration(it) },
                 track.publishedAtMillis?.let { formatDate(it, locale) },
                 track.playCount?.let { stringResource(R.string.rank_plays, formatCount(it)) },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(
+                    meta,
+                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
+        }
+        if (playing && !selecting) {
+            PlayingBars(Modifier.padding(start = 6.dp, end = 4.dp).size(PlayingMarkSize))
         }
         when {
             selecting && task.pickable() -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -617,30 +723,34 @@ private fun EpisodeRow(
 
 @Composable
 private fun ReviewSort(newest: Boolean, onSelect: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !newest, onClick = { onSelect(false) }, label = { Text(stringResource(R.string.album_review_top)) })
-        FilterChip(selected = newest, onClick = { onSelect(true) }, label = { Text(stringResource(R.string.album_review_newest)) })
+    Row(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BrowsePillChip(stringResource(R.string.album_review_top), selected = !newest, onClick = { onSelect(false) }, role = Role.RadioButton)
+        BrowsePillChip(stringResource(R.string.album_review_newest), selected = newest, onClick = { onSelect(true) }, role = Role.RadioButton)
     }
 }
 
 @Composable
 private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel) {
     val list = rememberLazyListState()
-    XmSheet(onDismissRequest = viewModel::closeReplies) {
+    FloatingSheet(onDismiss = viewModel::closeReplies) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.album_replies_title), onDismiss = dismiss)
         LoadMoreEffect(
             { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
             state.replyPage, state.repliesLoading, onLoadMore = viewModel::loadMoreReplies,
         )
-        LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.8f), list, contentPadding = PaddingValues(bottom = XmLayout.SectionGap)) {
-            item(key = "replies-title") {
-                Text(
-                    stringResource(R.string.album_replies_title),
-                    Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).softPanelEdges(list),
+            list,
+            contentPadding = PaddingValues(bottom = 8.dp),
+        ) {
+            itemsIndexed(state.replies, key = { _, it -> it.id }) { index, reply ->
+                Column(Modifier.fillMaxWidth()) {
+                    ReplyRow(reply)
+                    if (index < state.replies.lastIndex) {
+                        MediaHairlineDivider(startIndent = 62.dp)
+                    }
+                }
             }
-            items(state.replies, key = { it.id }) { ReplyRow(it) }
             item(key = "replies-footer") {
                 PagingFooter(state.repliesLoading, state.repliesErrorCode != null, state.repliesHasMore, viewModel::retryReplies)
             }

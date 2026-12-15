@@ -31,6 +31,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -60,10 +61,16 @@ data class SourceTestResult(
  * High-level coordinator for book sources, bookshelf, search, chapter loading and source switching.
  */
 class BookManager(rootDir: File) {
-    private val bookDir = File(rootDir, "books").apply { mkdirs() }
+    private val bookDir = File(rootDir, "books").apply {
+        mkdirs()
+        io.github.marckuku.listentime.core.book.store.SourceStateStore.init(this)
+        io.github.marckuku.listentime.core.book.engine.BookMemoryCache.init(this)
+    }
     val sourceStore = BookSourceStore(bookDir)
     val shelfStore = BookshelfStore(bookDir)
     val chapterCache = ChapterCache(bookDir)
+    val replaceRules = io.github.marckuku.listentime.core.book.store.ReplaceRuleStore(bookDir)
+    val contentProcessor = BookContentProcessor(replaceRules)
     val readerSettingsStore = ReaderSettingsStore(bookDir)
     val httpTtsStore = HttpTtsStore(bookDir)
     val cacheDownloader = BookCacheDownloader(
@@ -139,11 +146,17 @@ class BookManager(rootDir: File) {
         }
     }
 
-    fun removeSource(sourceUrl: String) {
-        SourceJsScopeCache.clear(sourceUrl)
-        BookRateLimiter.clear(sourceUrl)
-        sourceStore.remove(sourceUrl)
+    fun setSourcesEnabled(urls: Set<String>, enabled: Boolean) = sourceStore.setAllEnabled(urls, enabled)
+
+    fun removeSources(urls: Set<String>) {
+        urls.forEach { url ->
+            SourceJsScopeCache.clear(url)
+            BookRateLimiter.clear(url)
+        }
+        sourceStore.removeAll(urls)
     }
+
+    fun removeSource(sourceUrl: String) = removeSources(setOf(sourceUrl))
 
     fun importHttpTtsFromText(rawJson: String): BookSourceImportResult =
         httpTtsStore.importJson(rawJson)
@@ -171,12 +184,17 @@ class BookManager(rootDir: File) {
         return httpTtsStore.upsert(source)
     }
 
-    fun removeHttpTts(id: Long) {
-        val key = "httpTts:$id"
-        SourceJsScopeCache.clear(key)
-        BookRateLimiter.clear(key)
-        httpTtsStore.remove(id)
-        if (readerSettingsStore.settings.value.ttsHttpSourceId == id) {
+    fun removeHttpTts(id: Long) = removeHttpTts(setOf(id))
+
+    fun removeHttpTts(ids: Set<Long>) {
+        ids.forEach { id ->
+            val key = "httpTts:$id"
+            SourceJsScopeCache.clear(key)
+            BookRateLimiter.clear(key)
+            io.github.marckuku.listentime.core.book.store.SourceStateStore.removeAll(key)
+        }
+        httpTtsStore.removeAll(ids)
+        if (readerSettingsStore.settings.value.ttsHttpSourceId in ids) {
             val nextId = httpTtsStore.sources.value.firstOrNull()?.id
             readerSettingsStore.update { cur ->
                 cur.copy(
@@ -187,8 +205,29 @@ class BookManager(rootDir: File) {
         }
     }
 
+    fun clearHttpTts() {
+        val existing = httpTtsStore.sources.value
+        existing.forEach { src ->
+            val key = src.getKey()
+            SourceJsScopeCache.clear(key)
+            BookRateLimiter.clear(key)
+            io.github.marckuku.listentime.core.book.store.SourceStateStore.removeAll(key)
+        }
+        httpTtsStore.clear()
+        readerSettingsStore.update { cur ->
+            cur.copy(
+                ttsHttpSourceId = null,
+                ttsEngineType = if (cur.ttsEngineType == TtsEngineType.Http) TtsEngineType.System else cur.ttsEngineType,
+            )
+        }
+    }
+
     fun setSourceEnabled(sourceUrl: String, enabled: Boolean) {
         sourceStore.setEnabled(sourceUrl, enabled)
+    }
+
+    fun updateSourceDetails(sourceUrl: String, name: String, group: String?, comment: String?) {
+        sourceStore.updateDetails(sourceUrl, name, group, comment)
     }
 
     suspend fun testSource(source: BookSource, keyword: String? = null): SourceTestResult = withContext(Dispatchers.IO) {
@@ -379,8 +418,27 @@ class BookManager(rootDir: File) {
     /**
      * Searches other enabled text sources for matching books to enable one-tap source switching.
      */
-    fun findSwitchSources(book: Book): Flow<List<SearchBook>> = channelFlow {
-        val enabled = sourceStore.enabledTextSources()
+    fun findSwitchSources(book: Book): Flow<List<SearchBook>> = findMatches(book, coversOnly = false)
+
+    /** Cover lookups never change search history or the user's saved switch-source list. */
+    fun coverOptions(book: Book, refresh: Boolean): Flow<List<SearchBook>> = flow {
+        val enabled = sourceStore.enabledTextSources().mapTo(hashSetOf()) { it.bookSourceUrl }
+        val key = normalizeBookKey(book.name, book.author)
+        fun alternatives(items: List<SearchBook>) = items.filter {
+            it.origin in enabled && !it.coverUrl.isNullOrBlank() &&
+                it.coverUrl != book.coverUrl && it.coverUrl != book.customCoverUrl &&
+                normalizeBookKey(it.name, it.author) == key
+        }.distinctBy { it.coverUrl }
+
+        val cached = withContext(Dispatchers.IO) { alternatives(getSavedSwitchSources(book)) }
+        emit(cached)
+        if (refresh || cached.isEmpty()) {
+            findMatches(book, coversOnly = true).collect { emit(alternatives(cached + it)) }
+        }
+    }
+
+    private fun findMatches(book: Book, coversOnly: Boolean): Flow<List<SearchBook>> = channelFlow {
+        val enabled = sourceStore.enabledTextSources().filter { !coversOnly || !it.ruleSearch?.coverUrl.isNullOrBlank() }
         val targetKey = normalizeBookKey(book.name, book.author)
         val targetNameKey = normalizeBookKey(book.name, "")
         val semaphore = Semaphore(MAX_SEARCH_CONCURRENCY)
@@ -397,7 +455,10 @@ class BookManager(rootDir: File) {
                             }.orEmpty()
                         }.getOrDefault(emptyList())
                     }
-                    val match = items.firstOrNull { normalizeBookKey(it.name, it.author) == targetKey }
+                    val exact = items.firstOrNull {
+                        (!coversOnly || !it.coverUrl.isNullOrBlank()) && normalizeBookKey(it.name, it.author) == targetKey
+                    }
+                    val match = if (coversOnly) exact else exact
                         ?: items.firstOrNull { normalizeBookKey(it.name, "") == targetNameKey }
                     if (match != null) {
                         val snapshot = mutex.withLock {
@@ -427,6 +488,7 @@ class BookManager(rootDir: File) {
             val baseBook = target.toBook().copy(
                 author = target.author.ifBlank { currentBook.author },
                 addedAt = currentBook.addedAt,
+                customCoverUrl = currentBook.customCoverUrl,
                 durChapterTime = System.currentTimeMillis(),
                 durChapterPos = 0,
             )
@@ -460,19 +522,23 @@ class BookManager(rootDir: File) {
     }
 
     fun addToShelf(book: Book) {
-        shelfStore.save(book.copy(addedAt = System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        shelfStore.save(book.copy(addedAt = now, lastOpenedAt = now))
     }
 
-    fun removeFromShelf(bookUrl: String) {
-        val removed = shelfStore.find(bookUrl)
-        cacheDownloader.clear(bookUrl)
-        shelfStore.remove(bookUrl)
-        chapterCache.clearBook(bookUrl)
-        if (removed != null) {
-            val key = normalizeBookKey(removed.name, removed.author)
-            val stillOnShelf = shelfStore.books.value.any { normalizeBookKey(it.name, it.author) == key }
-            if (!stillOnShelf) {
-                shelfStore.clearOrigins(removed.name, removed.author)
+    fun markBookOpened(bookUrl: String) = shelfStore.markOpened(bookUrl)
+
+    fun removeFromShelf(bookUrl: String) = removeFromShelf(setOf(bookUrl))
+
+    fun removeFromShelf(urls: Set<String>) {
+        val removed = shelfStore.books.value.filter { it.bookUrl in urls }
+        urls.forEach(cacheDownloader::clear)
+        shelfStore.removeAll(urls)
+        urls.forEach(chapterCache::clearBook)
+        val remaining = shelfStore.books.value.mapTo(hashSetOf()) { normalizeBookKey(it.name, it.author) }
+        removed.forEach { book ->
+            if (normalizeBookKey(book.name, book.author) !in remaining) {
+                shelfStore.clearOrigins(book.name, book.author)
             }
         }
     }

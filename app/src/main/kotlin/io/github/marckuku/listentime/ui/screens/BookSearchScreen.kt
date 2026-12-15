@@ -1,11 +1,12 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,11 +15,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -62,8 +61,10 @@ import io.github.marckuku.listentime.core.book.model.AggregatedSearchBook
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.ListSkeleton
+import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -211,13 +212,14 @@ internal fun BookSearchScreen(
             }
 
             else -> {
-                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val dockHeight = LocalDockHeight.current
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    val edgeState = rememberLazyListState()
                     LazyColumn(
                         modifier = Modifier
                             .widthIn(max = XmLayout.ContentWidth)
-                            .fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp + navBottom),
+                            .fillMaxSize().softScrollEdges(edgeState), state = edgeState,
+                        contentPadding = PaddingValues(bottom = 24.dp + dockHeight),
                     ) {
                         item(key = "count") {
                             Row(
@@ -270,7 +272,7 @@ private fun SearchBookRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .quietClickable(onClick = onClick)
             .padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -9,6 +9,7 @@ import androidx.annotation.MainThread
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.MusicItem
+import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.core.model.Track
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +43,7 @@ data class ListenRecord(
     val playedAtMs: Long,
     /** 听书 rows are one per album; songs (from M4) one per song, with [albumId] holding the song's key. */
     val kind: ContentKind = ContentKind.Episode,
-    /** A song's full plugin object as JSON, passed back to the plugin when it is played again. */
+    /** Plugin song JSON or the chapter locator for a narrated book. */
     val item: String? = null,
     /** The list a song was played from, when it was played from one. */
     val source: MusicPlaySource? = null,
@@ -78,6 +79,10 @@ class ListenHistoryStore internal constructor(
 
     /** Every album and song, most recently played first. Emits again after each change. */
     fun records(): Flow<List<ListenRecord>> = version.map { read() }
+
+    /** Latest local listen record for audiobook [albumId], if any, regardless of what currently plays. */
+    fun albumRecord(albumId: String): Flow<ListenRecord?> =
+        version.map { readAlbum(albumId) }
 
     /** Called from the playback tick while audible playback reads a position. */
     @MainThread
@@ -117,6 +122,16 @@ class ListenHistoryStore internal constructor(
                 queue = queue?.token,
             ),
         )
+    }
+
+    @MainThread
+    fun observeNarration(bookKey: String, author: String, chapter: PlaybackItem, locator: String,
+                         positionMs: Long, durationMs: Long) {
+        observe(ListenRecord(
+            albumId = "tts:$bookKey", albumTitle = chapter.subtitle, anchor = author, coverUrl = chapter.coverUrl,
+            trackId = chapter.key, trackTitle = chapter.title, durationMs = durationMs, positionMs = positionMs,
+            playedAtMs = clock(), kind = ContentKind.Narration, item = locator,
+        ))
     }
 
     @MainThread
@@ -215,8 +230,9 @@ class ListenHistoryStore internal constructor(
                 db.delete(QueueTable, null, null)
                 for (record in records.take(MaxRecords)) {
                     if (record.albumId.isBlank() || record.trackId.isBlank()) continue
-                    store(record, SQLiteDatabase.CONFLICT_REPLACE)
+                    store(record, SQLiteDatabase.CONFLICT_REPLACE, dedupeNarrations = false)
                 }
+                dedupeNarrationRows(db)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -229,7 +245,11 @@ class ListenHistoryStore internal constructor(
         version.update { it + 1 }
     }
 
-    private fun store(record: ListenRecord, conflict: Int = SQLiteDatabase.CONFLICT_REPLACE) {
+    private fun store(
+        record: ListenRecord,
+        conflict: Int = SQLiteDatabase.CONFLICT_REPLACE,
+        dedupeNarrations: Boolean = true,
+    ) {
         val values = ContentValues().apply {
             put("album", record.albumId)
             put("album_title", record.albumTitle)
@@ -246,11 +266,45 @@ class ListenHistoryStore internal constructor(
             put("queue", record.queue)
         }
         val db = database.writableDatabase
-        db.insertWithOnConflict(Table, null, values, conflict)
-        db.execSQL(
-            "DELETE FROM $Table WHERE rowid IN (SELECT rowid FROM $Table ORDER BY played_ms ASC " +
-                "LIMIT MAX(0, (SELECT COUNT(*) FROM $Table) - $MaxRecords))",
-        )
+        db.beginTransaction()
+        try {
+            if (dedupeNarrations && record.kind == ContentKind.Narration && conflict == SQLiteDatabase.CONFLICT_REPLACE) {
+                deleteDuplicateNarrations(db, record)
+            }
+            db.insertWithOnConflict(Table, null, values, conflict)
+            db.execSQL(
+                "DELETE FROM $Table WHERE rowid IN (SELECT rowid FROM $Table ORDER BY played_ms ASC " +
+                    "LIMIT MAX(0, (SELECT COUNT(*) FROM $Table) - $MaxRecords))",
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private suspend fun readAlbum(albumId: String): ListenRecord? = withContext(Dispatchers.IO) {
+        database.readableDatabase.rawQuery(
+            "SELECT album, album_title, anchor, cover, track, track_title, duration_ms, position_ms, played_ms, kind, item, " +
+                "source, queue FROM $Table WHERE album = ? AND kind = ? LIMIT 1",
+            arrayOf(albumId, ContentKind.Episode.key),
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null
+            else ListenRecord(
+                albumId = cursor.getString(0),
+                albumTitle = cursor.getString(1),
+                anchor = cursor.getString(2),
+                coverUrl = cursor.getString(3),
+                trackId = cursor.getString(4),
+                trackTitle = cursor.getString(5),
+                durationMs = cursor.getLong(6),
+                positionMs = cursor.getLong(7),
+                playedAtMs = cursor.getLong(8),
+                kind = ContentKind.fromKey(cursor.getString(9)),
+                item = cursor.getString(10),
+                source = MusicPlaySource.fromJson(cursor.getString(11)),
+                queue = cursor.getString(12),
+            )
+        }
     }
 
     private suspend fun read(): List<ListenRecord> = withContext(Dispatchers.IO) {
@@ -286,7 +340,7 @@ class ListenHistoryStore internal constructor(
     private fun episodeKey(record: ListenRecord) = "${record.albumId}/${record.trackId}"
 
     private class Database(context: Context) : SQLiteOpenHelper(
-        context, File(context.noBackupFilesDir, "listen-history.db").absolutePath, null, 4,
+        context, File(context.noBackupFilesDir, "listen-history.db").absolutePath, null, 5,
     ) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
@@ -332,6 +386,9 @@ class ListenHistoryStore internal constructor(
                 db.execSQL("ALTER TABLE $Table ADD COLUMN queue TEXT")
                 createQueues(db)
             }
+            if (oldVersion < 5) {
+                dedupeNarrationRows(db)
+            }
         }
 
         private fun createQueues(db: SQLiteDatabase) {
@@ -355,6 +412,64 @@ class ListenHistoryStore internal constructor(
         /** Queues kept for 继续听; songs from older ones come back alone. */
         const val MaxQueues = 50
         const val SaveIntervalMs = 5_000L
+    }
+}
+
+private val TitleNoise = Regex("[\\s\\p{P}《》【】()（）]")
+private val AuthorPrefix = Regex("^(作者[:：]?|著[:：]?)") // ui-text: data
+private val AuthorNoise = Regex("[\\s\\p{P}]")
+
+private fun normalizeNarrationTitle(title: String): String =
+    title.trim().lowercase().replace(TitleNoise, "")
+
+private fun normalizeNarrationAuthor(author: String): String =
+    author.trim().lowercase().replace(AuthorPrefix, "").replace(AuthorNoise, "")
+
+private fun sameNarrationBook(titleA: String, authorA: String, titleB: String, authorB: String): Boolean =
+    titleA.isNotEmpty() && titleA == titleB && (authorA == authorB || authorA.isEmpty() || authorB.isEmpty())
+
+private fun deleteDuplicateNarrations(db: SQLiteDatabase, keep: ListenRecord) {
+    val targetTitle = normalizeNarrationTitle(keep.albumTitle)
+    if (targetTitle.isEmpty()) return
+    val targetAuthor = normalizeNarrationAuthor(keep.anchor)
+    val toDelete = ArrayList<String>()
+    db.rawQuery(
+        "SELECT album, album_title, anchor FROM listens WHERE kind = ? AND album != ?",
+        arrayOf(ContentKind.Narration.key, keep.albumId),
+    ).use { cursor ->
+        while (cursor.moveToNext()) {
+            val title = normalizeNarrationTitle(cursor.getString(1))
+            val author = normalizeNarrationAuthor(cursor.getString(2))
+            if (sameNarrationBook(targetTitle, targetAuthor, title, author)) {
+                toDelete.add(cursor.getString(0))
+            }
+        }
+    }
+    for (album in toDelete) {
+        db.delete("listens", "album = ?", arrayOf(album))
+    }
+}
+
+private fun dedupeNarrationRows(db: SQLiteDatabase) {
+    val seen = ArrayList<Pair<String, String>>()
+    val toDelete = ArrayList<String>()
+    db.rawQuery(
+        "SELECT album, album_title, anchor FROM listens WHERE kind = ? ORDER BY played_ms DESC, rowid DESC",
+        arrayOf(ContentKind.Narration.key),
+    ).use { cursor ->
+        while (cursor.moveToNext()) {
+            val title = normalizeNarrationTitle(cursor.getString(1))
+            if (title.isEmpty()) continue
+            val author = normalizeNarrationAuthor(cursor.getString(2))
+            if (seen.any { (seenTitle, seenAuthor) -> sameNarrationBook(seenTitle, seenAuthor, title, author) }) {
+                toDelete.add(cursor.getString(0))
+            } else {
+                seen.add(title to author)
+            }
+        }
+    }
+    for (album in toDelete) {
+        db.delete("listens", "album = ?", arrayOf(album))
     }
 }
 

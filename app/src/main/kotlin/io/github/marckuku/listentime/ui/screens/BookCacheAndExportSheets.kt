@@ -125,9 +125,7 @@ internal fun BookCacheSheet(
         )
 
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when {
@@ -384,7 +382,6 @@ internal fun BookCacheSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
         }
     }
 }
@@ -409,6 +406,8 @@ internal fun BookExportSheet(
 
     var chapters by remember(book.bookUrl, initialChapters) { mutableStateOf(initialChapters) }
     var loadingChapters by remember(book.bookUrl) { mutableStateOf(initialChapters.isEmpty()) }
+    val purification by bookManager.replaceRules.state.collectAsStateWithLifecycle()
+    var purify by remember(book.bookUrl) { mutableStateOf(false) }
     var format by remember { mutableStateOf(BookExportFormat.Epub) }
     var exporting by remember { mutableStateOf(false) }
     var progressDone by remember { mutableIntStateOf(0) }
@@ -433,6 +432,7 @@ internal fun BookExportSheet(
 
     fun runExport(uri: Uri?, chosenFormat: BookExportFormat) {
         if (uri == null || exporting) return
+        val exportConfig = purification.forBook(book, true)
         exporting = true
         progressDone = 0
         progressTotal = readableCount
@@ -447,6 +447,9 @@ internal fun BookExportSheet(
                         chapters = chapters,
                         chapterCache = bookManager.chapterCache,
                         format = chosenFormat,
+                        transform = if (!purify) null else { chapter, raw ->
+                            bookManager.contentProcessor.process(book, chapter, raw, exportConfig)
+                        },
                         outputStream = out,
                         onProgress = { done, total ->
                             progressDone = done
@@ -482,9 +485,7 @@ internal fun BookExportSheet(
         )
 
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (loadingChapters) {
@@ -580,6 +581,7 @@ internal fun BookExportSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        RuleToggle(stringResource(R.string.purify_export), purify, enabled = !exporting) { purify = it }
                         if (exporting) {
                             val exportFraction = if (progressTotal > 0) {
                                 (progressDone.toFloat() / progressTotal).coerceIn(0f, 1f)
@@ -618,7 +620,6 @@ internal fun BookExportSheet(
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
         }
     }
 }

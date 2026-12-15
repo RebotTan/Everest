@@ -7,31 +7,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,12 +35,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -59,11 +54,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmColors
@@ -74,16 +70,19 @@ import io.github.marckuku.listentime.settings.AppearanceSettings
 import io.github.marckuku.listentime.settings.ThemeColors
 import io.github.marckuku.listentime.settings.ThemeMode
 import io.github.marckuku.listentime.ui.components.BrowsePage
-import io.github.marckuku.listentime.ui.components.SettingsCard
-import io.github.marckuku.listentime.ui.components.SettingsDivider
-import io.github.marckuku.listentime.ui.components.SettingsRow
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
+import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
+import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmTextField
-import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.quietSelectable
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /**
- * 外观: the light or dark theme, the accent, pure black surfaces, the text size and, where the system offers them, the
- * wallpaper's colors. Each choice applies as it is made, so the effect shows on this page at once.
+ * 外观与主题: 3-state miniature UI comparison, OLED black dark surfaces, 10-swatch palette + custom color editor,
+ * wallpaper colors when supported, and independent app font scaling.
  */
 @Composable
 internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) {
@@ -92,79 +91,112 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
     val custom = state.seedColor != null && preset == null
     var editing by rememberSaveable { mutableStateOf(false) }
     var sizing by rememberSaveable { mutableStateOf(false) }
+    val palette = rememberSettingsSplicedPalette()
 
     BrowsePage(stringResource(R.string.settings_appearance), onBack) {
         SettingsPage {
-            SettingsCard {
-                SettingsRow(
-                    stringResource(R.string.appearance_theme), supporting = stringResource(themeModeHint(state.themeMode)),
-                    role = null, trailing = { ThemeChoice(state.themeMode, settings::setThemeMode) },
-                )
+            SplicedSettingsGroup(R.string.appearance_section_mode) {
+                item { shape ->
+                    ThemeSampleCard(
+                        shape = shape,
+                        mode = state.themeMode,
+                        onSelect = settings::setThemeMode,
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.appearance_oled),
+                        icon = XmIcons.Outlined.DarkMode,
+                        tone = SettingsTone.Neutral,
+                        supporting = stringResource(R.string.appearance_oled_hint),
+                        checked = state.oledBlack,
+                        onClick = { settings.setOledBlack(!state.oledBlack) },
+                        trailing = { XmSwitch(checked = state.oledBlack, onCheckedChange = null) },
+                    )
+                }
             }
-            // The wallpaper decides every color while it is on, so the accents below it would do nothing.
+
+            // The wallpaper decides every color while it is on, so the manual palette below reads as dimmed.
             val accentEnabled = !state.dynamicColor
-            SettingsCard {
-                SettingsSection(
-                    title = stringResource(R.string.appearance_color),
-                    supporting = if (accentEnabled) null else stringResource(R.string.appearance_color_wallpaper),
-                ) {
-                    AccentChoices(
-                        seedColor = state.seedColor,
-                        presetIndex = ThemeColors.Presets.indexOf(preset),
-                        custom = custom,
-                        editing = editing,
-                        enabled = accentEnabled,
-                        onDefault = { editing = false; settings.setSeedColor(null) },
-                        onPreset = { editing = false; settings.setSeedColor(it) },
-                        onCustom = { editing = true },
-                    )
-                }
-                if (editing && accentEnabled) {
-                    SettingsDivider()
-                    ColorEditor(
-                        initial = state.seedColor?.let { Color(it) } ?: XmColors.Brand,
-                        onApply = { editing = false; settings.setSeedColor(it.toArgb().toLong() and 0xFFFFFFFFL) },
-                    )
-                }
-            }
-            SettingsCard {
-                SettingsRow(
-                    stringResource(R.string.appearance_oled), supporting = stringResource(R.string.appearance_oled_hint),
-                    role = Role.Switch, onClick = { settings.setOledBlack(!state.oledBlack) },
-                    trailing = { Switch(checked = state.oledBlack, onCheckedChange = null) },
-                )
+            SplicedSettingsGroup(R.string.appearance_section_accent) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    SettingsDivider()
-                    SettingsRow(
-                        stringResource(R.string.appearance_wallpaper), supporting = stringResource(R.string.appearance_wallpaper_hint),
-                        role = Role.Switch, onClick = { settings.setDynamicColor(!state.dynamicColor) },
-                        trailing = { Switch(checked = state.dynamicColor, onCheckedChange = null) },
-                    )
+                    item { shape ->
+                        SplicedSettingsRow(
+                            shape = shape,
+                            title = stringResource(R.string.appearance_wallpaper),
+                            icon = XmIcons.Outlined.AutoAwesome,
+                            tone = SettingsTone.Listen,
+                            supporting = stringResource(R.string.appearance_wallpaper_hint),
+                            checked = state.dynamicColor,
+                            onClick = { settings.setDynamicColor(!state.dynamicColor) },
+                            trailing = { XmSwitch(checked = state.dynamicColor, onCheckedChange = null) },
+                        )
+                    }
                 }
-            }
-            SettingsCard {
-                SettingsRow(
-                    stringResource(R.string.appearance_text_size),
-                    onClick = { sizing = true },
-                    trailing = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                item { shape ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = shape,
+                        color = palette.cardSurface,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(
-                                stringResource(R.string.appearance_text_size_value, textSizePercent(state.textScale)),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Icon(
-                                XmIcons.Outlined.ChevronRight, contentDescription = null,
-                                modifier = Modifier.size(24.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (!accentEnabled) {
+                                Text(
+                                    text = stringResource(R.string.appearance_color_wallpaper),
+                                    fontSize = 12.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            AccentChoices(
+                                seedColor = state.seedColor,
+                                presetIndex = ThemeColors.Presets.indexOf(preset),
+                                custom = custom,
+                                editing = editing,
+                                enabled = accentEnabled,
+                                onDefault = { editing = false; settings.setSeedColor(null) },
+                                onPreset = { editing = false; settings.setSeedColor(it) },
+                                onCustom = { editing = true },
                             )
                         }
-                    },
-                )
+                    }
+                }
+                if (editing && accentEnabled) {
+                    item { shape ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = shape,
+                            color = palette.cardSurface,
+                        ) {
+                            ColorEditor(
+                                initial = state.seedColor?.let { Color(it) } ?: XmColors.Brand,
+                                onApply = { editing = false; settings.setSeedColor(it.toArgb().toLong() and 0xFFFFFFFFL) },
+                            )
+                        }
+                    }
+                }
             }
+
+            SplicedSettingsGroup(R.string.appearance_section_text) {
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.appearance_text_size),
+                        icon = XmIcons.Outlined.TextFields,
+                        tone = SettingsTone.Amber,
+                        supporting = stringResource(R.string.appearance_text_size_hint_short),
+                        endValue = stringResource(R.string.appearance_text_size_value, textSizePercent(state.textScale)),
+                        showChevron = true,
+                        onClick = { sizing = true },
+                    )
+                }
+            }
+
             if (sizing) {
                 AppearanceTextSizeSheet(
                     scale = state.textScale,
@@ -176,21 +208,108 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
     }
 }
 
-/** A titled block inside a card, for choices that need more than one row. */
+/** Three miniature UI previews comparing System, Light, and Dark on a single row. */
 @Composable
-private fun SettingsSection(title: String, supporting: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+private fun ThemeSampleCard(
+    shape: Shape,
+    mode: ThemeMode,
+    onSelect: (ThemeMode) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = palette.cardSurface,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        if (supporting != null) {
-            Text(
-                supporting, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ThemeMode.entries.forEach { option ->
+                val selected = option == mode
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .quietSelectable(
+                            selected = selected,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option) },
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val ringColor = animateUiColor(if (selected) scheme.primary else scheme.primary.copy(alpha = 0f), "themeModeRing")
+                    val labelColor = animateUiColor(if (selected) scheme.primary else scheme.onSurfaceVariant, "themeModeLabel")
+                    val outerRing = Modifier
+                        .border(2.5.dp, ringColor, RoundedCornerShape(14.dp))
+                        .padding(3.dp)
+                    Box(modifier = outerRing.fillMaxWidth()) {
+                        ThemeMiniScene(option, scheme.primary, Modifier.fillMaxWidth().height(68.dp))
+                    }
+                    Text(
+                        text = stringResource(themeModeHint(option)),
+                        fontSize = 12.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeMiniScene(mode: ThemeMode, accent: Color, modifier: Modifier = Modifier) {
+    val lightBg = Color(0xFFF3F6F5)
+    val darkBg = Color(0xFF14191D)
+    val lightCard = Color.White
+    val darkCard = Color(0xFF232C32)
+    val lightBar = Color(0xFFE6EDED)
+    val darkBar = Color(0xFF1E262B)
+    Box(
+        modifier = modifier
+            .shadow(1.dp, RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(11.dp)),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            when (mode) {
+                ThemeMode.Light -> drawRect(lightBg)
+                ThemeMode.Dark -> drawRect(darkBg)
+                ThemeMode.System -> {
+                    drawRect(lightBg, size = androidx.compose.ui.geometry.Size(w * 0.5f, h))
+                    drawRect(darkBg, topLeft = Offset(w * 0.5f, 0f), size = androidx.compose.ui.geometry.Size(w * 0.5f, h))
+                }
+            }
+            val cr = 5.dp.toPx()
+            drawRoundRect(
+                color = accent.copy(alpha = 0.88f),
+                topLeft = Offset(w * 0.1f, h * 0.17f),
+                size = androidx.compose.ui.geometry.Size(w * 0.34f, h * 0.15f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr),
+            )
+            val cardColor = if (mode == ThemeMode.Dark) darkCard else lightCard
+            drawRoundRect(
+                color = cardColor,
+                topLeft = Offset(w * 0.1f, h * 0.41f),
+                size = androidx.compose.ui.geometry.Size(w * 0.8f, h * 0.19f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr),
+            )
+            val barColor = if (mode == ThemeMode.Dark) darkBar else lightBar
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(w * 0.1f, h * 0.67f),
+                size = androidx.compose.ui.geometry.Size(w * 0.56f, h * 0.15f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr),
             )
         }
-        content()
     }
 }
 
@@ -199,64 +318,6 @@ private fun themeModeHint(mode: ThemeMode): Int = when (mode) {
     ThemeMode.System -> R.string.appearance_theme_system
     ThemeMode.Light -> R.string.appearance_theme_light
     ThemeMode.Dark -> R.string.appearance_theme_dark
-}
-
-/** The size of one of [ThemeChoice]'s three cells, and the gap the moving thumb has to travel across. */
-private val ThemeCell = 40.dp
-private val ThemeCellGap = 4.dp
-
-/**
- * The three themes as one switch at the end of a row: auto, half circle and moon, the order and icons the system's own
- * dark theme setting uses. The thumb slides to the choice that is in use, so a change reads as movement rather than as
- * one pill turning off and another on.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ThemeChoice(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
-    val motion = MaterialTheme.motionScheme
-    // No ripple: the thumb already answers the tap, and a glow inside a 40dp cell breaks the switch's shape.
-    val interaction = remember { MutableInteractionSource() }
-    val cells = ThemeMode.entries
-    val index = cells.indexOf(mode)
-    // Two pixels of travel per cell, so nothing moves once the system has animations removed.
-    // Fast rather than default: the thumb crosses one cell, so a long curve would read as lag.
-    val travel = if (rememberAnimationsEnabled()) motion.fastSpatialSpec<Dp>() else snap()
-    val x by animateDpAsState((ThemeCell + ThemeCellGap) * index, travel, label = "themeThumb")
-    Box(
-        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .selectableGroup().padding(4.dp),
-    ) {
-        Box(
-            Modifier.offset(x = x).shadow(1.dp, CircleShape).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface).size(ThemeCell),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(ThemeCellGap)) {
-            cells.forEach { option ->
-                val selected = option == mode
-                val label = stringResource(themeModeHint(option))
-                val tint by animateColorAsState(
-                    if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    motion.fastEffectsSpec(), label = "themeIcon",
-                )
-                Box(
-                    Modifier.selectable(
-                        selected = selected, interactionSource = interaction, indication = null,
-                        role = Role.RadioButton, onClick = { onSelect(option) },
-                    ).size(ThemeCell),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        when (option) {
-                            ThemeMode.System -> XmIcons.Outlined.BrightnessAuto
-                            ThemeMode.Light -> XmIcons.Outlined.LightMode
-                            ThemeMode.Dark -> XmIcons.Outlined.DarkMode
-                        },
-                        contentDescription = label, tint = tint,
-                    )
-                }
-            }
-        }
-    }
 }
 
 /** One choice in [AccentChoices]: a color, a name, and what tapping it does. */
@@ -313,38 +374,62 @@ private fun AccentChoices(
 @Composable
 private fun ColorSwatch(choice: AccentChoice, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
-    // No ripple here either: the ring and the check mark already say what was chosen.
-    val interaction = remember { MutableInteractionSource() }
     val fill = choice.color ?: scheme.surfaceContainerHighest
     // A choice the app cannot use right now still shows its color, dimmed, so the page does not jump as it changes.
     val alpha = if (enabled) 1f else 0.38f
     Column(
-        modifier.selectable(
-            selected = choice.selected, enabled = enabled, interactionSource = interaction, indication = null,
-            role = Role.RadioButton, onClick = choice.onClick,
-        ).padding(vertical = 2.dp),
+        modifier
+            .quietSelectable(
+                selected = choice.selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = choice.onClick,
+            )
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).background(fill.copy(alpha = alpha))
-                .then(if (choice.selected) Modifier.border(3.dp, scheme.primary, CircleShape) else Modifier)
-                .semantics { contentDescription = choice.label },
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                choice.picker -> Icon(XmIcons.Outlined.Edit, contentDescription = null, tint = scheme.onSurfaceVariant)
-                choice.selected -> Icon(
-                    XmIcons.Outlined.Check, contentDescription = null,
-                    tint = if (fill.luminance() > 0.5f) Color.Black else Color.White,
-                )
+        val ringModifier = if (choice.selected) {
+            Modifier
+                .border(2.dp, scheme.onBackground, CircleShape)
+                .padding(3.dp)
+        } else {
+            Modifier.padding(3.dp)
+        }
+        Box(ringModifier.size(34.dp)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(fill.copy(alpha = alpha))
+                    .semantics { contentDescription = choice.label },
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    choice.picker -> Icon(
+                        XmIcons.Outlined.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                    choice.selected -> Icon(
+                        XmIcons.Outlined.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (fill.luminance() > 0.5f) Color.Black else Color.White,
+                    )
+                }
             }
         }
         Text(
-            choice.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            choice.label,
+            fontSize = 11.5.sp,
+            fontWeight = if (choice.selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             color = when {
-                choice.selected -> scheme.primary
+                choice.selected -> scheme.onBackground
                 enabled -> scheme.onSurfaceVariant
                 else -> scheme.onSurfaceVariant.copy(alpha = 0.38f)
             },
@@ -359,19 +444,19 @@ private fun ColorEditor(initial: Color, onApply: (Color) -> Unit) {
     var hue by rememberSaveable(initial) { mutableStateOf(start[0]) }
     var saturation by rememberSaveable(initial) { mutableStateOf(start[1]) }
     var value by rememberSaveable(initial) { mutableStateOf(start[2]) }
-    var hex by rememberSaveable(initial) { mutableStateOf(hexOf(Color.hsv(hue, saturation, value))) }
-    val draft = Color.hsv(hue, saturation, value)
+    var hex by rememberSaveable(initial) { mutableStateOf(hexOf(hsvColor(hue, saturation, value))) }
+    val draft = hsvColor(hue, saturation, value)
     val valid = hexRegex.matches(hex)
     Box(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
             SaturationValuePlane(hue, saturation, value) { x, y ->
                 saturation = x
                 value = y
-                hex = hexOf(Color.hsv(hue, saturation, value))
+                hex = hexOf(hsvColor(hue, saturation, value))
             }
             HueSlider(hue) { picked ->
                 hue = picked
-                hex = hexOf(Color.hsv(hue, saturation, value))
+                hex = hexOf(hsvColor(hue, saturation, value))
             }
             XmTextField(
                 value = hex,
@@ -407,7 +492,7 @@ private fun SaturationValuePlane(hue: Float, saturation: Float, value: Float, on
     Box(
         Modifier.size(160.dp).clip(MaterialTheme.shapes.medium)
             .onSizeChanged { size = it }
-            .pointerInput(Unit) {
+            .pointerInput(hue) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
@@ -516,6 +601,9 @@ private fun parseHex(text: String): Color? {
     val full = if (digits.length == 3) digits.map { "$it$it" }.joinToString("") else digits
     return Color(("FF$full").toLong(16))
 }
+
+private fun hsvColor(hue: Float, saturation: Float, value: Float): Color =
+    Color.hsv(hue.coerceIn(0f, 359.999f), saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f))
 
 private fun androidHsv(color: Color): FloatArray = FloatArray(3).also { AndroidColor.colorToHSV(color.toArgb(), it) }
 

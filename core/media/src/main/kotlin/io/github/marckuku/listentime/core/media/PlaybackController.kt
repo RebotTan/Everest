@@ -800,6 +800,12 @@ class PlaybackController(
         sleepController.start(minutes)
     }
 
+    /** Adds [deltaMinutes] to the active countdown timer without altering the saved preset length. */
+    fun extendSleepTimer(deltaMinutes: Int) {
+        if (mutableState.value.selection == null) return
+        sleepController.extend(deltaMinutes)
+    }
+
     /** The length of the last sleep timer started on this device. */
     fun lastSleepMinutes(): Int = sleepController.lastMinutes()
 

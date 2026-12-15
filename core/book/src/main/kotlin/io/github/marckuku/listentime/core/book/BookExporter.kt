@@ -63,11 +63,12 @@ object BookExporter {
         chapterCache: ChapterCache,
         format: BookExportFormat,
         outputStream: OutputStream,
+        transform: (suspend (BookChapter, String) -> ProcessedChapter)? = null,
         onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> },
     ): BookExportResult = withContext(Dispatchers.IO) {
         when (format) {
-            BookExportFormat.Txt -> exportTxt(book, chapters, chapterCache, outputStream, onProgress)
-            BookExportFormat.Epub -> exportEpub(book, chapters, chapterCache, outputStream, onProgress)
+            BookExportFormat.Txt -> exportTxt(book, chapters, chapterCache, outputStream, transform, onProgress)
+            BookExportFormat.Epub -> exportEpub(book, chapters, chapterCache, outputStream, transform, onProgress)
         }
     }
 
@@ -76,6 +77,7 @@ object BookExporter {
         chapters: List<BookChapter>,
         chapterCache: ChapterCache,
         outputStream: OutputStream,
+        transform: (suspend (BookChapter, String) -> ProcessedChapter)?,
         onProgress: (Int, Int) -> Unit,
     ): BookExportResult {
         val readableTotal = chapters.count { !it.isVolume }
@@ -105,7 +107,9 @@ object BookExporter {
                     continue
                 }
                 processed++
-                val body = chapterCache.read(book.bookUrl, chapter)
+                val raw = chapterCache.read(book.bookUrl, chapter)
+                val result = if (raw.isNullOrBlank()) null else transform?.invoke(chapter, raw)
+                val body = result?.text ?: raw
                 if (body.isNullOrBlank()) {
                     skipped++
                 } else {
@@ -115,7 +119,7 @@ object BookExporter {
                         writer.write(" ===\n\n")
                         pendingVolume = null
                     }
-                    writer.write(chapter.title.trim())
+                    writer.write((result?.title ?: chapter.title).trim())
                     writer.write("\n\n")
                     for (para in splitCleanParagraphs(body)) {
                         writer.write("\u3000\u3000")
@@ -147,10 +151,11 @@ object BookExporter {
         chapters: List<BookChapter>,
         chapterCache: ChapterCache,
         outputStream: OutputStream,
+        transform: (suspend (BookChapter, String) -> ProcessedChapter)?,
         onProgress: (Int, Int) -> Unit,
     ): BookExportResult {
         val readableTotal = chapters.count { !it.isVolume }
-        val cover = fetchCoverAsset(book.coverUrl)
+        val cover = fetchCoverAsset(book.displayCoverUrl, chapterCache)
         val bookUid = "urn:uuid:${UUID.randomUUID()}"
         val language = detectLanguageTag(book)
         val exportedEntries = ArrayList<ExportedChapterEntry>(readableTotal.coerceAtLeast(16))
@@ -231,14 +236,16 @@ object BookExporter {
                     continue
                 }
                 processed++
-                val body = chapterCache.read(book.bookUrl, chapter)
+                val raw = chapterCache.read(book.bookUrl, chapter)
+                val result = if (raw.isNullOrBlank()) null else transform?.invoke(chapter, raw)
+                val body = result?.text ?: raw
                 if (body.isNullOrBlank()) {
                     skipped++
                 } else {
                     chapterOrdinal++
                     val fileName = "chapter-$chapterOrdinal.xhtml"
                     val itemId = "ch$chapterOrdinal"
-                    val cleanTitle = chapter.title.trim().ifEmpty { "$chapterOrdinal" }
+                    val cleanTitle = (result?.title ?: chapter.title).trim().ifEmpty { "$chapterOrdinal" }
                     val chapterHtml = buildString(body.length + 256) {
                         if (!pendingVolume.isNullOrBlank()) {
                             append("""<p class="volume-label">${xmlEscape(pendingVolume)}</p>""")
@@ -362,7 +369,13 @@ object BookExporter {
         )
     }
 
-    private fun fetchCoverAsset(coverUrl: String?): CoverAsset? {
+    private fun fetchCoverAsset(coverUrl: String?, cache: ChapterCache): CoverAsset? {
+        coverUrl?.let(cache::localCover)?.let { file ->
+            return runCatching {
+                if (file.length() !in 32L..MaxCoverBytes.toLong()) return null
+                CoverAsset(file.readBytes(), "jpg", "image/jpeg")
+            }.getOrNull()
+        }
         val url = coverUrl?.trim()?.takeIf { BookNetworkUtils.isAbsUrl(it) } ?: return null
         return runCatching {
             val client = BookHttpClient.defaultClient.newBuilder()

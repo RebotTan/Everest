@@ -6,10 +6,11 @@ import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -23,14 +24,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -93,19 +98,31 @@ internal fun AnchorScreen(viewModel: AnchorViewModel, onOpenAlbum: (String) -> U
             )
         },
     ) {
+        val albumCount = profile?.albums ?: albums.total
+        val trackCount = profile?.tracks ?: tracks.total
+        val tabLabels = listOf(
+            if (albumCount != null && albumCount > 0) "${stringResource(R.string.search_kind_album)} ${formatCount(albumCount.toLong())}"
+            else stringResource(R.string.search_kind_album),
+            if (trackCount != null && trackCount > 0) "${stringResource(R.string.album_tab_episodes)} ${formatCount(trackCount.toLong())}"
+            else stringResource(R.string.album_tab_episodes),
+        )
         DetailPage(onBack, title = profile?.nickname.orEmpty(), header = hero) {
             header.errorCode?.let { InlineError(it, viewModel::retryProfile) }
-            DetailTabs(pager, AnchorTabs, Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth())
+            PagerTabs(pager, tabLabels, Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth())
             SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
                 if (index == 0) {
                     AnchorWorks(
                         albums, albumList, viewModel.albums, if (albums.keyword == null) R.string.anchor_no_albums else R.string.anchor_no_matches,
-                        { it.album.id }, top = { AnchorSearchField(albumQuery, { albumQuery = it }, viewModel.albums::search) },
+                        { it.album.id }, dividerIndent = AlbumRowDividerIndent,
+                        top = { AnchorSearchField(albumQuery, { albumQuery = it }, viewModel.albums::search) },
                     ) { item ->
                         AlbumRow(item.album, playCount = item.playCount, showArtist = false) { onOpenAlbum(item.album.id) }
                     }
                 } else {
-                    AnchorWorks(tracks, trackList, viewModel.tracks, R.string.anchor_no_tracks, { it.id }, showTrackLimit = true) { track ->
+                    AnchorWorks(
+                        tracks, trackList, viewModel.tracks, R.string.anchor_no_tracks,
+                        { it.id }, dividerIndent = TrackRowDividerIndent, showTrackLimit = true,
+                    ) { track ->
                         val open: (() -> Unit)? = track.albumId.takeIf(String::isNotEmpty)?.let { id -> { onOpenAlbum(id) } }
                         TrackRow(track, onClick = open)
                     }
@@ -117,54 +134,81 @@ internal fun AnchorScreen(viewModel: AnchorViewModel, onOpenAlbum: (String) -> U
 
 @Composable
 private fun AnchorHero(profile: AnchorProfile, follow: LibraryToggle, onFollow: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     DetailHero(profile.backgroundUrl ?: profile.avatarUrl) {
         Column(
-            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().padding(XmLayout.PagePadding),
-            verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth()
+                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, top = 4.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
-                Avatar(profile.avatarUrl, Modifier.size(72.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Avatar(
+                    profile.avatarUrl,
+                    Modifier
+                        .size(74.dp)
+                        .shadow(6.dp, CircleShape)
+                        .border(2.dp, scheme.surface.copy(alpha = 0.85f), CircleShape),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            profile.nickname, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge,
+                            profile.nickname, Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 25.sp),
                             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         if (profile.verified) Icon(
                             XmIcons.Filled.Verified, stringResource(R.string.anchor_verified), Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = scheme.primary,
                         )
                     }
                     val details = listOf(profile.verification, profile.location).filter(String::isNotBlank).joinToString(" · ")
                     if (details.isNotEmpty()) AnchorMetadata(details)
-                    val fans = profile.fans
-                    if (fans != null) AnchorMetadata(pluralStringResource(R.plurals.anchor_follower_count, fans, formatCount(fans.toLong())))
+                    val counts = listOfNotNull(
+                        profile.fans?.let { pluralStringResource(R.plurals.anchor_follower_count, it, formatCount(it.toLong())) },
+                        profile.albums?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.anchor_album_count, it, formatCount(it.toLong())) },
+                        profile.tracks?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.anchor_sound_count, it, formatCount(it.toLong())) },
+                    ).joinToString(" · ")
+                    if (counts.isNotEmpty()) AnchorMetadata(counts)
                 }
-                // Beside the avatar and name it belongs to, so it reads as this anchor's button.
                 if (follow.signedIn) LibraryToggleButton(follow, R.string.anchor_following, R.string.anchor_follow, onFollow, compact = true)
             }
             if (profile.intro.isNotBlank()) {
                 var truncated by remember(profile.intro) { mutableStateOf(false) }
                 var showIntro by rememberSaveable(profile.uid) { mutableStateOf(false) }
-                // A long introduction can be read without pushing the tabs and lists off a small screen.
-                if (truncated) {
-                    TextButton(onClick = { showIntro = true }, contentPadding = PaddingValues(0.dp)) {
-                        AnchorMetadata(profile.intro, maxLines = 2)
-                    }
-                } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (truncated) Modifier.quietClickable(role = Role.Button) { showIntro = true } else Modifier),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
-                        profile.intro, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { truncated = it.hasVisualOverflow },
+                        profile.intro,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!truncated && it.hasVisualOverflow) truncated = true },
                     )
+                    if (truncated) {
+                        Icon(
+                            XmIcons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp).padding(bottom = 1.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (showIntro) {
-                    XmAlertDialog(
-                        onDismissRequest = { showIntro = false }, title = { Text(profile.nickname) },
-                        text = {
-                            LazyColumn { item { Text(profile.intro) } }
-                        },
-                        confirmButton = { TextButton(onClick = { showIntro = false }) { Text(stringResource(R.string.action_close)) } },
-                    )
+                    FloatingSheet(onDismiss = { showIntro = false }, scrollable = true) { dismiss ->
+                        FloatingSheetHeader(title = profile.nickname, onDismiss = dismiss)
+                        Text(
+                            profile.intro,
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                            color = scheme.onSurface,
+                        )
+                    }
                 }
             }
         }
@@ -196,9 +240,9 @@ private fun AnchorHeroSkeleton() {
 }
 
 @Composable
-private fun AnchorMetadata(text: String, maxLines: Int = 1) {
+private fun AnchorMetadata(text: String, maxLines: Int = 1, modifier: Modifier = Modifier) {
     Text(
-        text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        text, modifier = modifier, style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines, overflow = TextOverflow.Ellipsis,
     )
 }
@@ -210,10 +254,12 @@ private fun <T> AnchorWorks(
     listing: AnchorListing<T>,
     emptyLabel: Int,
     itemId: (T) -> String,
+    dividerIndent: Dp = 0.dp,
     showTrackLimit: Boolean = false,
     top: (@Composable () -> Unit)? = null,
     row: @Composable (T) -> Unit,
 ) {
+    val bottomClearance = rememberBottomBarClearance()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize()) {
             top?.invoke()
@@ -228,7 +274,7 @@ private fun <T> AnchorWorks(
                         )
                         CompositionLocalProvider(LocalOverscrollFactory provides null) {
                             LazyColumn(
-                                Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = XmLayout.SectionGap),
+                                Modifier.fillMaxSize().softScrollEdges(list), list, contentPadding = PaddingValues(bottom = bottomClearance),
                             ) {
                                 val total = state.total
                                 if (showTrackLimit && total != null && (state.reportedTotal ?: 0) > total) {
@@ -244,7 +290,14 @@ private fun <T> AnchorWorks(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                                     )
                                 }
-                                items(state.items, key = { "work:" + itemId(it) }) { row(it) }
+                                itemsIndexed(state.items, key = { _, it -> "work:" + itemId(it) }) { index, item ->
+                                    Column(Modifier.fillMaxWidth()) {
+                                        row(item)
+                                        if (index < state.items.lastIndex) {
+                                            MediaHairlineDivider(startIndent = dividerIndent)
+                                        }
+                                    }
+                                }
                                 state.errorCode?.let { error -> item(key = "error") { InlineError(error, listing::retry) } }
                                 if (state.items.isNotEmpty()) item(key = "footer") {
                                     PagingFooter(state.loading, failed = false, hasMore = state.next != null, onRetry = listing::loadMore)
@@ -264,32 +317,44 @@ private const val MaxKeywordLength = 200
 @Composable
 private fun AnchorSearchField(query: String, onQuery: (String) -> Unit, onSubmit: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)
-            .height(44.dp).clip(CircleShape).background(colors.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 6.dp)
+            .height(38.dp).clip(CircleShape).background(palette.cardSurface).padding(start = 13.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = query,
             onValueChange = { onQuery(it.take(MaxKeywordLength)) },
             modifier = Modifier.weight(1f),
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface, fontSize = 14.sp),
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit(query) }),
             decorationBox = { inner ->
-                if (query.isEmpty()) {
-                    Text(stringResource(R.string.anchor_search_hint), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            stringResource(R.string.anchor_search_hint),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
                 }
-                inner()
             },
         )
         if (query.isNotEmpty()) {
-            IconButton(onClick = { onQuery(""); onSubmit("") }, Modifier.size(48.dp)) {
-                Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear), Modifier.size(18.dp))
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).quietClickable(role = Role.Button) { onQuery(""); onSubmit("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear), Modifier.size(17.dp), tint = colors.onSurfaceVariant)
             }
         }
     }

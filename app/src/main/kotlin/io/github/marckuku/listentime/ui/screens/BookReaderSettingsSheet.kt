@@ -2,15 +2,19 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softPanelEdges
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,9 +36,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,19 +49,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -75,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -97,13 +97,19 @@ import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
 import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.quietSelectable
+import io.github.marckuku.listentime.ui.components.quietToggleable
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -158,20 +164,86 @@ internal fun BookReaderSettingsSheet(
     val pagerState = rememberPagerState(initialPage = 0) { tabLabels.size }
     val pagerScope = rememberCoroutineScope()
 
-    ReaderSettingsPanel(onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp),
-        ) {
-            PrimaryTabRow(selectedTabIndex = pagerState.currentPage, containerColor = Color.Transparent, divider = {}) {
+    BookPanelSheet(
+        onDismiss = onDismiss,
+        contentPadding = PaddingValues(top = 16.dp, bottom = 10.dp),
+        verticalSpacing = 0.dp,
+    ) {
+        val motion = MaterialTheme.motionScheme
+        val animations = rememberAnimationsEnabled()
+        val raisedSurface = sheetRaisedSurfaceColor()
+        Column(Modifier.fillMaxWidth()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+            ) {
                 CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                    tabLabels.forEachIndexed { idx, labelRes ->
-                        Tab(
-                            selected = pagerState.currentPage == idx,
-                            onClick = { pagerScope.launch { pagerState.animateScrollToPage(idx) } },
-                            text = { Text(stringResource(labelRes), maxLines = 1) },
-                        )
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                    ) {
+                        val tabCount = tabLabels.size
+                        val tabWidth = maxWidth / tabCount
+                        val rawPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, (tabCount - 1).toFloat())
+                        val tabHeight = 36.dp
+                        Surface(
+                            color = raisedSurface,
+                            shape = CircleShape,
+                            shadowElevation = 1.dp,
+                            modifier = Modifier
+                                .offset(x = tabWidth * rawPage)
+                                .width(tabWidth)
+                                .height(tabHeight),
+                        ) {}
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectableGroup(),
+                        ) {
+                            val selectedColor = MaterialTheme.colorScheme.onSurface
+                            val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            tabLabels.forEachIndexed { idx, labelRes ->
+                                val selected = pagerState.currentPage == idx
+                                val activeFraction = (1f - abs(rawPage - idx)).coerceIn(0f, 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(tabHeight)
+                                        .clip(CircleShape)
+                                        .quietSelectable(
+                                            selected = selected,
+                                            role = Role.Tab,
+                                            onClick = {
+                                                pagerScope.launch {
+                                                    if (animations) {
+                                                        pagerState.animateScrollToPage(
+                                                            idx,
+                                                            animationSpec = tween(260, easing = EaseOutCubic),
+                                                        )
+                                                    } else {
+                                                        pagerState.scrollToPage(idx)
+                                                    }
+                                                }
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (activeFraction > 0.5f) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = lerp(unselectedColor, selectedColor, activeFraction),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -179,9 +251,12 @@ internal fun BookReaderSettingsSheet(
             SettlingPager(
                 state = pagerState,
                 verticalAlignment = Alignment.Top,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()),
+                beyondViewportPageCount = tabLabels.size - 1,
+                modifier = if (animations) {
+                    Modifier.fillMaxWidth().animateContentSize(motion.defaultEffectsSpec())
+                } else {
+                    Modifier.fillMaxWidth()
+                },
             ) { page ->
                 val scrollState = rememberScrollState()
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -189,8 +264,8 @@ internal fun BookReaderSettingsSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 460.dp)
-                            .verticalScroll(scrollState)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .softPanelEdges(scrollState).verticalScroll(scrollState)
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         when (page) {
@@ -401,7 +476,7 @@ private fun ReaderStyleTab(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onCreatePreset)
+                        .quietClickable(onClick = onCreatePreset)
                         .padding(2.dp),
                 ) {
                     Box(
@@ -430,6 +505,25 @@ private fun ReaderStyleTab(
                 }
             }
         }
+    }
+
+    SheetSectionCard {
+        val highlight = settings.narrationEmphasis().toArgb().toLong() and 0xFFFFFFFFL
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.narration_highlight), Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall)
+            TextButton(
+                enabled = settings.ttsHighlightColor != null,
+                onClick = { onUpdate { it.copy(ttsHighlightColor = null) } },
+            ) { Text(stringResource(R.string.appearance_color_default)) }
+        }
+        val change: (Long) -> Unit = { color -> onUpdate { it.copy(ttsHighlightColor = color) } }
+        ColorSwatchStrip(
+            colors = listOf(0xFF00796BL, 0xFF1976D2L, 0xFF7442B9L, 0xFFBB355EL, 0xFFC25408L,
+                0xFF79D9C8L, 0xFF92C9FFL, 0xFFE1B8FFL, 0xFFFFB1C4L, 0xFFFFCA85L),
+            selected = highlight, onSelect = change,
+        )
+        RgbSliders(highlight, change)
     }
 
     // Page animation card
@@ -465,7 +559,7 @@ private fun ThemeSwatchTile(
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .quietSelectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(2.dp),
     ) {
         Box(
@@ -706,11 +800,6 @@ private fun ReaderMoreTab(
             onCheckedChange = { checked -> onUpdate { it.copy(immersiveStatusBar = checked) } },
         )
         ReaderSwitchRow(
-            label = stringResource(R.string.book_settings_show_header),
-            checked = settings.showHeaderInfo,
-            onCheckedChange = { checked -> onUpdate { it.copy(showHeaderInfo = checked) } },
-        )
-        ReaderSwitchRow(
             label = stringResource(R.string.book_settings_show_footer),
             checked = settings.showFooterInfo,
             onCheckedChange = { checked -> onUpdate { it.copy(showFooterInfo = checked) } },
@@ -751,6 +840,7 @@ private fun ReaderMoreTab(
                         keepScreenOn = it.keepScreenOn,
                         immersiveStatusBar = it.immersiveStatusBar,
                         prefetchChapterCount = it.prefetchChapterCount,
+                        ttsHighlightColor = it.ttsHighlightColor,
                     )
                 }
                 scope.launch {
@@ -830,7 +920,7 @@ private fun ThemePresetEditorSheet(
         bgDimAlpha = bgDimAlpha,
     )
 
-    ReaderSettingsPanel(onDismiss) {
+    BookPanelSheet(onDismiss) {
         BookSheetHeader(title = stringResource(if (isNew) R.string.book_preset_new else R.string.book_preset_edit)) {
             Button(onClick = { save(isNew) }) {
                 Text(stringResource(R.string.book_preset_save))
@@ -840,8 +930,7 @@ private fun ThemePresetEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .softVerticalScroll(panel = true),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Live typography preview card
@@ -1010,7 +1099,7 @@ private fun ThemePresetManageSheet(
     onCreateNew: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ReaderSettingsPanel(onDismiss) {
+    BookPanelSheet(onDismiss) {
         BookSheetHeader(
             title = stringResource(R.string.book_manage_themes),
             action = {
@@ -1019,11 +1108,12 @@ private fun ThemePresetManageSheet(
                 }
             },
         )
+        val edgeState = rememberLazyListState()
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 420.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                .heightIn(max = 420.dp).softPanelEdges(edgeState), state = edgeState,
+            contentPadding = PaddingValues(vertical = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(presets, key = { _, p -> p.id }) { idx, preset ->
@@ -1040,7 +1130,7 @@ private fun ThemePresetManageSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(rowShape)
-                        .clickable(onClickLabel = stringResource(R.string.book_preset_edit)) { onEdit(preset) },
+                        .quietClickable(onClickLabel = stringResource(R.string.book_preset_edit)) { onEdit(preset) },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1162,7 +1252,7 @@ private fun ColorSwatchStrip(
                         ),
                         CircleShape,
                     )
-                    .clickable { onSelect(c) },
+                    .quietClickable { onSelect(c) },
                 contentAlignment = Alignment.Center,
             ) {
                 if (isSel) {
@@ -1297,7 +1387,7 @@ private fun ReaderSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
+            .quietToggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1326,12 +1416,13 @@ private fun <T> ReaderChoices(
     ) {
         for (option in options) {
             val active = option == selected
-            val foreground = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+            val background = animateUiColor(if (active) colors.primaryContainer else colors.surfaceContainer, "readerOptBg")
+            val foreground = animateUiColor(if (active) colors.onPrimaryContainer else colors.onSurfaceVariant, "readerOptFg")
             Column(
                 modifier = Modifier.weight(1f)
                     .clip(MaterialTheme.shapes.medium)
-                    .background(if (active) colors.primaryContainer else colors.surfaceContainer)
-                    .selectable(active, role = Role.RadioButton) { onSelect(option) }
+                    .background(background)
+                    .quietSelectable(active, role = Role.RadioButton) { onSelect(option) }
                     .heightIn(min = 48.dp)
                     .padding(vertical = 8.dp, horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1372,18 +1463,5 @@ internal fun ReaderSlider(
                 Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(5.dp).background(tint))
             }
         },
-    )
-}
-
-@Composable
-private fun ReaderSettingsPanel(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    XmSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
-        content = content,
     )
 }

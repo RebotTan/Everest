@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 /**
  * Owns audiobook sleep-timer countdowns and "pause at episode end" state independently from the player state machine.
  */
-internal class SleepTimerController(
+class SleepTimerController(
     private val readMinutes: () -> Int,
     private val saveMinutes: (Int) -> Unit,
     private val scope: CoroutineScope,
@@ -24,11 +24,25 @@ internal class SleepTimerController(
     val atEpisodeEnd: Boolean get() = mutableState.value.atEpisodeEnd
 
     private var countdownJob: Job? = null
+    private var currentDeadlineMs: Long = 0L
 
     fun start(minutes: Int) {
         saveMinutes(minutes)
+        launchCountdown(minutes * 60_000L)
+    }
+
+    /** Extends an active minute countdown by [deltaMinutes], capped at [maxMinutes] without altering saved presets. */
+    fun extend(deltaMinutes: Int, maxMinutes: Int = 120) {
+        if (!mutableState.value.active || mutableState.value.atEpisodeEnd) return
+        val remaining = (currentDeadlineMs - clockMs()).coerceAtLeast(0L)
+        val extended = (remaining + deltaMinutes * 60_000L).coerceIn(1_000L, maxMinutes * 60_000L)
+        launchCountdown(extended)
+    }
+
+    private fun launchCountdown(durationMs: Long) {
         cancel()
-        val deadline = clockMs() + minutes * 60_000L
+        val deadline = clockMs() + durationMs
+        currentDeadlineMs = deadline
         countdownJob = scope.launch {
             while (true) {
                 val remaining = deadline - clockMs()
@@ -36,6 +50,7 @@ internal class SleepTimerController(
                 mutableState.value = SleepTimerState(remainingMs = (remaining + 999) / 1000 * 1000)
                 delay(minOf(remaining, 1_000L))
             }
+            currentDeadlineMs = 0L
             countdownJob = null
             mutableState.value = SleepTimerState()
             onExpire()
@@ -59,6 +74,7 @@ internal class SleepTimerController(
     fun cancel() {
         countdownJob?.cancel()
         countdownJob = null
+        currentDeadlineMs = 0L
         if (mutableState.value.active) mutableState.value = SleepTimerState()
     }
 }

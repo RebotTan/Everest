@@ -342,9 +342,12 @@ class DownloadManager(
      * Pauses everything waiting or running in one step, so a slot freed by one pause is not handed to an episode that
      * is about to be paused too (and might be charged first).
      */
-    suspend fun pauseAll() {
+    suspend fun pauseAll(taskIds: Set<String>? = null) {
         val running = lock.withLock {
-            val active = tasks.values.filter { it.state == DownloadState.Queued || it.state == DownloadState.Running }
+            val active = tasks.values.filter {
+                (taskIds == null || it.taskId in taskIds) &&
+                    (it.state == DownloadState.Queued || it.state == DownloadState.Running)
+            }
             if (active.isEmpty()) return
             active.forEach { tasks[it.trackId] = it.copy(state = DownloadState.Paused) }
             commitLocked()
@@ -354,9 +357,11 @@ class DownloadManager(
     }
 
     /** Removes every episode that is not downloaded yet, with the partial files, in one step for the same reason. */
-    suspend fun cancelAll() {
+    suspend fun cancelAll(taskIds: Set<String>? = null) {
         val removed = lock.withLock {
-            val unfinished = tasks.values.filter { it.state != DownloadState.Completed }
+            val unfinished = tasks.values.filter {
+                it.state != DownloadState.Completed && (taskIds == null || it.taskId in taskIds)
+            }
             if (unfinished.isEmpty()) return
             unfinished.forEach { tasks.remove(it.trackId) }
             commitLocked()
@@ -369,9 +374,23 @@ class DownloadManager(
     /** Free space where the downloads are kept. */
     fun freeBytes(): Long = generateSequence(folder) { it.parentFile }.firstOrNull { it.exists() }?.usableSpace ?: 0L
 
-    suspend fun resumeAll() {
-        val ids = lock.withLock { tasks.values.filter { it.state == DownloadState.Paused || it.state == DownloadState.Failed }.map { it.trackId } }
-        for (id in ids) resume(id)
+    suspend fun resumeAll(taskIds: Set<String>? = null) = lock.withLock {
+        val selected = tasks.values.filter {
+            (taskIds == null || it.taskId in taskIds) &&
+                (it.state == DownloadState.Paused || it.state == DownloadState.Failed)
+        }
+        if (selected.isEmpty()) return@withLock
+        selected.forEach { tasks[it.trackId] = it.copy(state = DownloadState.Queued, error = null) }
+        pumpLocked()
+        commitLocked()
+    }
+
+    suspend fun deleteCompleted(taskIds: Set<String>) = lock.withLock {
+        val removed = tasks.values.filter { it.state == DownloadState.Completed && it.taskId in taskIds }
+        if (removed.isEmpty()) return@withLock
+        removed.forEach { tasks.remove(it.trackId) }
+        commitLocked()
+        removed.forEach { task -> task.file?.let { target(it).delete() } }
     }
 
     private fun pumpLocked() {

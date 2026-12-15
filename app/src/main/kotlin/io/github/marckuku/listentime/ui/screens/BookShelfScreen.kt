@@ -2,10 +2,14 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import io.github.marckuku.listentime.ui.components.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +18,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -29,9 +31,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,17 +47,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,8 +64,6 @@ import io.github.marckuku.listentime.core.book.BookCacheTask
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.ui.components.EmptyState
-import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -89,6 +86,7 @@ fun BookShelfScreen(
 
     var gridMode by rememberSaveable { mutableStateOf(true) }
     var menuBook by remember { mutableStateOf<Book?>(null) }
+    var coverKey by rememberSaveable { mutableStateOf<String?>(null) }
     var switchBook by remember { mutableStateOf<Book?>(null) }
     var cacheBook by remember { mutableStateOf<Book?>(null) }
     var exportBook by remember { mutableStateOf<Book?>(null) }
@@ -98,60 +96,87 @@ fun BookShelfScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .padding(start = XmLayout.PagePadding, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val ids = remember(books) { books.mapTo(linkedSetOf()) { it.bookUrl } }
+    val batch = rememberBatchSelection(ids)
+    var removing by remember { mutableStateOf<Set<String>?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
         ) {
-            Text(
-                text = stringResource(R.string.book_shelf_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            if (enabledCount > 0) {
-                IconButton(onClick = onOpenSearch) {
-                    Icon(XmIcons.Outlined.Search, contentDescription = stringResource(R.string.book_go_search))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .padding(start = XmLayout.PagePadding, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (batch.active) IconButton(onClick = batch::close) {
+                    Icon(XmIcons.Outlined.Close, stringResource(R.string.action_cancel))
+                }
+                Text(
+                    text = if (batch.active) stringResource(R.string.history_selected, batch.keys.size)
+                        else stringResource(R.string.book_shelf_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                BatchButton(batch, ids)
+                if (batch.active) return@Row
+                if (books.isNotEmpty()) {
+                    IconButton(onClick = { gridMode = !gridMode }) {
+                        Icon(
+                            if (gridMode) XmIcons.Outlined.ViewList else XmIcons.Outlined.GridView,
+                            contentDescription = stringResource(if (gridMode) R.string.book_layout_list else R.string.book_layout_grid),
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenSources) {
+                    Icon(XmIcons.Outlined.LibraryBooks, contentDescription = stringResource(R.string.book_sources_title))
+                }
+                if (enabledCount > 0) {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(XmIcons.Outlined.Search, contentDescription = stringResource(R.string.book_go_search))
+                    }
                 }
             }
-            if (books.isNotEmpty()) {
-                IconButton(onClick = { gridMode = !gridMode }) {
-                    Icon(
-                        if (gridMode) XmIcons.Outlined.ViewList else XmIcons.Outlined.GridView,
-                        contentDescription = stringResource(if (gridMode) R.string.book_layout_list else R.string.book_layout_grid),
-                    )
-                }
-            }
-            IconButton(onClick = onOpenSources) {
-                Icon(XmIcons.Outlined.LibraryBooks, contentDescription = stringResource(R.string.book_sources_title))
+
+            if (books.isEmpty()) {
+                val hasSources = enabledCount > 0
+                EmptyState(
+                    text = stringResource(if (hasSources) R.string.book_empty_shelf else R.string.book_empty_no_sources),
+                    icon = XmIcons.Outlined.MenuBook,
+                    actionLabel = stringResource(if (hasSources) R.string.book_go_search else R.string.book_import_sources),
+                    onAction = if (hasSources) onOpenSearch else onOpenSources,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                BookshelfItems(
+                    books = books,
+                    cacheTasks = cacheTasks,
+                    gridMode = gridMode,
+                    batch = batch,
+                    onClick = { if (batch.active) batch.toggle(it.bookUrl) else onOpenReader(it) },
+                    onMore = { if (batch.active) batch.toggle(it.bookUrl) else menuBook = it },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
-        if (books.isEmpty()) {
-            val hasSources = enabledCount > 0
-            EmptyState(
-                text = stringResource(if (hasSources) R.string.book_empty_shelf else R.string.book_empty_no_sources),
-                icon = XmIcons.Outlined.MenuBook,
-                actionLabel = stringResource(if (hasSources) R.string.book_go_search else R.string.book_import_sources),
-                onAction = if (hasSources) onOpenSearch else onOpenSources,
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            BookshelfItems(
-                books = books,
-                cacheTasks = cacheTasks,
-                gridMode = gridMode,
-                onClick = onOpenReader,
-                onMore = { menuBook = it },
-                modifier = Modifier.weight(1f),
-            )
+        SelectionToolbar(batch.active) {
+            ToolbarAction(R.string.batch_remove, XmIcons.Outlined.Delete, batch.keys.isNotEmpty(), inlineLabel = true) {
+                removing = batch.keys
+            }
+        }
+    }
+    removing?.let { targets ->
+        BatchConfirmation(stringResource(R.string.batch_remove_books, targets.size),
+            stringResource(R.string.batch_remove_books_body), stringResource(R.string.book_detail_remove_shelf),
+            onDismiss = { removing = null }) {
+            removing = null
+            batch.close()
+            scope.applyLocalBatch(snackbar, resources.getString(R.string.library_action_failed)) { bookManager.removeFromShelf(targets) }
         }
     }
 
@@ -172,6 +197,10 @@ fun BookShelfScreen(
                 menuBook = null
                 exportBook = target
             },
+            onChangeCover = {
+                menuBook = null
+                coverKey = target.bookUrl
+            },
             onSwitchSource = {
                 menuBook = null
                 switchBook = target
@@ -185,6 +214,10 @@ fun BookShelfScreen(
             },
             onDismiss = { menuBook = null },
         )
+    }
+
+    books.firstOrNull { it.bookUrl == coverKey }?.let { target ->
+        BookCoverSheet(target, bookManager) { coverKey = null }
     }
 
     switchBook?.let { target ->
@@ -242,188 +275,152 @@ private fun BookShelfActionSheet(
     onCache: () -> Unit,
     onExport: () -> Unit,
     onSwitchSource: () -> Unit,
+    onChangeCover: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val progressPct = progressPercent(book)
 
-    BookPanelSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    BookPanelSheet(onDismiss = onDismiss, scrollable = true) {
+        // Card 1: Book summary card (tapping opens detail directly).
+        BookPanelCard(
+            modifier = Modifier.pressable(onClick = onDetail, role = null),
+            contentPadding = PaddingValues(0.dp),
         ) {
-            // Card 1: Book summary card (tapping opens detail directly).
-            BookPanelCard(
-                contentPadding = PaddingValues(0.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onDetail)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    BookCover(
-                        title = book.name,
-                        coverUrl = book.coverUrl,
-                        author = book.author,
-                        modifier = Modifier.size(width = 46.dp, height = 64.dp),
-                        cornerRadius = 8.dp,
-                        elevation = 2.dp,
+                BookCover(
+                    title = book.name,
+                    coverUrl = book.displayCoverUrl,
+                    author = book.author,
+                    modifier = Modifier.size(width = 46.dp, height = 64.dp),
+                    cornerRadius = 8.dp,
+                    elevation = 2.dp,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = book.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val meta = listOfNotNull(
+                        book.author.takeIf { it.isNotBlank() },
+                        book.originName.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+                    if (meta.isNotEmpty()) {
                         Text(
-                            text = book.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val meta = listOfNotNull(
-                            book.author.takeIf { it.isNotBlank() },
-                            book.originName.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (meta.isNotEmpty()) {
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        val statusLine = when {
-                            activeTask != null -> stringResource(
-                                R.string.book_cache_running,
-                                activeTask.completed,
-                                activeTask.totalTarget,
-                            )
-                            progressPct != null -> stringResource(R.string.book_progress_percent, progressPct)
-                            else -> stringResource(R.string.book_unread)
-                        }
-                        Text(
-                            text = statusLine,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (activeTask != null) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.85f),
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Icon(
-                        XmIcons.Outlined.ChevronRight,
-                        contentDescription = stringResource(R.string.book_detail_view_info),
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
-            // Card 2: Quick management 4-tile tonal grid.
-            BookPanelCard(contentPadding = PaddingValues(10.dp)) {
-                val cachePct = activeTask?.let { (it.progress * 100f).toInt().coerceIn(0, 100) }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BookActionTile(
-                        icon = XmIcons.Outlined.Info,
-                        label = stringResource(R.string.book_action_info),
-                        onClick = onDetail,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BookActionTile(
-                        icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
-                        label = if (cachePct != null) {
-                            stringResource(R.string.book_progress_percent, cachePct)
-                        } else {
-                            stringResource(R.string.book_action_cache)
-                        },
-                        highlighted = activeTask != null,
-                        onClick = onCache,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BookActionTile(
-                        icon = XmIcons.Outlined.FileOpen,
-                        label = stringResource(R.string.book_action_export),
-                        onClick = onExport,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BookActionTile(
-                        icon = XmIcons.Outlined.SwapHoriz,
-                        label = stringResource(R.string.book_action_source),
-                        onClick = onSwitchSource,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            // Card 3: Visually separated destructive action.
-            BookPanelCard(
-                color = colors.errorContainer.copy(alpha = 0.42f),
-                contentPadding = PaddingValues(0.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onRemove)
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        XmIcons.Outlined.Delete,
-                        contentDescription = null,
-                        tint = colors.error,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    val statusLine = when {
+                        activeTask != null -> stringResource(
+                            R.string.book_cache_running,
+                            activeTask.completed,
+                            activeTask.totalTarget,
+                        )
+                        progressPct != null -> stringResource(R.string.book_progress_percent, progressPct)
+                        else -> stringResource(R.string.book_unread)
+                    }
                     Text(
-                        text = stringResource(R.string.book_detail_remove_shelf),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.error,
+                        text = statusLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (activeTask != null) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Icon(
+                    XmIcons.Outlined.ChevronRight,
+                    contentDescription = stringResource(R.string.book_detail_view_info),
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
-
-            Spacer(Modifier.height(10.dp))
         }
-    }
-}
 
-@Composable
-private fun BookActionTile(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    highlighted: Boolean = false,
-) {
-    val colors = MaterialTheme.colorScheme
-    val fg = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant
-    Column(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .background(if (highlighted) colors.primaryContainer else colors.surfaceContainer)
-            .clickable(onClick = onClick)
-            .heightIn(min = 58.dp)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = fg)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+        // Quick management 4-tile tonal row directly on floating sheet (matches speed/sleep sheets).
+        val cachePct = activeTask?.let { (it.progress * 100f).toInt().coerceIn(0, 100) }
+        BookActionRow(
+            actions = listOf(
+                BookSheetAction(
+                    icon = XmIcons.Outlined.Info,
+                    label = stringResource(R.string.book_action_info),
+                    onClick = onDetail,
+                ),
+                BookSheetAction(
+                    icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                    label = if (cachePct != null) {
+                        stringResource(R.string.book_progress_percent, cachePct)
+                    } else {
+                        stringResource(R.string.book_action_cache)
+                    },
+                    highlighted = activeTask != null,
+                    onClick = onCache,
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.FileOpen,
+                    label = stringResource(R.string.book_action_export),
+                    onClick = onExport,
+                ),
+                BookSheetAction(
+                    icon = XmIcons.Outlined.ChangeCircle,
+                    label = stringResource(R.string.book_action_source),
+                    onClick = onSwitchSource,
+                ),
+            ),
         )
+
+        BookPanelCard(Modifier.pressable(onClick = onChangeCover), contentPadding = PaddingValues(0.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(XmIcons.Outlined.Palette, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.book_cover_change), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+
+        // Visually separated destructive action.
+        BookPanelCard(
+            modifier = Modifier.pressable(onClick = onRemove),
+            color = colors.errorContainer.copy(alpha = 0.42f),
+            shape = RoundedCornerShape(16.dp),
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    XmIcons.Outlined.Delete,
+                    contentDescription = null,
+                    tint = colors.error,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.book_detail_remove_shelf),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.error,
+                )
+            }
+        }
     }
 }
 
@@ -432,29 +429,60 @@ private fun BookshelfItems(
     books: List<Book>,
     cacheTasks: Map<String, BookCacheTask>,
     gridMode: Boolean,
+    batch: BatchSelection<String>,
     onClick: (Book) -> Unit,
     onMore: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val list = rememberLazyGridState()
+    val minimumWidth = if (LocalDensity.current.fontScale > 1.3f) 128.dp else 96.dp
     LazyVerticalGrid(
-        columns = if (gridMode) GridCells.Adaptive(100.dp) else GridCells.Fixed(1),
-        modifier = modifier.fillMaxWidth(),
+        state = list,
+        columns = if (gridMode) GridCells.Adaptive(minimumWidth) else GridCells.Fixed(1),
+        modifier = modifier.fillMaxWidth().softScrollEdges(list),
         contentPadding = PaddingValues(
             start = XmLayout.PagePadding,
             end = XmLayout.PagePadding,
             top = 6.dp,
-            bottom = 16.dp + navBottom,
+            bottom = LocalDockHeight.current + if (batch.active) SelectionToolbarSpace else XmLayout.ItemGap,
         ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(if (gridMode) 20.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (gridMode) 20.dp else 0.dp),
     ) {
-        items(books, key = { it.bookUrl }) { book ->
+        itemsIndexed(books, key = { _, it -> it.bookUrl }) { index, book ->
             val activeTask = cacheTasks[book.bookUrl]?.takeIf { it.isActive }
+            val checked = book.bookUrl in batch.keys
             if (gridMode) {
-                ShelfTile(book, activeTask, onClick, onMore)
+                Box(if (batch.active) Modifier.semantics { selected = checked } else Modifier) {
+                    ShelfTile(book, activeTask, onClick, onMore)
+                    Box(Modifier.align(Alignment.TopEnd).size(48.dp), contentAlignment = Alignment.Center) {
+                        val badge = Modifier.size(28.dp).background(
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(14.dp),
+                        )
+                        if (batch.active) {
+                            Checkbox(checked, null, badge)
+                        } else {
+                            IconButton(onClick = { onMore(book) }) {
+                                Icon(
+                                    XmIcons.Outlined.MoreHoriz,
+                                    stringResource(R.string.book_cover_more, book.name),
+                                    badge.padding(4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             } else {
-                ShelfRow(book, activeTask, onClick, onMore)
+                Column(Modifier.fillMaxWidth()) {
+                    ShelfRow(book, activeTask, onClick, onMore, checked.takeIf { batch.active })
+                    if (index < books.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 72.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        )
+                    }
+                }
             }
         }
     }
@@ -473,8 +501,7 @@ private fun ShelfTile(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .combinedClickable(
+            .pressable(
                 onClick = { onClick(book) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -482,47 +509,18 @@ private fun ShelfTile(
                 },
             ),
     ) {
-        Box(
+        BookCover(
+            title = book.name,
+            coverUrl = book.displayCoverUrl,
+            author = book.author,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.72f),
-        ) {
-            BookCover(
-                title = book.name,
-                coverUrl = book.coverUrl,
-                author = book.author,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
-                cornerRadius = 8.dp,
-                elevation = 3.dp,
-            )
-            if (activeTask != null) {
-                val pct = (activeTask.progress * 100f).toInt().coerceIn(0, 100)
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.64f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        XmIcons.Outlined.Downloading,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(11.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.book_progress_percent, pct),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = Color.White,
-                    )
-                }
-            }
-        }
+                .aspectRatio(3f / 4f)
+                .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
+            cornerRadius = 8.dp,
+            elevation = 3.dp,
+            fallbackTopPadding = 40.dp,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             text = book.name,
@@ -532,15 +530,19 @@ private fun ShelfTile(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(2.dp))
-        val subtitle = if (progressPct == null) {
-            book.author.takeIf { it.isNotBlank() } ?: stringResource(R.string.book_unread)
-        } else {
-            stringResource(R.string.book_progress_percent, progressPct)
+        val subtitle = when {
+            activeTask != null -> stringResource(
+                R.string.book_cache_running,
+                activeTask.completed,
+                activeTask.totalTarget,
+            )
+            progressPct != null -> stringResource(R.string.book_progress_percent, progressPct)
+            else -> stringResource(R.string.book_unread)
         }
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (activeTask != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -553,6 +555,7 @@ private fun ShelfRow(
     activeTask: BookCacheTask?,
     onClick: (Book) -> Unit,
     onMore: (Book) -> Unit,
+    checked: Boolean?,
 ) {
     val haptic = LocalHapticFeedback.current
     val coverRegistry = LocalBookCoverRegistry.current
@@ -560,8 +563,7 @@ private fun ShelfRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(
+            .quietClickable(
                 onClick = { onClick(book) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -573,7 +575,7 @@ private fun ShelfRow(
     ) {
         BookCover(
             title = book.name,
-            coverUrl = book.coverUrl,
+            coverUrl = book.displayCoverUrl,
             author = book.author,
             modifier = Modifier
                 .size(width = 58.dp, height = 80.dp)
@@ -617,19 +619,12 @@ private fun ShelfRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val barProgress = activeTask?.progress ?: progressPct?.takeIf { it > 0 }?.let { it / 100f }
-            if (barProgress != null) {
-                Spacer(Modifier.height(2.dp))
-                BookPillProgress(
-                    progress = barProgress,
-                    height = 3.dp,
-                )
-            }
         }
-        IconButton(onClick = { onMore(book) }) {
+        if (checked != null) Checkbox(checked, null, Modifier.padding(12.dp))
+        else IconButton(onClick = { onMore(book) }) {
             Icon(
-                XmIcons.Outlined.MoreVert,
-                contentDescription = stringResource(R.string.action_more),
+                XmIcons.Outlined.MoreHoriz,
+                contentDescription = stringResource(R.string.book_cover_more, book.name),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

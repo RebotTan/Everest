@@ -135,14 +135,44 @@ object BookMemoryCache {
     private data class Entry(val value: Any?, val deadlineMs: Long)
 
     private val store = ConcurrentHashMap<String, Entry>()
+    private val persistLock = Any()
+    @Volatile
+    private var cacheFile: java.io.File? = null
+    @Volatile
+    var version: Long = 0L
+        private set
+
+    fun init(dir: java.io.File) {
+        synchronized(persistLock) {
+            val target = java.io.File(dir, "js_cache.json")
+            cacheFile = target
+            if (target.exists()) {
+                runCatching {
+                    val obj = io.github.marckuku.listentime.core.book.model.BookJson.parseToJsonElement(target.readText())
+                        as? kotlinx.serialization.json.JsonObject ?: return@runCatching
+                    for ((k, v) in obj) {
+                        val str = (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString()
+                        store[k] = Entry(str, Long.MAX_VALUE)
+                    }
+                }
+            }
+        }
+    }
 
     @JvmOverloads
     fun put(key: String, value: Any?, saveTime: Int = 0) {
         val deadline = if (saveTime <= 0) Long.MAX_VALUE else System.currentTimeMillis() + saveTime * 1000L
         store[key] = Entry(value, deadline)
+        version++
+        if (saveTime <= 0 && value is String) {
+            persistStrings()
+        }
     }
 
-    fun putMemory(key: String, value: Any?) = put(key, value, 0)
+    fun putMemory(key: String, value: Any?) {
+        store[key] = Entry(value, Long.MAX_VALUE)
+        version++
+    }
 
     fun get(key: String): String? = getRaw(key)?.toString()
 
@@ -155,10 +185,37 @@ object BookMemoryCache {
     fun getDouble(key: String): Double? = get(key)?.toDoubleOrNull()
 
     fun delete(key: String) {
-        store.remove(key)
+        if (store.remove(key) != null) {
+            version++
+            persistStrings()
+        }
     }
 
-    fun deleteMemory(key: String) = delete(key)
+    fun deleteMemory(key: String) {
+        store.remove(key)
+        version++
+    }
+
+    private fun persistStrings() {
+        val target = cacheFile ?: return
+        synchronized(persistLock) {
+            runCatching {
+                val map = LinkedHashMap<String, kotlinx.serialization.json.JsonPrimitive>()
+                store.forEach { (k, entry) ->
+                    if (entry.deadlineMs == Long.MAX_VALUE && entry.value is String) {
+                        map[k] = kotlinx.serialization.json.JsonPrimitive(entry.value)
+                    }
+                }
+                target.parentFile?.mkdirs()
+                val tmp = java.io.File(target.parentFile, "${target.name}.tmp")
+                tmp.writeText(kotlinx.serialization.json.JsonObject(map).toString())
+                if (!tmp.renameTo(target)) {
+                    target.writeText(tmp.readText())
+                    tmp.delete()
+                }
+            }
+        }
+    }
 
     private fun getRaw(key: String): Any? {
         val entry = store[key] ?: return null

@@ -1,7 +1,16 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import io.github.marckuku.listentime.ui.components.BrowsePillChip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,9 +58,12 @@ import io.github.marckuku.listentime.core.media.ListenRecord
 import io.github.marckuku.listentime.core.media.SongResume
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.library.LibraryViewModel
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.PlayingMarkSize
+import io.github.marckuku.listentime.ui.components.SelectAllButton
 import io.github.marckuku.listentime.ui.components.SelectionToolbar
 import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
 import io.github.marckuku.listentime.ui.components.ToolbarAction
@@ -61,7 +72,21 @@ import io.github.marckuku.listentime.ui.components.formatDate
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
-private enum class RecentFilter(val kind: ContentKind?) { All(null), Books(ContentKind.Episode), Music(ContentKind.Song) }
+private enum class RecentFilter(val kind: ContentKind?) { All(null), Books(ContentKind.Episode), Music(ContentKind.Song), Novels(ContentKind.Narration) }
+
+/**
+ * Keeps the order the page first showed, so starting a row does not move it out from under the finger. A row met for
+ * the first time still comes to the front; the saved history order is only picked up again on the next visit.
+ */
+private class RecentOrder {
+    private val shown = ArrayList<String>()
+
+    fun of(keys: List<String>): List<String> {
+        val fresh = keys.filterNot { it in shown }
+        if (fresh.isNotEmpty()) shown.addAll(0, fresh)
+        return shown.filter { it in keys }
+    }
+}
 
 /**
  * 最近播放: this device's history of both kinds, newest first. Tapping a row plays it from where it stopped; a long
@@ -85,7 +110,11 @@ fun RecentScreen(
     var selected by remember { mutableStateOf(emptySet<String>()) }
     val removed = stringResource(R.string.history_removed)
     val undo = stringResource(R.string.history_undo)
-    val rows = history.orEmpty().filter { filter.kind == null || it.kind == filter.kind }
+    val order = remember { RecentOrder() }
+    val current = history.orEmpty()
+    val latest = remember(current) { current.associateBy { "${it.kind.key}:${it.albumId}" } }
+    val orderedKeys = remember(current) { order.of(current.map { "${it.kind.key}:${it.albumId}" }) }
+    val rows = orderedKeys.mapNotNull(latest::get).filter { filter.kind == null || it.kind == filter.kind }
     val allSelected = rows.isNotEmpty() && rows.all { it.albumId in selected }
     val endSelection = {
         selecting = false
@@ -107,12 +136,14 @@ fun RecentScreen(
         selected = if (record.albumId in selected) selected - record.albumId else selected + record.albumId
     }
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         if (selecting) stringResource(R.string.history_selected, selected.size) else stringResource(R.string.library_recent),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
@@ -124,41 +155,46 @@ fun RecentScreen(
                 },
                 actions = {
                     if (selecting) {
-                        IconButton(onClick = {
+                        SelectAllButton(allSelected) {
                             selected = if (allSelected) emptySet() else rows.mapTo(HashSet()) { it.albumId }
-                        }) {
-                            Icon(XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all))
+                        }
+                    } else if (rows.isNotEmpty()) {
+                        IconButton(onClick = { selecting = true }) {
+                            Icon(XmIcons.Outlined.Checklist, stringResource(R.string.history_select))
                         }
                     }
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = XmLayout.PagePadding),
+                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .selectableGroup().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RecentFilter.entries.forEach { option ->
-                    FilterChip(
+                    BrowsePillChip(
+                        label = stringResource(option.label),
+                        modifier = Modifier.semantics { this.selected = option == filter },
                         selected = option == filter,
                         onClick = {
                             filter = option
                             endSelection()
                         },
-                        label = { Text(stringResource(option.label)) },
                     )
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).widthIn(max = XmLayout.ContentWidth).fillMaxWidth()) {
+            val list = rememberLazyListState()
             when {
                 history == null -> ListSkeleton(Modifier.fillMaxSize())
                 rows.isEmpty() -> Note(stringResource(R.string.library_recent_empty))
                 else -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = if (selecting) SelectionToolbarSpace else 0.dp),
+                    Modifier.fillMaxSize().softScrollEdges(list), state = list,
+                    contentPadding = PaddingValues(bottom = rememberBottomBarClearance(if (selecting) SelectionToolbarSpace else 0.dp)),
                 ) {
                     items(rows, key = { "${it.kind.key}:${it.albumId}" }) { record ->
                         RecentRow(
@@ -182,7 +218,7 @@ fun RecentScreen(
                 }
             }
             SelectionToolbar(selecting) {
-                ToolbarAction(R.string.history_remove, XmIcons.Outlined.Delete, selected.isNotEmpty(), deleteSelected)
+                ToolbarAction(R.string.history_remove, XmIcons.Outlined.Delete, selected.isNotEmpty(), inlineLabel = true, onClick = deleteSelected)
             }
             }
         }
@@ -193,6 +229,7 @@ private val RecentFilter.label: Int
     get() = when (this) {
         RecentFilter.All -> R.string.search_kind_all
         RecentFilter.Books -> R.string.tab_discover
+        RecentFilter.Novels -> R.string.recent_novels
         RecentFilter.Music -> R.string.tab_music
     }
 
@@ -216,8 +253,10 @@ private fun RecentRow(
         meta = if (song) formatDate(record.playedAtMs, locale)
         else joinMeta(progressText(record.positionMs, record.durationMs), formatDate(record.playedAtMs, locale)),
         onOpen = onClick,
-        modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+        modifier = if (selecting) Modifier.semantics { selected = checked } else Modifier,
+        roomy = !song,
         music = song,
+        novel = record.kind == ContentKind.Narration,
         highlighted = playing,
         kind = record.kind.takeIf { showKind },
         onLongClick = onLongClick,

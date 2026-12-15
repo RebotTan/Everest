@@ -1,10 +1,11 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,12 +35,19 @@ fun HotRankingScreen(viewModel: DiscoverViewModel, pageId: Int, onOpenAlbum: (St
     BrowsePage(title, onBack) {
         when {
             ranking != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                val edgeState = rememberLazyListState()
                 LazyColumn(
-                    Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = XmLayout.PagePadding),
+                    Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(edgeState), state = edgeState,
+                    contentPadding = PaddingValues(top = 4.dp, bottom = rememberBottomBarClearance()),
                 ) {
-                    itemsIndexed(ranking.section.albums, key = { _, album -> album.id }) { index, album ->
-                        RankRow(index + 1, album, ranking.section.stats[album.id], Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)) { onOpenAlbum(album.id) }
+                    val albums = ranking.section.albums
+                    itemsIndexed(albums, key = { _, album -> album.id }) { index, album ->
+                        Column(Modifier.fillMaxWidth()) {
+                            RankRow(index + 1, album, ranking.section.stats[album.id]) { onOpenAlbum(album.id) }
+                            if (index < albums.lastIndex) {
+                                MediaHairlineDivider(startIndent = RankRowDividerIndent)
+                            }
+                        }
                     }
                 }
             }

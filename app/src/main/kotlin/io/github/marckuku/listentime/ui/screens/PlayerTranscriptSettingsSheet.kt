@@ -56,6 +56,8 @@ import io.github.marckuku.listentime.core.speech.GlossaryPronoun
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.ModelError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsCard
 import io.github.marckuku.listentime.ui.components.SettingsDivider
 import io.github.marckuku.listentime.ui.components.SettingsRow
@@ -96,24 +98,17 @@ internal fun PlayerTranscriptSettingsSheet(
     val isRunning = episodeState is EpisodeTranscriptionState.Running
     val hasGenerated = episodeState is EpisodeTranscriptionState.Ready && episodeState.transcript.cues.isNotEmpty()
 
-    XmSheet(
-        onDismissRequest = onDismiss,
+    FloatingSheet(
+        onDismiss = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = XmLayout.PagePadding)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            SheetHeader(
-                title = stringResource(R.string.player_transcript_settings),
-                supporting = albumTitle.takeIf { it.isNotBlank() },
-            )
+        scrollable = true,
+        verticalSpacing = 14.dp,
+    ) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(R.string.player_transcript_settings),
+            supporting = albumTitle.takeIf { it.isNotBlank() },
+            onDismiss = dismiss,
+        )
 
             Surface(
                 shape = MaterialTheme.shapes.large,
@@ -198,7 +193,6 @@ internal fun PlayerTranscriptSettingsSheet(
                     onDelete = { speech.deleteModel() },
                 )
             }
-        }
     }
 }
 

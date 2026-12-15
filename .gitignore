@@ -49,5 +49,8 @@ AGENTS.md
 # Local design notes
 /docs/
 
+# Local UI harness & design specs
+/harness/
+
 # Reference sources checked against, never committed
 /reference/

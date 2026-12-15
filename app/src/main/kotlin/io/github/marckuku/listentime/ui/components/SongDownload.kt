@@ -2,38 +2,39 @@
 
 package io.github.marckuku.listentime.ui.components
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.download.DownloadTask
 import io.github.marckuku.listentime.core.media.MusicQuality
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.MusicItem
+import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.ui.screens.label
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -51,6 +52,7 @@ class SongDownloads(
 )
 
 val LocalSongDownloads = staticCompositionLocalOf<SongDownloads?> { null }
+private val DownloadEnqueueScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 /** [song]'s download, whatever its state; null when it was never queued. */
 fun List<DownloadTask>.songDownload(song: MusicItem): DownloadTask? =
@@ -66,39 +68,54 @@ internal fun SongDownloadSheet(song: MusicItem, onDismiss: () -> Unit) {
     val preferred by downloads.quality.collectAsStateWithLifecycle()
     val showMessage = rememberShowMessage()
     val queued = stringResource(R.string.downloads_queued)
-    val scope = rememberCoroutineScope()
-    val sheet = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    XmSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
-        Column(Modifier.fillMaxWidth().padding(bottom = XmLayout.ItemGap)) {
-            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { SheetHeader(stringResource(R.string.music_download_quality)) }
-            MusicQuality.entries.forEach { quality ->
-                ListItem(
-                    headlineContent = { Text(stringResource(quality.label)) },
-                    trailingContent = if (quality == preferred) {
-                        {
+    val scheme = MaterialTheme.colorScheme
+
+    FloatingSheet(onDismiss = onDismiss, verticalSpacing = 12.dp) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(R.string.music_download_quality),
+            supporting = song.title,
+            onDismiss = dismiss,
+        )
+        Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+            Column(Modifier.fillMaxWidth()) {
+                MusicQuality.entries.forEachIndexed { index, quality ->
+                    if (index > 0) MediaHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                    val isDefault = quality == preferred
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .quietClickable(role = Role.RadioButton) {
+                                dismiss()
+                                DownloadEnqueueScope.launch {
+                                    if (downloads.download(song, quality)) showMessage(queued)
+                                }
+                            }
+                            .heightIn(min = 50.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(quality.label),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                            fontWeight = if (isDefault) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isDefault) scheme.primary else scheme.onSurface,
+                        )
+                        if (isDefault) {
                             Text(
-                                stringResource(R.string.music_tag_default),
+                                text = stringResource(R.string.music_tag_default),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant,
                             )
                         }
-                    } else null,
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable(role = Role.RadioButton) {
-                        scope.launch {
-                            sheet.hide()
-                            if (!sheet.isVisible) {
-                                onDismiss()
-                                if (downloads.download(song, quality)) showMessage(queued)
-                            }
-                        }
-                    }.padding(horizontal = 8.dp),
-                )
+                        Icon(
+                            XmIcons.Outlined.Download,
+                            contentDescription = null,
+                            tint = if (isDefault) scheme.primary else scheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

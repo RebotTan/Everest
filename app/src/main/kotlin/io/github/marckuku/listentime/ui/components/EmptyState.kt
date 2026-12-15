@@ -1,6 +1,8 @@
 package io.github.marckuku.listentime.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +34,14 @@ fun EmptyState(
     detail: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    inList: Boolean = false,
 ) {
+    val dockHeight = LocalDockHeight.current
+    val viewport = if (!inList && dockHeight > 0.dp) {
+        Modifier.padding(bottom = dockHeight).verticalScroll(rememberScrollState())
+    } else Modifier
     Column(
-        modifier.fillMaxSize().padding(XmLayout.FormPadding),
+        modifier.fillMaxSize().then(viewport).padding(XmLayout.FormPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap, Alignment.CenterVertically),
     ) {

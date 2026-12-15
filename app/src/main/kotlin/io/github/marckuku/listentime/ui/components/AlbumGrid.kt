@@ -37,10 +37,17 @@ fun AlbumGrid(
         onLoadMore = onLoadMore)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
-            GridCells.Adaptive(112.dp), Modifier.widthIn(max = 960.dp).fillMaxSize(), grid,
-            contentPadding = PaddingValues(XmLayout.PagePadding),
+            GridCells.Adaptive(104.dp),
+            Modifier.widthIn(max = 960.dp).fillMaxSize().softScrollEdges(grid),
+            grid,
+            contentPadding = PaddingValues(
+                start = XmLayout.PagePadding,
+                end = XmLayout.PagePadding,
+                top = 8.dp,
+                bottom = rememberBottomBarClearance(),
+            ),
             horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-            verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap - 8.dp),
+            verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap - 6.dp),
         ) {
             items(albums, key = { it.id }) { AlbumCard(it, stats[it.id], Modifier.fillMaxWidth()) { onOpenAlbum(it.id) } }
             item(key = "footer", span = { GridItemSpan(maxLineSpan) }) { PagingFooter(loading, failed, hasMore, onRetry) }

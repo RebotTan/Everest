@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,15 +57,32 @@ internal fun AllAlbumsContent(
     BrowsePage(stringResource(R.string.browse_all_albums), onBack) {
         if (state.categories.isNotEmpty()) {
             Chips {
-                item { FilterChip(state.category == 0, { onSelect(0, null) }, { Text(stringResource(R.string.browse_category_all)) }) }
+                item {
+                    BrowsePillChip(
+                        label = stringResource(R.string.browse_category_all),
+                        selected = state.category == 0,
+                        onClick = { onSelect(0, null) },
+                        role = Role.Tab,
+                    )
+                }
                 items(state.categories, key = { it.id }) { category ->
-                    FilterChip(state.category == category.id, { onSelect(category.id, null) }, { Text(category.title, maxLines = 1) })
+                    BrowsePillChip(
+                        label = category.title,
+                        selected = state.category == category.id,
+                        onClick = { onSelect(category.id, null) },
+                        role = Role.Tab,
+                    )
                 }
             }
         }
         Chips {
             items(AlbumSorts, key = { it.first }) { (sort, label) ->
-                FilterChip(state.sort == sort, { onSelect(null, sort) }, { Text(stringResource(label), maxLines = 1) })
+                BrowsePillChip(
+                    label = stringResource(label),
+                    selected = state.sort == sort,
+                    onClick = { onSelect(null, sort) },
+                    role = Role.RadioButton,
+                )
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -86,7 +104,7 @@ internal fun AllAlbumsContent(
 @Composable
 private fun Chips(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )

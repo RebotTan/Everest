@@ -2,91 +2,99 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3Api
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.material3.Checkbox
+import io.github.marckuku.listentime.ui.components.*
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.book.BookReadAloudController
 import io.github.marckuku.listentime.book.SystemTtsEngineInfo
 import io.github.marckuku.listentime.book.SystemTtsVoiceInfo
 import io.github.marckuku.listentime.core.book.BookManager
+import io.github.marckuku.listentime.core.book.engine.HttpTtsLoginUiEngine
+import io.github.marckuku.listentime.core.book.engine.LoginUiRow
+import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
+import io.github.marckuku.listentime.core.book.store.SourceStateStore
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.ui.components.BrowsePage
-import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.SettingsCard
-import io.github.marckuku.listentime.ui.components.SettingsDivider
-import io.github.marckuku.listentime.ui.components.SettingsRow
+import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
- * Full-screen TTS & HTTP TTS engine manager navigated from Reading Settings.
+ * Full-screen TTS & HTTP TTS voice manager navigated from Reading Settings.
  */
 @Composable
 internal fun BookTtsSourcesScreen(
@@ -94,30 +102,118 @@ internal fun BookTtsSourcesScreen(
     readAloud: BookReadAloudController,
     onBack: () -> Unit,
 ) {
-    var showAddSheet by remember { mutableStateOf(false) }
+    val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val snackbar = LocalAppSnackbar.current
+    val scope = rememberCoroutineScope()
 
+    var showAddSheet by remember { mutableStateOf(false) }
+    var showOverflow by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    val search = rememberSaveable { mutableStateOf("") }
+    val visible = remember(httpSources, search.value) { filterVoices(httpSources, search.value) }
+    val ids = remember(visible) { visible.mapTo(linkedSetOf()) { it.id } }
+    val batch = rememberBatchSelection(ids, search.value)
+    val chosen = visible.filter { it.id in batch.keys }
+    var deleting by remember { mutableStateOf<List<HttpTtsSource>?>(null) }
     BrowsePage(
-        title = stringResource(R.string.book_tts_settings_title),
-        onBack = onBack,
+        title = if (batch.active) stringResource(R.string.history_selected, chosen.size) else stringResource(R.string.book_tts_settings_title),
+        selecting = batch.active,
+        onBack = { if (batch.active) batch.close() else onBack() },
         actions = {
+            BatchButton(batch, ids)
+            if (batch.active) return@BrowsePage
             IconButton(onClick = { showAddSheet = true }) {
                 Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
             }
+            if (httpSources.isNotEmpty()) {
+                Box {
+                    IconButton(onClick = { showOverflow = true }) {
+                        Icon(XmIcons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.book_tts_http_more))
+                    }
+                    XmMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
+                        XmMenuItem(
+                            text = stringResource(R.string.book_tts_http_export_all),
+                            icon = XmIcons.Outlined.ContentPaste,
+                            index = 0,
+                            count = 2,
+                            onClick = {
+                                showOverflow = false
+                                val json = bookManager.httpTtsStore.exportJson(httpSources)
+                                val cm = context.getSystemService(ClipboardManager::class.java)
+                                cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", json))
+                                scope.launch {
+                                    snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
+                                }
+                            },
+                        )
+                        XmMenuItem(
+                            text = stringResource(R.string.book_tts_http_clear_all),
+                            icon = XmIcons.Outlined.Delete,
+                            index = 1,
+                            count = 2,
+                            onClick = {
+                                showOverflow = false
+                                showClearConfirm = true
+                            },
+                        )
+                    }
+                }
+            }
         },
     ) {
-        BookTtsManagerBody(
-            bookManager = bookManager,
-            readAloud = readAloud,
-            showAddSheet = showAddSheet,
-            onDismissAddSheet = { showAddSheet = false },
-            onRequestAddSheet = { showAddSheet = true },
-            inSheet = false,
+        Box(Modifier.fillMaxSize()) {
+            BookTtsManagerBody(
+                bookManager = bookManager,
+                readAloud = readAloud,
+                showAddSheet = showAddSheet,
+                onDismissAddSheet = { showAddSheet = false },
+                onRequestAddSheet = { showAddSheet = true },
+                inSheet = false,
+                batch = batch,
+                search = search,
+            )
+            SelectionToolbar(batch.active) {
+                ToolbarAction(R.string.batch_copy, XmIcons.Outlined.ContentPaste, chosen.isNotEmpty()) {
+                    val cm = context.getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", bookManager.httpTtsStore.exportJson(chosen)))
+                    batch.close()
+                    scope.launch { snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied)) }
+                }
+                ToolbarAction(R.string.book_sources_delete, XmIcons.Outlined.Delete, chosen.isNotEmpty()) { deleting = chosen }
+            }
+        }
+    }
+    deleting?.let { targets ->
+        BatchConfirmation(stringResource(R.string.batch_delete_voices, targets.size), batchNames(targets.map { it.name }),
+            stringResource(R.string.book_sources_delete), onDismiss = { deleting = null }) {
+            deleting = null
+            batch.close()
+            scope.applyLocalBatch(snackbar, resources.getString(R.string.library_action_failed),
+                onSuccess = { readAloud.applySettingsChanged(requeueAudio = true) },
+            ) { bookManager.removeHttpTts(targets.mapTo(hashSetOf()) { it.id }) }
+        }
+    }
+
+    if (showClearConfirm) {
+        ClearAllHttpTtsDialog(
+            count = httpSources.size,
+            onConfirm = {
+                bookManager.clearHttpTts()
+                readAloud.applySettingsChanged(requeueAudio = true)
+                showClearConfirm = false
+            },
+            onDismiss = { showClearConfirm = false },
         )
     }
 }
 
 /**
- * Modal bottom-sheet wrapper of the same TTS & HTTP TTS manager so it opens cleanly on top of [BookReaderScreen].
+ * Floating modal bottom sheet for switching voices quickly inside [NarrationPlayer].
+ * Splits Network voices (HTTP TTS) and System voice into two swipeable tabs so HTTP TTS voices
+ * get the full sheet height and stay searchable even with dozens of imported voices.
  */
 @Composable
 internal fun BookTtsManagerSheet(
@@ -125,28 +221,144 @@ internal fun BookTtsManagerSheet(
     readAloud: BookReadAloudController,
     onDismiss: () -> Unit,
 ) {
+    val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val snackbar = LocalAppSnackbar.current
+    val scope = rememberCoroutineScope()
+
     var showAddSheet by remember { mutableStateOf(false) }
-    BookPanelSheet(onDismiss = onDismiss) {
-        BookCompactHeader(
+    var showOverflow by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    FloatingSheet(
+        onDismiss = onDismiss,
+        verticalSpacing = 12.dp,
+    ) { dismiss ->
+        FloatingSheetHeader(
             title = stringResource(R.string.book_tts_settings_title),
+            onDismiss = dismiss,
             action = {
                 IconButton(onClick = { showAddSheet = true }) {
                     Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
                 }
+                if (httpSources.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { showOverflow = true }) {
+                            Icon(XmIcons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.book_tts_http_more))
+                        }
+                        XmMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
+                            XmMenuItem(
+                                text = stringResource(R.string.book_tts_http_export_all),
+                                icon = XmIcons.Outlined.ContentPaste,
+                                index = 0,
+                                count = 2,
+                                onClick = {
+                                    showOverflow = false
+                                    val json = bookManager.httpTtsStore.exportJson(httpSources)
+                                    val cm = context.getSystemService(ClipboardManager::class.java)
+                                    cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", json))
+                                    scope.launch {
+                                        snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
+                                    }
+                                },
+                            )
+                            XmMenuItem(
+                                text = stringResource(R.string.book_tts_http_clear_all),
+                                icon = XmIcons.Outlined.Delete,
+                                index = 1,
+                                count = 2,
+                                onClick = {
+                                    showOverflow = false
+                                    showClearConfirm = true
+                                },
+                            )
+                        }
+                    }
+                }
             },
         )
-        Box(modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
-            BookTtsManagerBody(
-                bookManager = bookManager,
-                readAloud = readAloud,
-                showAddSheet = showAddSheet,
-                onDismissAddSheet = { showAddSheet = false },
-                onRequestAddSheet = { showAddSheet = true },
-                inSheet = true,
-            )
+
+        BookTtsManagerBody(
+            bookManager = bookManager,
+            readAloud = readAloud,
+            showAddSheet = showAddSheet,
+            onDismissAddSheet = { showAddSheet = false },
+            onRequestAddSheet = { showAddSheet = true },
+            inSheet = true,
+        )
+    }
+
+    if (showClearConfirm) {
+        ClearAllHttpTtsDialog(
+            count = httpSources.size,
+            onConfirm = {
+                bookManager.clearHttpTts()
+                readAloud.applySettingsChanged(requeueAudio = true)
+                showClearConfirm = false
+            },
+            onDismiss = { showClearConfirm = false },
+        )
+    }
+}
+
+@Composable
+private fun TtsModeSegmentedSwitch(
+    selected: TtsEngineType,
+    httpCount: Int,
+    onSelect: (TtsEngineType) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    val raised = sheetRaisedSurfaceColor()
+    val tabs = listOf(
+        TtsEngineType.Http to if (httpCount > 0) {
+            stringResource(R.string.book_tts_http_section_count, httpCount)
+        } else {
+            stringResource(R.string.narration_network_voice)
+        },
+        TtsEngineType.System to stringResource(R.string.book_tts_engine_system),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(palette.softSurface)
+            .selectableGroup()
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        tabs.forEach { (type, label) ->
+            val active = selected == type
+            val tabBg = animateUiColor(if (active) raised else raised.copy(alpha = 0f), "ttsTabBg")
+            val tabFg = animateUiColor(if (active) scheme.onSurface else scheme.onSurfaceVariant, "ttsTabFg")
+            val tabElev = animateUiDp(if (active) 1.dp else 0.dp, "ttsTabElev")
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 38.dp)
+                    .shadow(tabElev, CircleShape)
+                    .clip(CircleShape)
+                    .background(tabBg)
+                    .quietSelectable(selected = active, role = Role.Tab) { onSelect(type) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 13.5.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = tabFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
+
+private fun filterVoices(sources: List<HttpTtsSource>, query: String): List<HttpTtsSource> =
+    if (query.isBlank()) sources else sources.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
 @Composable
 private fun BookTtsManagerBody(
@@ -156,6 +368,8 @@ private fun BookTtsManagerBody(
     onDismissAddSheet: () -> Unit,
     onRequestAddSheet: () -> Unit,
     inSheet: Boolean,
+    batch: BatchSelection<Long>? = null,
+    search: MutableState<String>? = null,
 ) {
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
@@ -164,15 +378,28 @@ private fun BookTtsManagerBody(
     val snackbar = LocalAppSnackbar.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    val cardBg = if (inSheet) sheetRaisedSurfaceColor() else palette.cardSurface
+    val animated = rememberAnimationsEnabled()
+
+    val sheetPager = rememberPagerState(
+        initialPage = if (settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty()) 0 else 1,
+    ) { 2 }
+    val httpListState = rememberLazyListState()
 
     var systemEngines by remember { mutableStateOf<List<SystemTtsEngineInfo>>(emptyList()) }
     var systemVoices by remember { mutableStateOf<List<SystemTtsVoiceInfo>>(emptyList()) }
     var showEnginePicker by remember { mutableStateOf(false) }
     var showVoicePicker by remember { mutableStateOf(false) }
+    val queryState: MutableState<String> = search ?: rememberSaveable { mutableStateOf("") }
+    var httpSearchQuery by queryState
 
     var showUrlImport by remember { mutableStateOf(false) }
     var showPasteImport by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var configuringSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var pickingSpeakerSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var speakerRevision by remember { mutableIntStateOf(0) }
     var creatingNew by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<HttpTtsSource?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -184,8 +411,42 @@ private fun BookTtsManagerBody(
     LaunchedEffect(settings.ttsSystemEnginePkg) {
         systemVoices = readAloud.querySystemVoices(settings.ttsSystemEnginePkg)
     }
+    LaunchedEffect(httpSources.size) {
+        if (httpSources.size < 6 && httpSearchQuery.isNotEmpty()) {
+            httpSearchQuery = ""
+        }
+    }
     DisposableEffect(Unit) {
         onDispose { readAloud.stopPreview() }
+    }
+
+    fun switchToHttpTab() {
+        if (inSheet && sheetPager.currentPage != 0) {
+            scope.launch {
+                if (animated) sheetPager.animateScrollToPage(0) else sheetPager.scrollToPage(0)
+            }
+        }
+    }
+
+    fun handleImportSuccess(result: BookSourceImportResult) {
+        if (result.totalImported > 0) {
+            val currentSources = bookManager.httpTtsSources.value
+            val currentId = bookManager.readerSettings.value.ttsHttpSourceId
+            if (currentId == null || currentSources.none { it.id == currentId }) {
+                currentSources.firstOrNull()?.let { first ->
+                    bookManager.updateReaderSettings { it.copy(ttsHttpSourceId = first.id) }
+                }
+            }
+            switchToHttpTab()
+        }
+        scope.launch {
+            val msg = if (result.totalImported > 0) {
+                resources.getString(R.string.book_tts_http_import_done, result.totalImported, result.added, result.updated)
+            } else {
+                resources.getString(R.string.book_tts_http_import_none)
+            }
+            snackbar?.showSnackbar(msg)
+        }
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -200,14 +461,7 @@ private fun BookTtsManagerBody(
                 }
             }
             importing = false
-            res.onSuccess { r ->
-                val msg = if (r.totalImported > 0) {
-                    resources.getString(R.string.book_tts_http_import_done, r.totalImported, r.added, r.updated)
-                } else {
-                    resources.getString(R.string.book_tts_http_import_none)
-                }
-                snackbar?.showSnackbar(msg)
-            }.onFailure {
+            res.onSuccess(::handleImportSuccess).onFailure {
                 snackbar?.showSnackbar(resources.getString(R.string.book_sources_import_failed))
             }
         }
@@ -222,555 +476,646 @@ private fun BookTtsManagerBody(
         ?.displayName
         ?: settings.ttsSystemVoiceName.ifBlank { stringResource(R.string.book_tts_system_voice_default) }
 
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val isSystemActive = settings.ttsEngineType == TtsEngineType.System || httpSources.isEmpty()
+    val activeHttpId = remember(httpSources, settings.ttsHttpSourceId) {
+        httpSources.firstOrNull { it.id == settings.ttsHttpSourceId }?.id ?: httpSources.firstOrNull()?.id
+    }
+    val isSystemActive = settings.ttsEngineType == TtsEngineType.System || activeHttpId == null
+    val filteredHttpSources = remember(httpSources, httpSearchQuery) {
+        filterVoices(httpSources, httpSearchQuery)
+    }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = if (inSheet) 4.dp else 12.dp,
-            bottom = 24.dp + if (inSheet) 0.dp else navBottom,
-        ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        // Section 1: System TTS
-        item(key = "sys_header") {
-            Text(
-                text = stringResource(R.string.book_tts_engine_system),
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+    LaunchedEffect(inSheet) {
+        if (inSheet && settings.ttsEngineType == TtsEngineType.Http && activeHttpId != null) {
+            val idx = httpSources.indexOfFirst { it.id == activeHttpId }
+            if (idx > 2) {
+                httpListState.scrollToItem((idx - 1).coerceAtLeast(0))
+            }
         }
-        item(key = "sys_card") {
-            SettingsCard {
+    }
+
+    val dockHeight = LocalDockHeight.current
+    val showHttpSearch = httpSources.size >= 6
+
+    val systemGroupContent: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = splicedItemShape(0, 4),
+                color = cardBg,
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
+                        .quietClickable {
                             bookManager.updateReaderSettings { it.copy(ttsEngineType = TtsEngineType.System) }
                             readAloud.applySettingsChanged(requeueAudio = true)
                         }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .heightIn(min = 58.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    RadioButton(selected = isSystemActive, onClick = null)
-                    Spacer(Modifier.width(12.dp))
+                    SettingsToneBadge(icon = XmIcons.Outlined.Smartphone, tone = SettingsTone.Listen)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = stringResource(R.string.book_tts_engine_system),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = if (isSystemActive) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSystemActive) colors.primary else colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        val sysSummary = listOf(activeEngineLabel, activeVoiceLabel).joinToString(" · ")
                         Text(
-                            text = sysSummary,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = listOf(activeEngineLabel, activeVoiceLabel).joinToString(" · "),
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    TextButton(
-                        enabled = testingKey == null,
-                        onClick = {
-                            scope.launch {
-                                testingKey = "sys"
-                                val sample = resources.getString(R.string.book_tts_preview_sample)
-                                val r = readAloud.previewSystemTts(
-                                    sampleText = sample,
-                                    enginePkg = settings.ttsSystemEnginePkg,
-                                    voiceName = settings.ttsSystemVoiceName,
-                                )
-                                testingKey = null
-                                if (r.isFailure) {
-                                    snackbar?.showSnackbar(resources.getString(R.string.book_tts_preview_failed))
+                    if (testingKey == "sys") {
+                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        }
+                    } else {
+                        SettingsPillButton(
+                            label = stringResource(R.string.book_tts_preview),
+                            neutral = true,
+                            enabled = testingKey == null,
+                            onClick = {
+                                scope.launch {
+                                    testingKey = "sys"
+                                    val sample = resources.getString(R.string.book_tts_preview_sample)
+                                    val r = readAloud.previewSystemTts(
+                                        sampleText = sample,
+                                        enginePkg = settings.ttsSystemEnginePkg,
+                                        voiceName = settings.ttsSystemVoiceName,
+                                    )
+                                    testingKey = null
+                                    if (r.isFailure) {
+                                        snackbar?.showSnackbar(resources.getString(R.string.book_tts_preview_failed))
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    SettingsRadioDot(selected = isSystemActive)
+                }
+            }
+
+            TtsSystemOptionRow(
+                shape = splicedItemShape(1, 4),
+                cardBg = cardBg,
+                icon = XmIcons.Outlined.Tune,
+                title = stringResource(R.string.book_tts_system_engine),
+                value = activeEngineLabel,
+                onClick = { showEnginePicker = true },
+            )
+
+            TtsSystemOptionRow(
+                shape = splicedItemShape(2, 4),
+                cardBg = cardBg,
+                icon = XmIcons.Outlined.VolumeUp,
+                title = stringResource(R.string.book_tts_system_voice),
+                value = activeVoiceLabel,
+                onClick = { showVoicePicker = true },
+            )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = splicedItemShape(3, 4),
+                color = cardBg,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.book_tts_pitch),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.1f", settings.ttsPitch),
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = colors.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    ReaderSlider(
+                        label = stringResource(R.string.book_tts_pitch),
+                        value = settings.ttsPitch.coerceIn(0.5f, 2.0f),
+                        onValueChange = { raw ->
+                            val snapped = (raw * 10f).roundToInt() / 10f
+                            bookManager.updateReaderSettings { it.copy(ttsPitch = snapped) }
+                        },
+                        onValueChangeFinished = { readAloud.applySettingsChanged(requeueAudio = true) },
+                        valueRange = 0.5f..2.0f,
+                    )
+                }
+            }
+        }
+    }
+
+    if (inSheet) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TtsModeSegmentedSwitch(
+                selected = if (sheetPager.currentPage == 0) TtsEngineType.Http else TtsEngineType.System,
+                httpCount = httpSources.size,
+                onSelect = { target ->
+                    val page = if (target == TtsEngineType.Http) 0 else 1
+                    scope.launch {
+                        if (animated) sheetPager.animateScrollToPage(page) else sheetPager.scrollToPage(page)
+                    }
+                },
+            )
+            SettlingPager(
+                state = sheetPager,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                verticalAlignment = Alignment.Top,
+            ) { page ->
+                if (page == 0) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (showHttpSearch) {
+                            XmTextField(
+                                value = httpSearchQuery,
+                                onValueChange = { httpSearchQuery = it },
+                                placeholder = stringResource(R.string.book_tts_http_search),
+                                leadingIcon = XmIcons.Outlined.Search,
+                                imeAction = ImeAction.Search,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp),
+                            )
+                        }
+                        LazyColumn(
+                            state = httpListState,
+                            modifier = Modifier.fillMaxWidth().softPanelEdges(httpListState),
+                            contentPadding = PaddingValues(bottom = 4.dp),
+                        ) {
+                            if (importing) {
+                                item(key = "importing") {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                                    }
                                 }
                             }
-                        },
-                    ) {
-                        if (testingKey == "sys") {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text(stringResource(R.string.book_tts_preview))
+                            if (httpSources.isEmpty()) {
+                                item(key = "http_empty") {
+                                    HttpTtsEmptyCard(cardBg = cardBg, onAdd = onRequestAddSheet)
+                                }
+                            } else if (filteredHttpSources.isEmpty()) {
+                                item(key = "http_search_empty") {
+                                    HttpTtsSearchEmptyCard(cardBg = cardBg)
+                                }
+                            } else {
+                                itemsIndexed(
+                                    items = filteredHttpSources,
+                                    key = { _, item -> item.id },
+                                ) { index, source ->
+                                    val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
+                                    val key = "http:${source.id}"
+                                    val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
+                                        source.activeSpeaker()?.speakerName
+                                    }
+                                    HttpTtsVoiceRow(
+                                        source = source,
+                                        activeSpeakerName = activeSpeakerName,
+                                        shape = splicedItemShape(index, filteredHttpSources.size),
+                                        cardBg = cardBg,
+                                        selected = selected,
+                                        testing = testingKey == key,
+                                        testingBusy = testingKey != null,
+                                        onSelect = {
+                                            if (selected && source.hasSpeakers()) {
+                                                pickingSpeakerSource = source
+                                            } else if (selected && source.hasLoginConfig()) {
+                                                configuringSource = source
+                                            } else {
+                                                bookManager.updateReaderSettings {
+                                                    it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
+                                                }
+                                                readAloud.applySettingsChanged(requeueAudio = true)
+                                            }
+                                        },
+                                        onPreview = {
+                                            scope.launch {
+                                                testingKey = key
+                                                val sample = resources.getString(R.string.book_tts_preview_sample)
+                                                val r = readAloud.previewHttpTts(source, sample)
+                                                testingKey = null
+                                                r.onFailure { err ->
+                                                    val msg = err.message?.takeIf { it.isNotBlank() }
+                                                        ?: resources.getString(R.string.book_tts_preview_failed)
+                                                    snackbar?.showSnackbar(msg)
+                                                }
+                                            }
+                                        },
+                                        onPickSpeaker = if (source.hasSpeakers()) ({ pickingSpeakerSource = source }) else null,
+                                        onConfigure = if (source.hasLoginConfig()) ({ configuringSource = source }) else null,
+                                        onEdit = { editingSource = source },
+                                        onCopy = {
+                                            val json = bookManager.httpTtsStore.exportJson(listOf(source))
+                                            val cm = context.getSystemService(ClipboardManager::class.java)
+                                            cm?.setPrimaryClip(ClipData.newPlainText(source.name, json))
+                                            scope.launch {
+                                                snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
+                                            }
+                                        },
+                                        onDelete = { deleteTarget = source },
+                                        modifier = Modifier.padding(
+                                            bottom = if (index < filteredHttpSources.lastIndex) 2.5.dp else 0.dp,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-                SettingsDivider()
-                SettingsRow(
-                    title = stringResource(R.string.book_tts_system_engine),
-                    icon = XmIcons.Outlined.Smartphone,
-                    supporting = activeEngineLabel,
-                    onClick = { showEnginePicker = true },
-                )
-                SettingsDivider()
-                SettingsRow(
-                    title = stringResource(R.string.book_tts_system_voice),
-                    icon = XmIcons.Outlined.VolumeUp,
-                    supporting = activeVoiceLabel,
-                    onClick = { showVoicePicker = true },
-                )
-            }
-        }
-
-        // Section 2: HTTP TTS sources
-        item(key = "http_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(R.string.book_tts_http_section),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.onSurfaceVariant,
-                )
-                TextButton(onClick = onRequestAddSheet, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                    Icon(XmIcons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.book_tts_http_add))
-                }
-            }
-        }
-
-        if (importing) {
-            item(key = "importing") {
-                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                }
-            }
-        }
-
-        if (httpSources.isEmpty()) {
-            item(key = "http_empty") {
-                BookPanelCard(color = if (inSheet) colors.surface else colors.surfaceContainerLow) {
+                } else {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .verticalScroll(rememberScrollState()),
                     ) {
-                        Text(
-                            text = stringResource(R.string.book_tts_http_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                        FilledTonalButton(onClick = onRequestAddSheet) {
-                            Icon(XmIcons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.book_tts_http_add))
-                        }
+                        systemGroupContent()
                     }
                 }
             }
-        } else {
-            items(httpSources, key = { it.id }) { source ->
-                val selected = settings.ttsEngineType == TtsEngineType.Http &&
-                    (settings.ttsHttpSourceId == source.id || (settings.ttsHttpSourceId == null && httpSources.firstOrNull()?.id == source.id))
-                val key = "http:${source.id}"
-                BookPanelCard(
-                    color = if (selected) colors.primaryContainer.copy(alpha = 0.35f)
-                    else if (inSheet) colors.surface else colors.surfaceContainerLow,
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Row(
+        }
+    } else {
+        val managerList = rememberLazyListState()
+        LazyColumn(
+            state = managerList,
+            modifier = Modifier.fillMaxWidth().softScrollEdges(managerList),
+            contentPadding = PaddingValues(
+                start = XmLayout.PagePadding,
+                end = XmLayout.PagePadding,
+                top = 10.dp,
+                bottom = dockHeight + if (batch?.active == true) SelectionToolbarSpace else 24.dp,
+            ),
+        ) {
+            if (batch?.active != true) item(key = "sys_header") {
+                Text(
+                    text = stringResource(R.string.book_tts_engine_system),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 8.dp),
+                )
+            }
+            if (batch?.active != true) item(key = "sys_group") {
+                systemGroupContent()
+            }
+
+            item(key = "http_header") {
+                Text(
+                    text = if (httpSources.isEmpty()) {
+                        stringResource(R.string.book_tts_http_section)
+                    } else {
+                        stringResource(R.string.book_tts_http_section_count, httpSources.size)
+                    },
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp),
+                )
+            }
+            if (showHttpSearch && batch?.active != true) {
+                item(key = "http_search") {
+                    XmTextField(
+                        value = httpSearchQuery,
+                        onValueChange = { httpSearchQuery = it },
+                        placeholder = stringResource(R.string.book_tts_http_search),
+                        leadingIcon = XmIcons.Outlined.Search,
+                        imeAction = ImeAction.Search,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .padding(bottom = 10.dp),
+                    )
+                }
+            }
+            if (importing) {
+                item(key = "importing") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+            if (httpSources.isEmpty()) {
+                item(key = "http_empty") {
+                    HttpTtsEmptyCard(cardBg = cardBg, onAdd = onRequestAddSheet)
+                }
+            } else if (filteredHttpSources.isEmpty()) {
+                item(key = "http_search_empty") {
+                    HttpTtsSearchEmptyCard(cardBg = cardBg)
+                }
+            } else {
+                itemsIndexed(
+                    items = filteredHttpSources,
+                    key = { _, item -> item.id },
+                ) { index, source ->
+                    if (batch?.active == true) {
+                        val checked = source.id in batch.keys
+                        Row(Modifier.fillMaxWidth().padding(bottom = 2.5.dp)
+                            .background(cardBg, splicedItemShape(index, filteredHttpSources.size))
+                            .batchCheck(checked) { batch.toggle(source.id) }.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(source.name, Modifier.weight(1f))
+                            Checkbox(checked, null)
+                        }
+                        return@itemsIndexed
+                    }
+                    val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
+                    val key = "http:${source.id}"
+                    val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
+                        source.activeSpeaker()?.speakerName
+                    }
+                    HttpTtsVoiceRow(
+                        source = source,
+                        activeSpeakerName = activeSpeakerName,
+                        shape = splicedItemShape(index, filteredHttpSources.size),
+                        cardBg = cardBg,
+                        selected = selected,
+                        testing = testingKey == key,
+                        testingBusy = testingKey != null,
+                        onSelect = {
+                            if (selected && source.hasSpeakers()) {
+                                pickingSpeakerSource = source
+                            } else if (selected && source.hasLoginConfig()) {
+                                configuringSource = source
+                            } else {
                                 bookManager.updateReaderSettings {
                                     it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
                                 }
                                 readAloud.applySettingsChanged(requeueAudio = true)
                             }
-                            .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = source.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = source.url.substringBefore(',').trim(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(
-                            enabled = testingKey == null,
-                            onClick = {
-                                scope.launch {
-                                    testingKey = key
-                                    val sample = resources.getString(R.string.book_tts_preview_sample)
-                                    val r = readAloud.previewHttpTts(source, sample)
-                                    testingKey = null
-                                    r.onFailure { err ->
-                                        val msg = err.message?.takeIf { it.isNotBlank() }
-                                            ?: resources.getString(R.string.book_tts_preview_failed)
-                                        snackbar?.showSnackbar(msg)
-                                    }
+                        },
+                        onPreview = {
+                            scope.launch {
+                                testingKey = key
+                                val sample = resources.getString(R.string.book_tts_preview_sample)
+                                val r = readAloud.previewHttpTts(source, sample)
+                                testingKey = null
+                                r.onFailure { err ->
+                                    val msg = err.message?.takeIf { it.isNotBlank() }
+                                        ?: resources.getString(R.string.book_tts_preview_failed)
+                                    snackbar?.showSnackbar(msg)
                                 }
-                            },
-                        ) {
-                            if (testingKey == key) {
-                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    XmIcons.Outlined.PlayArrow,
-                                    contentDescription = stringResource(R.string.book_tts_preview),
-                                    tint = colors.primary,
-                                )
                             }
-                        }
-                        IconButton(onClick = { editingSource = source }) {
-                            Icon(
-                                XmIcons.Outlined.Edit,
-                                contentDescription = stringResource(R.string.book_tts_http_edit),
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        IconButton(onClick = { deleteTarget = source }) {
-                            Icon(
-                                XmIcons.Outlined.Delete,
-                                contentDescription = stringResource(R.string.book_sources_delete),
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+                        },
+                        onPickSpeaker = if (source.hasSpeakers()) ({ pickingSpeakerSource = source }) else null,
+                        onConfigure = if (source.hasLoginConfig()) ({ configuringSource = source }) else null,
+                        onEdit = { editingSource = source },
+                        onCopy = {
+                            val json = bookManager.httpTtsStore.exportJson(listOf(source))
+                            val cm = context.getSystemService(ClipboardManager::class.java)
+                            cm?.setPrimaryClip(ClipData.newPlainText(source.name, json))
+                            scope.launch {
+                                snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
+                            }
+                        },
+                        onDelete = { deleteTarget = source },
+                        modifier = Modifier.padding(
+                            bottom = if (index < filteredHttpSources.lastIndex) 2.5.dp else 0.dp,
+                        ),
+                    )
                 }
             }
         }
     }
 
-    // Add HTTP TTS action sheet (matches BookSourcesScreen's tonal tile sheet)
+    // Add HTTP TTS 2x2 action sheet
     if (showAddSheet) {
-        BookPanelSheet(onDismiss = onDismissAddSheet) {
-            BookCompactHeader(title = stringResource(R.string.book_tts_http_add))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                BookPanelCard(contentPadding = PaddingValues(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TtsImportTile(
-                            icon = XmIcons.Outlined.Edit,
-                            label = stringResource(R.string.book_tts_http_new),
-                            onClick = {
-                                onDismissAddSheet()
-                                creatingNew = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        TtsImportTile(
-                            icon = XmIcons.Outlined.FileOpen,
-                            label = stringResource(R.string.book_sources_import_file),
-                            onClick = {
-                                onDismissAddSheet()
-                                filePicker.launch(arrayOf("application/json", "text/*", "*/*"))
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        TtsImportTile(
-                            icon = XmIcons.Outlined.Link,
-                            label = stringResource(R.string.book_sources_import_url),
-                            onClick = {
-                                onDismissAddSheet()
-                                showUrlImport = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        TtsImportTile(
-                            icon = XmIcons.Outlined.ContentPaste,
-                            label = stringResource(R.string.book_sources_import_paste),
-                            onClick = {
-                                onDismissAddSheet()
-                                showPasteImport = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
+        AddHttpTtsActionSheet(
+            onNew = {
+                onDismissAddSheet()
+                creatingNew = true
+            },
+            onFileImport = {
+                onDismissAddSheet()
+                filePicker.launch(arrayOf("application/json", "text/*", "*/*"))
+            },
+            onUrlImport = {
+                onDismissAddSheet()
+                showUrlImport = true
+            },
+            onPasteImport = {
+                onDismissAddSheet()
+                showPasteImport = true
+            },
+            onDismiss = onDismissAddSheet,
+        )
     }
 
     // System Engine picker dialog
     if (showEnginePicker) {
-        XmAlertDialog(
-            onDismissRequest = { showEnginePicker = false },
-            title = { Text(stringResource(R.string.book_tts_system_engine)) },
-            text = {
-                Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                    val options = listOf(SystemTtsEngineInfo("", stringResource(R.string.book_tts_system_default))) + systemEngines
-                    options.forEach { eng ->
-                        val selected = settings.ttsSystemEnginePkg == eng.packageName
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        bookManager.updateReaderSettings {
-                                            it.copy(
-                                                ttsEngineType = TtsEngineType.System,
-                                                ttsSystemEnginePkg = eng.packageName,
-                                                ttsSystemVoiceName = "",
-                                            )
-                                        }
-                                        readAloud.applySettingsChanged(requeueAudio = true)
-                                        showEnginePicker = false
-                                    },
-                                )
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(eng.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            RadioButton(selected = selected, onClick = null)
-                        }
-                    }
-                }
+        val options = listOf(SystemTtsEngineInfo("", stringResource(R.string.book_tts_system_default))) + systemEngines
+        SettingsChoiceDialog(
+            title = stringResource(R.string.book_tts_system_engine),
+            options = options.map { eng ->
+                SettingsChoiceOption(
+                    value = eng.packageName,
+                    label = eng.label,
+                )
             },
-            confirmButton = {
-                TextButton(onClick = { showEnginePicker = false }) {
-                    Text(stringResource(R.string.action_cancel))
+            selected = settings.ttsSystemEnginePkg,
+            onSelect = { pkg ->
+                bookManager.updateReaderSettings {
+                    it.copy(
+                        ttsEngineType = TtsEngineType.System,
+                        ttsSystemEnginePkg = pkg,
+                        ttsSystemVoiceName = "",
+                    )
                 }
+                readAloud.applySettingsChanged(requeueAudio = true)
             },
+            onDismiss = { showEnginePicker = false },
         )
     }
 
-    // System Voice picker sheet (supports searching when an engine exposes many voices)
+    // System Voice picker dialog (unified XmAlertDialog to prevent nested bottom sheet issues)
     if (showVoicePicker) {
-        val searchState = rememberTextFieldState()
-        val query = searchState.text.toString().trim()
-        val filtered = remember(systemVoices, query) {
-            if (query.isEmpty()) systemVoices
-            else systemVoices.filter {
-                it.displayName.contains(query, ignoreCase = true) || it.localeTag.contains(query, ignoreCase = true)
-            }
-        }
-        BookPanelSheet(onDismiss = { showVoicePicker = false }) {
-            BookCompactHeader(title = stringResource(R.string.book_tts_system_voice))
-            if (systemVoices.size > 10) {
-                TextField(
-                    state = searchState,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    placeholder = { Text(stringResource(R.string.book_tts_search_voice)) },
-                    leadingIcon = { Icon(XmIcons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainerHigh,
-                        unfocusedContainerColor = colors.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                item(key = "default_voice") {
-                    val isDefault = settings.ttsSystemVoiceName.isBlank()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                bookManager.updateReaderSettings {
-                                    it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = "")
-                                }
-                                readAloud.applySettingsChanged(requeueAudio = true)
-                                showVoicePicker = false
-                            }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.book_tts_system_voice_default),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RadioButton(selected = isDefault, onClick = null)
+        SystemVoicePickerDialog(
+            voices = systemVoices,
+            selectedVoiceName = settings.ttsSystemVoiceName,
+            onSelect = { name ->
+                bookManager.updateReaderSettings {
+                    it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = name)
+                }
+                readAloud.applySettingsChanged(requeueAudio = true)
+                showVoicePicker = false
+            },
+            onDismiss = { showVoicePicker = false },
+        )
+    }
+
+    // HTTP TTS native speaker catalog picker (`speakersJson` / `emotionsJson`)
+    pickingSpeakerSource?.let { target ->
+        HttpTtsSpeakerPickerDialog(
+            source = target,
+            onPreviewSpeaker = { speaker ->
+                val sample = resources.getString(R.string.book_tts_preview_sample)
+                val r = readAloud.previewHttpTts(target, sample, speaker = speaker)
+                r.onFailure { err ->
+                    val msg = err.message?.takeIf { it.isNotBlank() }
+                        ?: resources.getString(R.string.book_tts_preview_failed)
+                    snackbar?.showSnackbar(msg)
+                }
+            },
+            onSelectSpeaker = { speaker ->
+                SourceStateStore.setSelectedToneId(target.getKey(), speaker.toneID)
+                speakerRevision++
+                bookManager.updateReaderSettings {
+                    it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
+                }
+                readAloud.applySettingsChanged(requeueAudio = true)
+                pickingSpeakerSource = null
+            },
+            onSelectEmotion = { tag ->
+                SourceStateStore.setSelectedEmotionTag(target.getKey(), tag)
+                speakerRevision++
+                if (bookManager.readerSettings.value.ttsEngineType == TtsEngineType.Http && activeHttpId == target.id) {
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                }
+            },
+            onDismiss = { pickingSpeakerSource = null },
+        )
+    }
+
+    // HTTP TTS loginUi voice & config dialog
+    configuringSource?.let { target ->
+        HttpTtsLoginUiDialog(
+            source = target,
+            onPreview = {
+                val sample = resources.getString(R.string.book_tts_preview_sample)
+                val r = readAloud.previewHttpTts(target, sample)
+                r.onFailure { err ->
+                    val msg = err.message?.takeIf { it.isNotBlank() }
+                        ?: resources.getString(R.string.book_tts_preview_failed)
+                    snackbar?.showSnackbar(msg)
+                }
+            },
+            onConfigChanged = { selectThis ->
+                if (selectThis) {
+                    bookManager.updateReaderSettings {
+                        it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
                     }
                 }
-                if (filtered.isEmpty()) {
-                    item(key = "no_voices") {
-                        Text(
-                            text = stringResource(R.string.book_tts_system_voice_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    }
-                } else {
-                    items(filtered, key = { it.name }) { voice ->
-                        val selected = settings.ttsSystemVoiceName == voice.name
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    bookManager.updateReaderSettings {
-                                        it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = voice.name)
-                                    }
-                                    readAloud.applySettingsChanged(requeueAudio = true)
-                                    showVoicePicker = false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = voice.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (voice.localeTag.isNotBlank()) {
-                                    Text(
-                                        text = voice.localeTag,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            RadioButton(selected = selected, onClick = null)
-                        }
-                    }
+                if (selectThis || (bookManager.readerSettings.value.ttsEngineType == TtsEngineType.Http && activeHttpId == target.id)) {
+                    readAloud.applySettingsChanged(requeueAudio = true)
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-        }
+            },
+            onDismiss = { configuringSource = null },
+        )
     }
 
     // Import from URL dialog
     if (showUrlImport) {
-        val urlState = rememberTextFieldState()
+        var urlText by remember { mutableStateOf("") }
         XmAlertDialog(
             onDismissRequest = { showUrlImport = false },
             title = { Text(stringResource(R.string.book_sources_import_url)) },
             text = {
-                TextField(
-                    state = urlState,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    placeholder = { Text(stringResource(R.string.book_tts_http_import_url_hint)) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainerHigh,
-                        unfocusedContainerColor = colors.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
+                XmTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it },
+                    placeholder = stringResource(R.string.book_tts_http_import_url_hint),
+                    keyboardType = KeyboardType.Uri,
+                    autoCorrect = false,
+                    imeAction = ImeAction.Done,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
-                TextButton(
-                    enabled = urlState.text.isNotBlank(),
+                SettingsPillButton(
+                    label = stringResource(R.string.book_tts_import),
+                    primary = true,
+                    enabled = urlText.isNotBlank(),
                     onClick = {
-                        val url = urlState.text.toString().trim()
+                        val url = urlText.trim()
                         showUrlImport = false
                         scope.launch {
                             importing = true
                             val res = bookManager.importHttpTtsFromUrl(url)
                             importing = false
-                            res.onSuccess { r ->
-                                val msg = if (r.totalImported > 0) {
-                                    resources.getString(R.string.book_tts_http_import_done, r.totalImported, r.added, r.updated)
-                                } else {
-                                    resources.getString(R.string.book_tts_http_import_none)
-                                }
-                                snackbar?.showSnackbar(msg)
-                            }.onFailure {
+                            res.onSuccess(::handleImportSuccess).onFailure {
                                 snackbar?.showSnackbar(resources.getString(R.string.book_sources_import_failed))
                             }
                         }
                     },
-                ) {
-                    Text(stringResource(R.string.book_tts_import))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showUrlImport = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showUrlImport = false },
+                )
             },
         )
     }
 
     // Import from pasted JSON dialog
     if (showPasteImport) {
-        val pasteState = rememberTextFieldState()
+        var pasteText by remember { mutableStateOf("") }
         XmAlertDialog(
             onDismissRequest = { showPasteImport = false },
             title = { Text(stringResource(R.string.book_sources_import_paste)) },
             text = {
-                TextField(
-                    state = pasteState,
-                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 8),
-                    placeholder = { Text(stringResource(R.string.book_tts_http_import_paste_hint)) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainerHigh,
-                        unfocusedContainerColor = colors.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
+                XmTextField(
+                    value = pasteText,
+                    onValueChange = { pasteText = it },
+                    placeholder = stringResource(R.string.book_tts_http_import_paste_hint),
+                    minLines = 4,
+                    maxLines = 8,
+                    autoCorrect = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
-                TextButton(
-                    enabled = pasteState.text.isNotBlank(),
+                SettingsPillButton(
+                    label = stringResource(R.string.book_tts_import),
+                    primary = true,
+                    enabled = pasteText.isNotBlank(),
                     onClick = {
-                        val raw = pasteState.text.toString()
+                        val raw = pasteText
                         showPasteImport = false
                         scope.launch {
-                            val res = runCatching { bookManager.importHttpTtsFromText(raw) }
-                            res.onSuccess { r ->
-                                val msg = if (r.totalImported > 0) {
-                                    resources.getString(R.string.book_tts_http_import_done, r.totalImported, r.added, r.updated)
-                                } else {
-                                    resources.getString(R.string.book_tts_http_import_none)
-                                }
-                                snackbar?.showSnackbar(msg)
-                            }.onFailure {
+                            importing = true
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { bookManager.importHttpTtsFromText(raw) }
+                            }
+                            importing = false
+                            res.onSuccess(::handleImportSuccess).onFailure {
                                 snackbar?.showSnackbar(resources.getString(R.string.book_sources_import_failed))
                             }
                         }
                     },
-                ) {
-                    Text(stringResource(R.string.book_tts_import))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showPasteImport = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showPasteImport = false },
+                )
             },
         )
     }
@@ -790,13 +1135,24 @@ private fun BookTtsManagerBody(
             } else {
                 null
             },
+            onPreview = { draft ->
+                val sample = resources.getString(R.string.book_tts_preview_sample)
+                val r = readAloud.previewHttpTts(draft, sample)
+                r.onFailure { err ->
+                    val msg = err.message?.takeIf { it.isNotBlank() }
+                        ?: resources.getString(R.string.book_tts_preview_failed)
+                    snackbar?.showSnackbar(msg)
+                }
+            },
             onSave = { updated ->
                 val saved = bookManager.saveHttpTts(updated)
-                if (settings.ttsHttpSourceId == null) {
+                val curId = bookManager.readerSettings.value.ttsHttpSourceId
+                if (curId == null || bookManager.httpTtsSources.value.none { it.id == curId }) {
                     bookManager.updateReaderSettings { it.copy(ttsHttpSourceId = saved.id) }
-                } else if (settings.ttsHttpSourceId == saved.id && settings.ttsEngineType == TtsEngineType.Http) {
+                } else if (curId == saved.id && bookManager.readerSettings.value.ttsEngineType == TtsEngineType.Http) {
                     readAloud.applySettingsChanged(requeueAudio = true)
                 }
+                switchToHttpTab()
                 creatingNew = false
                 editingSource = null
             },
@@ -814,160 +1170,1255 @@ private fun BookTtsManagerBody(
             title = { Text(stringResource(R.string.book_sources_delete)) },
             text = { Text(stringResource(R.string.book_tts_http_delete_confirm, target.name)) },
             confirmButton = {
-                TextButton(
+                SettingsPillButton(
+                    label = stringResource(R.string.book_sources_delete),
+                    danger = true,
                     onClick = {
                         bookManager.removeHttpTts(target.id)
                         readAloud.applySettingsChanged(requeueAudio = true)
                         deleteTarget = null
                     },
-                ) {
-                    Text(stringResource(R.string.book_sources_delete), color = colors.error)
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { deleteTarget = null },
+                )
             },
         )
     }
 }
 
 @Composable
-private fun TtsImportTile(
-    icon: ImageVector,
-    label: String,
+private fun TtsSystemOptionRow(
+    shape: Shape,
+    cardBg: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    value: String,
     onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = cardBg,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .quietClickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsToneBadge(icon = icon, tone = SettingsTone.Neutral)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = value,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = XmIcons.Outlined.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HttpTtsVoiceRow(
+    source: HttpTtsSource,
+    activeSpeakerName: String?,
+    shape: Shape,
+    cardBg: Color,
+    selected: Boolean,
+    testing: Boolean,
+    testingBusy: Boolean,
+    onSelect: () -> Unit,
+    onPreview: () -> Unit,
+    onPickSpeaker: (() -> Unit)?,
+    onConfigure: (() -> Unit)?,
+    onEdit: () -> Unit,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .background(colors.surfaceContainer)
-            .clickable(onClick = onClick)
-            .heightIn(min = 58.dp)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    var showMenu by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = cardBg,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .quietSelectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+                .heightIn(min = 56.dp)
+                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SettingsRadioDot(selected = selected)
+            Spacer(Modifier.width(2.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = source.name,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) scheme.primary else scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!activeSpeakerName.isNullOrBlank()) {
+                    Text(
+                        text = stringResource(R.string.book_tts_http_speaker_summary, activeSpeakerName),
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            val actionBg = animateUiColor(if (selected) scheme.primaryContainer else palette.softSurface, "ttsActBg")
+            val actionFg = animateUiColor(if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant, "ttsActFg")
+            if (onPickSpeaker != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(actionBg)
+                        .quietClickable(role = Role.Button, onClick = onPickSpeaker),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = XmIcons.Outlined.RecordVoiceOver,
+                        contentDescription = stringResource(R.string.book_tts_http_pick_speaker),
+                        modifier = Modifier.size(18.dp),
+                        tint = actionFg,
+                    )
+                }
+            }
+            if (onConfigure != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(actionBg)
+                        .quietClickable(role = Role.Button, onClick = onConfigure),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = XmIcons.Outlined.Tune,
+                        contentDescription = stringResource(R.string.book_tts_http_config),
+                        modifier = Modifier.size(18.dp),
+                        tint = actionFg,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(actionBg)
+                    .quietClickable(enabled = !testingBusy, role = Role.Button, onClick = onPreview),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (testing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = if (selected) scheme.onPrimaryContainer else scheme.primary,
+                    )
+                } else {
+                    Icon(
+                        imageVector = XmIcons.Outlined.PlayArrow,
+                        contentDescription = stringResource(R.string.book_tts_preview),
+                        modifier = Modifier.size(18.dp),
+                        tint = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .quietClickable(role = Role.Button) { showMenu = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = XmIcons.Outlined.MoreHoriz,
+                        contentDescription = stringResource(R.string.book_tts_http_more),
+                        modifier = Modifier.size(20.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
+                val menuCount = 3 + (if (onPickSpeaker != null) 1 else 0) + (if (onConfigure != null) 1 else 0)
+                var menuIdx = 0
+                XmMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    if (onPickSpeaker != null) {
+                        XmMenuItem(
+                            text = stringResource(R.string.book_tts_http_pick_speaker),
+                            icon = XmIcons.Outlined.RecordVoiceOver,
+                            index = menuIdx++,
+                            count = menuCount,
+                            onClick = {
+                                showMenu = false
+                                onPickSpeaker()
+                            },
+                        )
+                    }
+                    if (onConfigure != null) {
+                        XmMenuItem(
+                            text = stringResource(R.string.book_tts_http_config),
+                            icon = XmIcons.Outlined.Tune,
+                            index = menuIdx++,
+                            count = menuCount,
+                            onClick = {
+                                showMenu = false
+                                onConfigure()
+                            },
+                        )
+                    }
+                    XmMenuItem(
+                        text = stringResource(R.string.book_tts_http_edit),
+                        icon = XmIcons.Outlined.Edit,
+                        index = menuIdx++,
+                        count = menuCount,
+                        onClick = {
+                            showMenu = false
+                            onEdit()
+                        },
+                    )
+                    XmMenuItem(
+                        text = stringResource(R.string.book_tts_http_copy_config),
+                        icon = XmIcons.Outlined.ContentPaste,
+                        index = menuIdx++,
+                        count = menuCount,
+                        onClick = {
+                            showMenu = false
+                            onCopy()
+                        },
+                    )
+                    XmMenuItem(
+                        text = stringResource(R.string.book_sources_delete),
+                        icon = XmIcons.Outlined.Delete,
+                        index = menuIdx,
+                        count = menuCount,
+                        onClick = {
+                            showMenu = false
+                            onDelete()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddHttpTtsActionSheet(
+    onNew: () -> Unit,
+    onFileImport: () -> Unit,
+    onUrlImport: () -> Unit,
+    onPasteImport: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.book_tts_http_add)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BookActionTile(
+                        icon = XmIcons.Outlined.Edit,
+                        label = stringResource(R.string.book_tts_http_new),
+                        onClick = onNew,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BookActionTile(
+                        icon = XmIcons.Outlined.FileOpen,
+                        label = stringResource(R.string.book_sources_import_file),
+                        onClick = onFileImport,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BookActionTile(
+                        icon = XmIcons.Outlined.Link,
+                        label = stringResource(R.string.book_sources_import_url),
+                        onClick = onUrlImport,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BookActionTile(
+                        icon = XmIcons.Outlined.ContentPaste,
+                        label = stringResource(R.string.book_sources_import_paste),
+                        onClick = onPasteImport,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+@Composable
+private fun HttpTtsSpeakerPickerDialog(
+    source: HttpTtsSource,
+    onPreviewSpeaker: suspend (HttpTtsSpeaker) -> Unit,
+    onSelectSpeaker: (HttpTtsSpeaker) -> Unit,
+    onSelectEmotion: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    val scope = rememberCoroutineScope()
+
+    val speakers = source.speakers
+    val groups = remember(speakers) {
+        speakers.mapNotNull { it.groupName?.takeIf { g -> g.isNotBlank() } }.distinct()
+    }
+    var selectedGroup by remember(source.id) { mutableStateOf<String?>(null) }
+    var query by remember(source.id) { mutableStateOf("") }
+    var testingToneId by remember(source.id) { mutableStateOf<String?>(null) }
+    var selectedEmotion by remember(source.id) {
+        mutableStateOf(SourceStateStore.getSelectedEmotionTag(source.getKey()))
+    }
+
+    val activeToneId = remember(source.id, speakers) { source.activeSpeaker()?.toneID }
+    val filtered = remember(speakers, selectedGroup, query) {
+        val q = query.trim()
+        speakers.filter { sp ->
+            val groupMatch = selectedGroup == null || sp.groupName == selectedGroup
+            val textMatch = q.isEmpty() ||
+                sp.speakerName.contains(q, ignoreCase = true) ||
+                sp.toneID.contains(q, ignoreCase = true) ||
+                sp.groupName.orEmpty().contains(q, ignoreCase = true) ||
+                sp.tags.any { it.contains(q, ignoreCase = true) }
+            groupMatch && textMatch
+        }
+    }
+
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (speakers.size > 6) {
+                    XmTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.book_tts_http_search),
+                        leadingIcon = XmIcons.Outlined.Search,
+                        imeAction = ImeAction.Search,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (groups.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SpeakerFilterChip(
+                            label = stringResource(R.string.book_tts_http_speaker_all),
+                            selected = selectedGroup == null,
+                            onClick = { selectedGroup = null },
+                        )
+                        groups.forEach { grp ->
+                            SpeakerFilterChip(
+                                label = grp,
+                                selected = selectedGroup == grp,
+                                onClick = { selectedGroup = grp },
+                            )
+                        }
+                    }
+                }
+                if (source.emotions.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SpeakerFilterChip(
+                            label = stringResource(R.string.book_tts_http_emotion_default),
+                            selected = selectedEmotion.isNullOrBlank(),
+                            onClick = {
+                                selectedEmotion = null
+                                onSelectEmotion(null)
+                            },
+                        )
+                        source.emotions.forEach { emo ->
+                            SpeakerFilterChip(
+                                label = emo.emotionName,
+                                selected = selectedEmotion == emo.emotionTag,
+                                onClick = {
+                                    selectedEmotion = emo.emotionTag
+                                    onSelectEmotion(emo.emotionTag)
+                                },
+                            )
+                        }
+                    }
+                }
+                val edgeState = rememberLazyListState()
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp).softPanelEdges(edgeState), state = edgeState,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    if (filtered.isEmpty()) {
+                        item(key = "__speaker_empty__") {
+                            Text(
+                                text = stringResource(R.string.book_tts_http_search_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = filtered,
+                            key = { idx, sp -> "sp:$idx:${sp.toneID}" },
+                        ) { _, sp ->
+                            val isSelected = sp.toneID == activeToneId
+                            val isTesting = testingToneId == sp.toneID
+                            val meta = buildList {
+                                sp.groupName?.takeIf { it.isNotBlank() }?.let(::add)
+                                addAll(sp.tags)
+                            }.distinct().joinToString(" · ")
+                            val rowBg = if (isSelected) {
+                                scheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                palette.cardSurface
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(rowBg)
+                                    .quietSelectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        onClick = { onSelectSpeaker(sp) },
+                                    )
+                                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsRadioDot(selected = isSelected)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = sp.speakerName,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isSelected) scheme.primary else scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (meta.isNotBlank()) {
+                                        Text(
+                                            text = meta,
+                                            fontSize = 12.sp,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                val previewBg = animateUiColor(
+                                    if (isSelected) scheme.primaryContainer else palette.softSurface,
+                                    "ttsSpeakerPreviewBg",
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(previewBg)
+                                        .quietClickable(enabled = testingToneId == null, role = Role.Button) {
+                                            scope.launch {
+                                                testingToneId = sp.toneID
+                                                onPreviewSpeaker(sp)
+                                                testingToneId = null
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isTesting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(15.dp),
+                                            strokeWidth = 2.dp,
+                                            color = scheme.primary,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = XmIcons.Outlined.PlayArrow,
+                                            contentDescription = stringResource(R.string.book_tts_preview),
+                                            modifier = Modifier.size(17.dp),
+                                            tint = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+@Composable
+private fun SpeakerFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    Surface(
+        shape = CircleShape,
+        color = if (selected) scheme.primary else palette.cardSurface,
+        contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+        modifier = Modifier.quietSelectable(selected = selected, role = Role.Tab, onClick = onClick),
+    ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = colors.onSurfaceVariant,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
         )
     }
+}
+
+@Composable
+private fun SystemVoicePickerDialog(
+    voices: List<SystemTtsVoiceInfo>,
+    selectedVoiceName: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(voices, query) {
+        val q = query.trim()
+        if (q.isEmpty()) voices
+        else voices.filter {
+            it.displayName.contains(q, ignoreCase = true) || it.localeTag.contains(q, ignoreCase = true)
+        }
+    }
+
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.book_tts_system_voice)) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (voices.size > 6) {
+                    XmTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.book_tts_search_voice),
+                        leadingIcon = XmIcons.Outlined.Search,
+                        imeAction = ImeAction.Search,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val edgeState = rememberLazyListState()
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp).softPanelEdges(edgeState), state = edgeState,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    if (query.isBlank()) {
+                        item(key = "__default_voice__") {
+                            SettingsChoiceRow(
+                                label = stringResource(R.string.book_tts_system_voice_default),
+                                selected = selectedVoiceName.isBlank(),
+                                onClick = { onSelect("") },
+                            )
+                        }
+                    }
+                    if (filtered.isEmpty()) {
+                        item(key = "__no_voices__") {
+                            Text(
+                                text = stringResource(R.string.book_tts_system_voice_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = filtered,
+                            key = { idx, voice -> "voice:$idx:${voice.name}" },
+                        ) { _, voice ->
+                            SettingsChoiceRow(
+                                label = voice.displayName,
+                                supporting = voice.localeTag.takeIf { it.isNotBlank() },
+                                selected = selectedVoiceName == voice.name,
+                                onClick = { onSelect(voice.name) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HttpTtsLoginUiDialog(
+    source: HttpTtsSource,
+    onPreview: suspend () -> Unit,
+    onConfigChanged: (selectThis: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+
+    var loading by remember(source.id) { mutableStateOf(true) }
+    var busy by remember(source.id) { mutableStateOf(false) }
+    var rows by remember(source.id) { mutableStateOf<List<LoginUiRow>>(emptyList()) }
+    var values by remember(source.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var statusMessage by remember(source.id) { mutableStateOf<String?>(null) }
+    var statusError by remember(source.id) { mutableStateOf(false) }
+    var hasDirtyAction by remember(source.id) { mutableStateOf(false) }
+
+    suspend fun reloadForm(keepStatus: Boolean = false) {
+        val res = HttpTtsLoginUiEngine.loadForm(source)
+        res.onSuccess { form ->
+            rows = form.rows
+            values = form.values
+            if (!keepStatus && !form.toastMessage.isNullOrBlank()) {
+                statusMessage = form.toastMessage
+                statusError = false
+            }
+        }.onFailure { err ->
+            statusMessage = err.message?.takeIf { it.isNotBlank() }
+                ?: resources.getString(R.string.book_tts_http_config_failed)
+            statusError = true
+        }
+        loading = false
+    }
+
+    LaunchedEffect(source.id) {
+        loading = true
+        reloadForm(keepStatus = false)
+    }
+
+    fun triggerRowAction(row: LoginUiRow, updatedValues: Map<String, String>) {
+        if (busy) return
+        scope.launch {
+            busy = true
+            val outcome = HttpTtsLoginUiEngine.runRowAction(source, row, updatedValues)
+            if (outcome.ok) {
+                hasDirtyAction = true
+                if (!outcome.toastMessage.isNullOrBlank()) {
+                    statusMessage = outcome.toastMessage
+                    statusError = false
+                }
+                reloadForm(keepStatus = !outcome.toastMessage.isNullOrBlank())
+                onConfigChanged(false)
+            } else {
+                statusMessage = outcome.toastMessage ?: outcome.errorMessage
+                    ?: resources.getString(R.string.book_tts_http_config_failed)
+                statusError = true
+            }
+            busy = false
+        }
+    }
+
+    val groupedBlocks = remember(rows) { groupLoginUiBlocks(rows) }
+
+    XmAlertDialog(
+        onDismissRequest = {
+            if (hasDirtyAction) onConfigChanged(false)
+            onDismiss()
+        },
+        title = { Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (!statusMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (statusError) palette.dangerSoft else scheme.primaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = statusMessage.orEmpty(),
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = if (statusError) scheme.error else scheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                if (loading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    }
+                } else if (rows.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.book_tts_http_config_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        groupedBlocks.forEach { block ->
+                            when (block) {
+                                is LoginUiBlock.ButtonGroup -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        block.items.forEach { (row, weight) ->
+                                            Surface(
+                                                modifier = Modifier
+                                                    .weight(weight)
+                                                    .heightIn(min = 40.dp)
+                                                    .quietClickable(enabled = !busy, role = Role.Button) {
+                                                        triggerRowAction(row, values)
+                                                    },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = palette.cardSurface,
+                                                contentColor = scheme.onSurface,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = row.label,
+                                                        fontSize = 13.sp,
+                                                        lineHeight = 17.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        textAlign = TextAlign.Center,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                is LoginUiBlock.Single -> {
+                                    val row = block.row
+                                    when (row.type) {
+                                        "select" -> {
+                                            val current = values[row.name] ?: row.defaultValue ?: row.chars.firstOrNull().orEmpty()
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = row.label,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = scheme.onSurfaceVariant,
+                                                )
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    row.chars.forEach { option ->
+                                                        val active = current == option
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = if (active) scheme.primary else palette.cardSurface,
+                                                            contentColor = if (active) scheme.onPrimary else scheme.onSurface,
+                                                            modifier = Modifier.quietSelectable(
+                                                                selected = active,
+                                                                enabled = !busy,
+                                                                role = Role.RadioButton,
+                                                            ) {
+                                                                val next = LinkedHashMap(values).apply { put(row.name, option) }
+                                                                values = next
+                                                                hasDirtyAction = true
+                                                                if (!row.action.isNullOrBlank()) {
+                                                                    triggerRowAction(row, next)
+                                                                }
+                                                            },
+                                                        ) {
+                                                            Text(
+                                                                text = option,
+                                                                fontSize = 12.5.sp,
+                                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        "toggle" -> {
+                                            val chars = row.chars.ifEmpty { listOf("false", "true") }
+                                            val current = values[row.name] ?: row.defaultValue ?: chars.first()
+                                            val checked = if (chars.size >= 2) current == chars[1] else current.equals("true", true)
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = palette.cardSurface,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 48.dp)
+                                                        .quietToggleable(
+                                                            value = checked,
+                                                            enabled = !busy,
+                                                            role = Role.Switch,
+                                                        ) { nextChecked ->
+                                                            val nextVal = if (chars.size >= 2) {
+                                                                if (nextChecked) chars[1] else chars[0]
+                                                            } else {
+                                                                nextChecked.toString()
+                                                            }
+                                                            val next = LinkedHashMap(values).apply { put(row.name, nextVal) }
+                                                            values = next
+                                                            hasDirtyAction = true
+                                                            if (!row.action.isNullOrBlank()) {
+                                                                triggerRowAction(row, next)
+                                                            }
+                                                        }
+                                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Text(
+                                                        text = row.label,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    XmSwitch(checked = checked, onCheckedChange = null)
+                                                }
+                                            }
+                                        }
+                                        else -> {
+                                            val current = values[row.name].orEmpty()
+                                            XmTextField(
+                                                value = current,
+                                                onValueChange = { updated ->
+                                                    values = LinkedHashMap(values).apply { put(row.name, updated) }
+                                                },
+                                                label = row.label,
+                                                visualTransformation = if (row.type == "password") {
+                                                    PasswordVisualTransformation()
+                                                } else {
+                                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                                },
+                                                autoCorrect = false,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsPillButton(
+                    label = stringResource(R.string.book_tts_preview),
+                    neutral = true,
+                    enabled = !busy && !loading,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            onPreview()
+                            busy = false
+                        }
+                    },
+                )
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    neutral = true,
+                    onClick = {
+                        if (hasDirtyAction) onConfigChanged(false)
+                        onDismiss()
+                    },
+                )
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.book_preset_save),
+                primary = true,
+                enabled = !busy && !loading,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        val outcome = HttpTtsLoginUiEngine.saveAndLogin(source, values)
+                        busy = false
+                        if (outcome.ok) {
+                            onConfigChanged(true)
+                            onDismiss()
+                        } else {
+                            statusMessage = outcome.toastMessage ?: outcome.errorMessage
+                                ?: resources.getString(R.string.book_tts_http_config_failed)
+                            statusError = true
+                        }
+                    }
+                },
+            )
+        },
+    )
+}
+
+private sealed interface LoginUiBlock {
+    data class Single(val row: LoginUiRow) : LoginUiBlock
+    data class ButtonGroup(val items: List<Pair<LoginUiRow, Float>>) : LoginUiBlock
+}
+
+private fun groupLoginUiBlocks(rows: List<LoginUiRow>): List<LoginUiBlock> {
+    val result = ArrayList<LoginUiBlock>()
+    val pending = ArrayList<Pair<LoginUiRow, Float>>()
+    var rowSum = 0f
+
+    fun flushButtons() {
+        if (pending.isNotEmpty()) {
+            result.add(LoginUiBlock.ButtonGroup(pending.toList()))
+            pending.clear()
+            rowSum = 0f
+        }
+    }
+
+    for (row in rows) {
+        if (row.type == "button") {
+            val pct = row.flexBasisPercent
+            val fraction = when {
+                pct <= 0f -> 0.5f
+                pct >= 0.8f -> 1f
+                else -> pct.coerceIn(0.2f, 1f)
+            }
+            if (pending.isNotEmpty() && rowSum + fraction > 1.05f) {
+                flushButtons()
+            }
+            pending.add(row to fraction)
+            rowSum += fraction
+            if (rowSum >= 0.92f) {
+                flushButtons()
+            }
+        } else {
+            flushButtons()
+            result.add(LoginUiBlock.Single(row))
+        }
+    }
+    flushButtons()
+    return result
+}
+
+@Composable
+private fun ClearAllHttpTtsDialog(
+    count: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.book_tts_http_clear_all)) },
+        text = { Text(stringResource(R.string.book_tts_http_clear_confirm, count)) },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.book_sources_delete),
+                danger = true,
+                onClick = onConfirm,
+            )
+        },
+        dismissButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @Composable
 private fun HttpTtsEditorSheet(
     initial: HttpTtsSource?,
     onCopyJson: (() -> Unit)?,
+    onPreview: suspend (HttpTtsSource) -> Unit,
     onSave: (HttpTtsSource) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val nameState = rememberTextFieldState(initial?.name.orEmpty())
-    val urlState = rememberTextFieldState(initial?.url.orEmpty())
-    val ctState = rememberTextFieldState(initial?.contentType.orEmpty())
-    val headerState = rememberTextFieldState(initial?.header.orEmpty())
-    val rateState = rememberTextFieldState(initial?.concurrentRate?.takeIf { it != "0" }.orEmpty())
+    val scope = rememberCoroutineScope()
+    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var url by remember(initial?.id) { mutableStateOf(initial?.url.orEmpty()) }
+    var contentType by remember(initial?.id) { mutableStateOf(initial?.contentType.orEmpty()) }
+    var header by remember(initial?.id) { mutableStateOf(initial?.header.orEmpty()) }
+    var concurrentRate by remember(initial?.id) {
+        mutableStateOf(initial?.concurrentRate?.takeIf { it != "0" }.orEmpty())
+    }
+    var testing by remember { mutableStateOf(false) }
 
-    val fieldColors = TextFieldDefaults.colors(
-        focusedContainerColor = colors.surfaceContainerHigh,
-        unfocusedContainerColor = colors.surfaceContainerHigh,
-        focusedIndicatorColor = Color.Transparent,
-        unfocusedIndicatorColor = Color.Transparent,
-    )
-
-    BookPanelSheet(onDismiss = onDismiss) {
-        BookCompactHeader(
-            title = stringResource(if (initial == null) R.string.book_tts_http_new else R.string.book_tts_http_edit),
-            action = {
-                if (onCopyJson != null) {
-                    TextButton(onClick = onCopyJson) {
-                        Text(stringResource(R.string.book_selection_copy))
-                    }
-                }
-            },
+    fun buildSource(): HttpTtsSource {
+        val base = initial ?: HttpTtsSource(id = System.currentTimeMillis())
+        return base.copy(
+            name = name.trim(),
+            url = url.trim(),
+            contentType = contentType.trim().ifEmpty { null },
+            header = header.trim().ifEmpty { null },
+            concurrentRate = concurrentRate.trim().ifEmpty { "0" },
         )
+    }
+
+    val canSave = name.isNotBlank() && url.isNotBlank()
+
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(if (initial == null) R.string.book_tts_http_new else R.string.book_tts_http_edit),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (onCopyJson != null) {
+                    SettingsPillButton(
+                        label = stringResource(R.string.book_selection_copy),
+                        neutral = true,
+                        onClick = onCopyJson,
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                XmTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = stringResource(R.string.book_tts_http_name_label),
+                    placeholder = stringResource(R.string.book_tts_http_name_hint),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = stringResource(R.string.book_tts_http_url_label),
+                    placeholder = stringResource(R.string.book_tts_http_url_hint),
+                    minLines = 3,
+                    maxLines = 6,
+                    autoCorrect = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = contentType,
+                    onValueChange = { contentType = it },
+                    label = stringResource(R.string.book_tts_http_content_type_label),
+                    placeholder = stringResource(R.string.book_tts_http_content_type_hint),
+                    autoCorrect = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = header,
+                    onValueChange = { header = it },
+                    label = stringResource(R.string.book_tts_http_header_label),
+                    placeholder = stringResource(R.string.book_tts_http_header_hint),
+                    minLines = 2,
+                    maxLines = 4,
+                    autoCorrect = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = concurrentRate,
+                    onValueChange = { concurrentRate = it },
+                    label = stringResource(R.string.book_tts_http_rate_label),
+                    placeholder = stringResource(R.string.book_tts_http_rate_hint),
+                    autoCorrect = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsPillButton(
+                    label = stringResource(R.string.book_tts_preview),
+                    neutral = true,
+                    enabled = url.isNotBlank() && !testing,
+                    onClick = {
+                        scope.launch {
+                            testing = true
+                            onPreview(buildSource())
+                            testing = false
+                        }
+                    },
+                )
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    neutral = true,
+                    onClick = onDismiss,
+                )
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.book_preset_save),
+                primary = true,
+                enabled = canSave,
+                onClick = { onSave(buildSource()) },
+            )
+        },
+    )
+}
+
+@Composable
+private fun HttpTtsEmptyCard(
+    cardBg: Color,
+    onAdd: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = cardBg,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            BookPanelCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextField(
-                        state = nameState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        placeholder = { Text(stringResource(R.string.book_tts_http_name_hint)) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextField(
-                        state = urlState,
-                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
-                        placeholder = { Text(stringResource(R.string.book_tts_http_url_hint)) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextField(
-                        state = ctState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        placeholder = { Text(stringResource(R.string.book_tts_http_content_type_hint)) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextField(
-                        state = headerState,
-                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
-                        placeholder = { Text(stringResource(R.string.book_tts_http_header_hint)) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextField(
-                        state = rateState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        placeholder = { Text(stringResource(R.string.book_tts_http_rate_hint)) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            val canSave = nameState.text.isNotBlank() && urlState.text.isNotBlank()
-            Button(
-                enabled = canSave,
-                onClick = {
-                    val base = initial ?: HttpTtsSource(id = System.currentTimeMillis())
-                    onSave(
-                        base.copy(
-                            name = nameState.text.toString().trim(),
-                            url = urlState.text.toString().trim(),
-                            contentType = ctState.text.toString().trim().ifEmpty { null },
-                            header = headerState.text.toString().trim().ifEmpty { null },
-                            concurrentRate = rateState.text.toString().trim().ifEmpty { "0" },
-                        ),
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) {
-                Text(stringResource(R.string.book_preset_save))
-            }
-            Spacer(Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.book_tts_http_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            SettingsPillButton(
+                label = stringResource(R.string.book_tts_http_add),
+                primary = true,
+                onClick = onAdd,
+            )
         }
     }
+}
+
+@Composable
+private fun HttpTtsSearchEmptyCard(cardBg: Color) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = cardBg,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.book_tts_http_search_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun splicedItemShape(index: Int, count: Int): RoundedCornerShape = when {
+    count <= 1 -> RoundedCornerShape(18.dp)
+    index == 0 -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 5.dp)
+    index == count - 1 -> RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+    else -> RoundedCornerShape(5.dp)
 }

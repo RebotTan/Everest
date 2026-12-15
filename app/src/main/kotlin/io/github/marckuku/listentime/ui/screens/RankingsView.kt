@@ -1,19 +1,29 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.RankCharts
@@ -53,13 +63,50 @@ internal fun RankingsContent(
         val categories = state.categories
         val category = state.category
         if (categories != null && category != null) {
+            val arrow by animateFloatAsState(
+                targetValue = if (choosing) 180f else 0f,
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                label = "rankCategoryArrow",
+            )
             // One row: the category opens a sheet with the others, and the tabs of the chosen category follow it.
             Chips {
                 item(key = "category") {
-                    AssistChip({ choosing = true }, { Text(category.title, maxLines = 1) },
-                        trailingIcon = { Icon(XmIcons.Filled.ArrowDropDown, contentDescription = null, Modifier.size(18.dp)) })
+                    val palette = rememberSettingsSplicedPalette()
+                    val scheme = MaterialTheme.colorScheme
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .clip(CircleShape)
+                            .background(palette.softSurface)
+                            .quietClickable(role = Role.Button, onClick = { choosing = true })
+                            .padding(start = 13.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = category.title,
+                            color = scheme.onSurface,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = XmIcons.Filled.ArrowDropDown,
+                            contentDescription = null,
+                            modifier = Modifier.graphicsLayer { rotationZ = arrow }.size(18.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                items(category.tabs, key = { it.rankingId }) { FilterChip(it.rankingId == state.rankingId, { onTab(it.rankingId) }, { Text(it.title, maxLines = 1) }) }
+                items(category.tabs, key = { it.rankingId }) {
+                    BrowsePillChip(
+                        label = it.title,
+                        selected = it.rankingId == state.rankingId,
+                        onClick = { onTab(it.rankingId) },
+                        role = Role.Tab,
+                    )
+                }
             }
             if (choosing) {
                 CategorySheet(categories, state.categoryId,
@@ -83,16 +130,20 @@ internal fun RankingsContent(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CategorySheet(categories: List<RankCategory>, selected: Int?, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    XmSheet(onDismiss) {
-        Column(
-            Modifier.padding(horizontal = XmLayout.FormPadding).padding(bottom = XmLayout.PagePadding),
-            verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+    FloatingSheet(onDismiss = onDismiss) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.discover_mode_categories), onDismiss = dismiss)
+        FlowRow(
+            Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(stringResource(R.string.discover_mode_categories), style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.forEach { category ->
-                    FilterChip(category.id == selected, { onPick(category.id) }, { Text(category.title, maxLines = 1) })
-                }
+            categories.forEach { category ->
+                BrowsePillChip(
+                    label = category.title,
+                    selected = category.id == selected,
+                    onClick = { onPick(category.id) },
+                    role = Role.RadioButton,
+                )
             }
         }
     }
@@ -101,7 +152,7 @@ private fun CategorySheet(categories: List<RankCategory>, selected: Int?, onPick
 @Composable
 private fun Chips(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )
@@ -120,21 +171,38 @@ private fun Charts(blocks: List<RankBlock>, tab: RankTab?, onOpenAlbum: (String)
         return
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val edgeState = rememberLazyListState()
         LazyColumn(
-            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
-            contentPadding = PaddingValues(vertical = XmLayout.PagePadding),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(edgeState), state = edgeState,
+            contentPadding = PaddingValues(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
         ) {
             shown.forEachIndexed { index, block ->
                 val title = block.title.ifEmpty { if (index == 0) tab?.title.orEmpty() else "" }
-                if (title.isNotEmpty()) item(key = "title-${block.rankingId}-$index") { SectionHeader(title, Modifier.padding(top = if (index == 0) 0.dp else XmLayout.SectionGap)) }
+                if (title.isNotEmpty()) {
+                    item(key = "title-${block.rankingId}-$index") {
+                        SectionHeader(title, Modifier.padding(top = if (index == 0) 0.dp else XmLayout.SectionGap, bottom = 4.dp))
+                    }
+                }
                 if (block.contentType == 2) {
-                    items(block.albums, key = { "album-${block.rankingId}-$index-${it.id}" }) { album ->
-                        RankedAlbumRow(block.positions[album.id], album, block.stats[album.id]) { onOpenAlbum(album.id) }
+                    itemsIndexed(block.albums, key = { _, it -> "album-${block.rankingId}-$index-${it.id}" }) { rowIndex, album ->
+                        Column(Modifier.fillMaxWidth()) {
+                            RankedAlbumRow(block.positions[album.id], album, block.stats[album.id]) { onOpenAlbum(album.id) }
+                            if (rowIndex < block.albums.lastIndex) {
+                                MediaHairlineDivider(startIndent = RankedAlbumRowDividerIndent)
+                            }
+                        }
                     }
                 } else {
-                    items(block.anchors, key = { "anchor-${block.rankingId}-$index-${it.uid}" }) { anchor ->
-                        AnchorRow(anchor, position = block.positions[anchor.uid]) { onOpenAnchor(anchor.uid) }
+                    itemsIndexed(block.anchors, key = { _, it -> "anchor-${block.rankingId}-$index-${it.uid}" }) { rowIndex, anchor ->
+                        val pos = block.positions[anchor.uid]
+                        Column(Modifier.fillMaxWidth()) {
+                            AnchorRow(anchor, position = pos) { onOpenAnchor(anchor.uid) }
+                            if (rowIndex < block.anchors.lastIndex) {
+                                MediaHairlineDivider(
+                                    startIndent = if (pos != null) RankedAnchorRowDividerIndent else AnchorRowDividerIndent,
+                                )
+                            }
+                        }
                     }
                 }
             }

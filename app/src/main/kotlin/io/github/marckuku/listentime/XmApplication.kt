@@ -113,26 +113,10 @@ class XmApplication : Application(), PlaybackOwner {
         io.github.marckuku.listentime.book.BookReadAloudController(
             context = this,
             bookManager = books,
-            onWillStartPlayback = {
-                if (arbiter.nowPlaying.value.wantsToPlay) {
-                    arbiter.pause()
-                }
-            },
-            onForegroundNeeded = {
-                io.github.marckuku.listentime.book.BookReadAloudService.start(this@XmApplication)
-            },
-        ).also { controller ->
-            processScope.launch {
-                var wasPlayingMedia = arbiter.nowPlaying.value.wantsToPlay
-                arbiter.nowPlaying.collect { now ->
-                    val playingMedia = now.wantsToPlay
-                    if (playingMedia && !wasPlayingMedia && controller.state.value.isSpeaking) {
-                        controller.pause()
-                    }
-                    wasPlayingMedia = playingMedia
-                }
-            }
-        }
+            history = listens,
+            onWillStartPlayback = { arbiter.claimNarration() },
+            onPreview = { arbiter.pause() },
+        )
     }
     /** Automatically transcribes the active audiobook episode in the foreground when no official manuscript exists. */
     val autoTranscript by lazy {
@@ -263,8 +247,8 @@ class XmApplication : Application(), PlaybackOwner {
         MusicPlayback(this, resolver, musicMediaCache, info, listens, musicQuality)
     }
 
-    /** Which of the two plays, what both the UI and the system session show, and what the keys do. */
-    override val arbiter: PlaybackArbiter by lazy { PlaybackArbiter(this, playback, music, episodeCache) }
+    /** Coordinates episodes, songs and narration for the UI and the system session. */
+    override val arbiter: PlaybackArbiter by lazy { PlaybackArbiter(this, playback, music, episodeCache, bookReadAloud) }
 
     override fun onCreate() {
         super.onCreate()

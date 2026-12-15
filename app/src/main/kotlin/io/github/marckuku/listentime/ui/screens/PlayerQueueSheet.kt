@@ -1,19 +1,21 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -21,11 +23,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -35,24 +37,74 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.marckuku.listentime.core.designsystem.XmSheet
-import io.github.marckuku.listentime.ui.components.PlayingBars
-import io.github.marckuku.listentime.ui.components.PlayingMarkSize
-import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.media.PlaybackQueueState
+import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
-import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.PlayingBars
+import io.github.marckuku.listentime.ui.components.PlayingMarkSize
 import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
+import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun QueuePanel(
+    onDismiss: () -> Unit,
+    list: LazyListState,
+    header: @Composable () -> Unit,
+    content: LazyListScope.() -> Unit,
+) {
+    FloatingSheet(onDismiss, contentPadding = PaddingValues(16.dp), verticalSpacing = 8.dp) {
+        header()
+        Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+            LazyColumn(
+                Modifier.fillMaxWidth().fillMaxHeight(.6f).softScrollEdges(list, overArtwork = true), state = list,
+                contentPadding = PaddingValues(vertical = 4.dp), content = content,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun QueueNumber(
+    number: String?,
+    current: Boolean,
+    paused: Boolean = false,
+    emphasis: Color = MaterialTheme.colorScheme.primary,
+) {
+    Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
+        when {
+            current && paused -> Icon(XmIcons.Filled.Pause, stringResource(R.string.book_tts_paused),
+                Modifier.size(PlayingMarkSize), tint = emphasis)
+            current -> PlayingBars(Modifier.size(PlayingMarkSize), emphasis)
+            number != null -> Text(number, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.queueDivider(show: Boolean): Modifier {
+    if (!show) return this
+    val color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f)
+    return drawBehind {
+        val y = size.height - .5f
+        drawLine(color, Offset(64.dp.toPx(), y), Offset(size.width - 16.dp.toPx(), y))
+    }
+}
 
 /**
  * The album's episodes around the one playing. Scrolling toward either end loads the album page beyond it, so the list
@@ -70,10 +122,6 @@ internal fun PlayerQueueSheet(
     val current = queue.items.indexOfFirst { it.id == queue.currentTrackId }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = current.coerceAtLeast(0))
     val scope = rememberCoroutineScope()
-    val sheet = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
     val latest by rememberUpdatedState(queue)
     val pagingError = queue.pagingErrorCode
     // Later pages: as the end comes into view. A failed page waits for its retry rather than asking again.
@@ -88,79 +136,65 @@ internal fun PlayerQueueSheet(
     LaunchedEffect(nearTop, queue.hasEarlier, queue.items.size, pagingError) {
         if (nearTop && queue.hasEarlier && pagingError == null) onLoadMore(false)
     }
-    XmSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) {
-                SheetHeader(stringResource(R.string.player_queue)) {
-                    IconButton(onClick = { scope.launch { list.scrollToItem(current) } }, enabled = current >= 0) {
-                        Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
-                    }
+    QueuePanel(onDismiss, list, header = {
+        SheetHeader(stringResource(R.string.player_queue)) {
+            IconButton(onClick = { scope.launch { list.scrollToItem(current) } }, enabled = current >= 0) {
+                Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.player_queue_locate))
+            }
+        }
+        if (queue.isLoading || queue.pagingForward == false) LinearProgressIndicator(Modifier.fillMaxWidth())
+        queue.errorCode?.let { code -> QueueError(code, onRetry = null) }
+        if (pagingError != null && !queue.pagingErrorForward) QueueError(pagingError) { onLoadMore(false) }
+    }) {
+        itemsIndexed(queue.items, key = { _, track -> track.id }) { index, track ->
+            val isCurrent = track.id == queue.currentTrackId
+            val label = stringResource(R.string.player_queue_current)
+            ListItem(
+                onClick = { onSelect(track.id) },
+                modifier = Modifier.fillMaxWidth().queueDivider(index < queue.items.lastIndex)
+                    .semantics { if (isCurrent) stateDescription = label },
+                leadingContent = { QueueNumber(track.officialPosition?.toString(), isCurrent) },
+                trailingContent = if (track.durationSeconds > 0) ({
+                    Text(formatDuration(track.durationSeconds), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }) else null,
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                ),
+            ) {
+                Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+            }
+        }
+        when {
+            queue.pagingForward == true -> item(key = "paging") {
+                Box(Modifier.fillMaxWidth().padding(XmLayout.PagePadding), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 }
             }
-            if (queue.isLoading || queue.pagingForward == false) LinearProgressIndicator(Modifier.fillMaxWidth())
-            queue.errorCode?.let { code -> QueueError(code, onRetry = null) }
-            if (pagingError != null && !queue.pagingErrorForward) QueueError(pagingError) { onLoadMore(false) }
-            LazyColumn(
-                Modifier.fillMaxWidth().fillMaxHeight(0.6f), state = list,
-                contentPadding = PaddingValues(bottom = XmLayout.ItemGap),
-            ) {
-                items(queue.items, key = { it.id }) { track ->
-                    val isCurrent = track.id == queue.currentTrackId
-                    val label = stringResource(R.string.player_queue_current)
-                    ListItem(
-                        onClick = { onSelect(track.id) },
-                        modifier = Modifier.fillMaxWidth().semantics { if (isCurrent) stateDescription = label },
-                        leadingContent = {
-                            if (isCurrent) PlayingBars(Modifier.size(PlayingMarkSize))
-                            else Text(track.officialPosition?.toString().orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                        trailingContent = if (track.durationSeconds > 0) ({
-                            Text(formatDuration(track.durationSeconds), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }) else null,
-                        colors = ListItemDefaults.colors(
-                            containerColor = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                        ),
-                    ) {
-                        Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            pagingError != null && queue.pagingErrorForward -> item(key = "paging-error") {
+                QueueError(pagingError) { onLoadMore(true) }
+            }
+            queue.reachedEnd -> item(key = "check-new") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onCheckNew, enabled = !queue.isLoading) {
+                        Icon(XmIcons.Outlined.Refresh, contentDescription = null, Modifier.size(18.dp))
+                        Text(stringResource(R.string.player_queue_check), Modifier.padding(start = 8.dp))
                     }
-                }
-                when {
-                    queue.pagingForward == true -> item(key = "paging") {
-                        Box(Modifier.fillMaxWidth().padding(XmLayout.PagePadding), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        }
-                    }
-                    pagingError != null && queue.pagingErrorForward -> item(key = "paging-error") {
-                        QueueError(pagingError) { onLoadMore(true) }
-                    }
-                    queue.reachedEnd -> item(key = "check-new") {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(onClick = onCheckNew, enabled = !queue.isLoading) {
-                                Icon(XmIcons.Outlined.Refresh, contentDescription = null, Modifier.size(18.dp))
-                                Text(stringResource(R.string.player_queue_check), Modifier.padding(start = 8.dp))
-                            }
-                            queue.addedCount?.let { added ->
-                                Text(
-                                    if (added > 0) stringResource(R.string.player_queue_check_added, added) else stringResource(R.string.player_queue_check_none),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                    queue.addedCount?.let { added ->
+                        Text(
+                            if (added > 0) stringResource(R.string.player_queue_check_added, added) else stringResource(R.string.player_queue_check_none),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
         }
-
     }
 }
 

@@ -9,7 +9,7 @@ import kotlinx.serialization.json.longOrNull
 
 /** Where a playable item comes from. Stored by [key], so keys never change. */
 enum class ContentKind(val key: String) {
-    Episode("episode"), Song("song");
+    Episode("episode"), Song("song"), Narration("narration");
 
     companion object {
         /** Rows written before music existed carry no kind; they are 听书 episodes. */
@@ -18,13 +18,16 @@ enum class ContentKind(val key: String) {
 }
 
 /** What the shared UI (mini player, notification, 最近播放, downloads) shows, whichever kind of content it is. */
-sealed interface Playable {
-    val kind: ContentKind
+interface PlaybackItem {
     /** `xmly:<id>` for episodes, `mf:<platform>:<id>` for songs. */
     val key: String
     val title: String
     val subtitle: String
     val coverUrl: String?
+}
+
+sealed interface Playable : PlaybackItem {
+    val kind: ContentKind
     val durationSeconds: Double
 
     data class Episode(val track: Track, val album: Album) : Playable {

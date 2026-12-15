@@ -1,22 +1,24 @@
 package io.github.marckuku.listentime.ui.screens
 
 import android.text.format.Formatter
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,24 +29,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.speech.AlbumGlossary
+import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.EmptyState
-import io.github.marckuku.listentime.ui.components.SettingsCard
-import io.github.marckuku.listentime.ui.components.SettingsDivider
-import io.github.marckuku.listentime.ui.components.SettingsRow
-import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SettingsToneBadge
+import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
+import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
+import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /**
@@ -73,50 +87,71 @@ internal fun SpeechSettingsSection(
         }
     }
 
-    SettingsGroup(R.string.settings_speech_section) {
-        SettingsCard {
-            SettingsRow(
+    SplicedSettingsGroup(R.string.settings_speech_section) {
+        item { shape ->
+            SplicedSettingsRow(
+                shape = shape,
                 title = stringResource(R.string.settings_speech_auto_transcribe),
                 icon = XmIcons.Outlined.AutoAwesome,
+                tone = SettingsTone.Book,
                 supporting = stringResource(R.string.settings_speech_auto_transcribe_hint),
-                role = Role.Switch,
+                checked = autoTranscribe,
                 onClick = { speech.setAutoTranscribe(!autoTranscribe) },
-                trailing = { Switch(checked = autoTranscribe, onCheckedChange = null) },
+                trailing = { XmSwitch(checked = autoTranscribe, onCheckedChange = null) },
             )
-            SettingsDivider()
-            SpeechPackStatusRow(
+        }
+        item { shape ->
+            SpeechPackStatusSplicedItem(
+                shape = shape,
                 modelState = modelState,
                 packSizeLabel = Formatter.formatShortFileSize(context, speech.models.packSizeBytes),
                 onDownload = { speech.models.startDownload() },
                 onCancel = { speech.models.cancelDownload() },
                 onDelete = { speech.deleteModel() },
             )
-            SettingsDivider()
-            SettingsRow(
+        }
+        item { shape ->
+            SplicedSettingsRow(
+                shape = shape,
                 title = stringResource(R.string.settings_speech_glossaries),
-                icon = XmIcons.Outlined.Edit,
-                supporting = if (modifiedCount > 0) {
-                    stringResource(R.string.settings_speech_glossaries_summary, modifiedCount)
-                } else {
-                    stringResource(R.string.settings_speech_glossaries_empty)
-                },
-                onClick = onOpenGlossaries,
-            )
-            SettingsDivider()
-            SettingsRow(
-                title = stringResource(R.string.settings_speech_cache),
-                icon = XmIcons.Outlined.Lyrics,
-                supporting = if (cacheCount > 0) {
-                    stringResource(
-                        R.string.settings_speech_cache_summary,
-                        cacheCount,
-                        Formatter.formatShortFileSize(context, cacheBytes),
-                    )
+                icon = XmIcons.Outlined.MenuBook,
+                tone = SettingsTone.Neutral,
+                supporting = stringResource(R.string.settings_speech_glossaries_hint),
+                endValue = if (modifiedCount > 0) {
+                    stringResource(R.string.settings_speech_glossary_summary_short, modifiedCount)
                 } else {
                     stringResource(R.string.settings_speech_cache_empty)
                 },
+                showChevron = true,
+                onClick = onOpenGlossaries,
+            )
+        }
+        item { shape ->
+            val cacheSummary = if (cacheCount > 0) {
+                stringResource(
+                    R.string.settings_speech_cache_summary,
+                    cacheCount,
+                    Formatter.formatShortFileSize(context, cacheBytes),
+                )
+            } else {
+                stringResource(R.string.settings_speech_cache_empty)
+            }
+            SplicedSettingsRow(
+                shape = shape,
+                title = stringResource(R.string.settings_speech_cache),
+                icon = XmIcons.Outlined.Lyrics,
+                tone = SettingsTone.Danger,
+                supporting = cacheSummary,
                 enabled = cacheCount > 0,
-                onClick = { showClearCache = true },
+                onClick = if (cacheCount > 0) ({ showClearCache = true }) else null,
+                trailing = {
+                    SettingsPillButton(
+                        label = stringResource(R.string.settings_action_clear),
+                        danger = true,
+                        enabled = cacheCount > 0,
+                        onClick = { showClearCache = true },
+                    )
+                },
             )
         }
     }
@@ -135,19 +170,176 @@ internal fun SpeechSettingsSection(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { showClearCache = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showClearCache = false },
+                )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    speech.clearAllTranscripts()
-                    cacheBytes = 0L
-                    cacheCount = 0
-                    showClearCache = false
-                }) {
-                    Text(stringResource(R.string.action_clear))
+                SettingsPillButton(
+                    label = stringResource(R.string.action_clear),
+                    danger = true,
+                    onClick = {
+                        speech.clearAllTranscripts()
+                        cacheBytes = 0L
+                        cacheCount = 0
+                        showClearCache = false
+                    },
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun SpeechPackStatusSplicedItem(
+    shape: Shape,
+    modelState: ModelDownloadState,
+    packSizeLabel: String,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+
+    when (modelState) {
+        ModelDownloadState.NotInstalled -> SplicedSettingsRow(
+            shape = shape,
+            title = stringResource(R.string.settings_speech_pack),
+            icon = XmIcons.Outlined.Download,
+            tone = SettingsTone.Listen,
+            supporting = stringResource(R.string.settings_speech_pack_not_installed, packSizeLabel),
+            onClick = onDownload,
+            trailing = {
+                SettingsPillButton(
+                    label = stringResource(R.string.settings_action_download),
+                    onClick = onDownload,
+                )
+            },
+        )
+        is ModelDownloadState.Downloading -> {
+            val pct = (modelState.progress * 100f).toInt().coerceIn(0, 100)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shape,
+                color = palette.cardSurface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .quietClickable(role = Role.Button, onClick = onCancel)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SettingsToneBadge(icon = XmIcons.Outlined.Downloading, tone = SettingsTone.Listen)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_speech_pack),
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.transcript_speech_downloading,
+                                    Formatter.formatShortFileSize(context, modelState.downloadedBytes),
+                                    Formatter.formatShortFileSize(context, modelState.totalBytes),
+                                ),
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        SettingsPillButton(
+                            label = stringResource(R.string.action_cancel),
+                            neutral = true,
+                            onClick = onCancel,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 48.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_speech_pack_downloading, pct),
+                                fontSize = 11.5.sp,
+                                color = scheme.onSurfaceVariant,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(palette.softSurface),
+                        ) {
+                            val fraction = modelState.progress.coerceIn(0f, 1f)
+                            if (fraction > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(fraction.coerceAtLeast(0.02f))
+                                        .clip(CircleShape)
+                                        .background(scheme.primary),
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+        }
+        is ModelDownloadState.Ready -> SplicedSettingsRow(
+            shape = shape,
+            title = stringResource(R.string.settings_speech_pack),
+            icon = XmIcons.Outlined.DownloadDone,
+            tone = SettingsTone.Listen,
+            supporting = stringResource(
+                R.string.settings_speech_pack_ready,
+                Formatter.formatShortFileSize(context, modelState.sizeBytes),
+            ),
+            trailing = {
+                SettingsPillButton(
+                    label = stringResource(R.string.settings_speech_pack_delete),
+                    neutral = true,
+                    onClick = onDelete,
+                )
+            },
+        )
+        is ModelDownloadState.Failed -> SplicedSettingsRow(
+            shape = shape,
+            title = stringResource(R.string.settings_speech_pack),
+            icon = XmIcons.Outlined.ErrorOutline,
+            tone = SettingsTone.Danger,
+            supporting = stringResource(modelErrorString(modelState.error)),
+            onClick = onDownload,
+            trailing = {
+                SettingsPillButton(
+                    label = stringResource(R.string.settings_action_retry),
+                    onClick = onDownload,
+                )
             },
         )
     }
@@ -181,20 +373,25 @@ internal fun SpeechGlossariesPage(
             )
         } else {
             SettingsPage {
-                SettingsCard {
-                    albums.forEachIndexed { index, glossary ->
-                        if (index > 0) SettingsDivider()
+                SplicedSettingsGroup {
+                    albums.forEach { glossary ->
                         val title = glossary.albumTitle.ifBlank {
                             stringResource(R.string.settings_speech_glossary_album_fallback, glossary.albumId)
                         }
                         val preview = glossary.entries.take(4).joinToString(" · ") { it.term }
                         val countLabel = stringResource(R.string.settings_speech_glossary_terms_count, glossary.entries.size)
-                        SettingsRow(
-                            title = title,
-                            icon = XmIcons.Outlined.Album,
-                            supporting = "$countLabel · $preview",
-                            onClick = { editingAlbumId = glossary.albumId },
-                        )
+                        val summary = if (preview.isNotEmpty()) "$countLabel · $preview" else countLabel
+                        item { shape ->
+                            SplicedSettingsRow(
+                                shape = shape,
+                                title = title,
+                                icon = XmIcons.Outlined.Album,
+                                tone = SettingsTone.Neutral,
+                                supporting = summary,
+                                showChevron = true,
+                                onClick = { editingAlbumId = glossary.albumId },
+                            )
+                        }
                     }
                 }
             }
@@ -211,34 +408,24 @@ internal fun SpeechGlossariesPage(
         val title = selectedAlbum.albumTitle.ifBlank {
             stringResource(R.string.settings_speech_glossary_album_fallback, selectedAlbum.albumId)
         }
-        XmSheet(
-            onDismissRequest = { editingAlbumId = null },
+        FloatingSheet(
+            onDismiss = { editingAlbumId = null },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentWindowInsets = { WindowInsets.safeDrawing },
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = XmLayout.PagePadding)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            scrollable = true,
+        ) { dismiss ->
+            FloatingSheetHeader(title = title, onDismiss = dismiss)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                SheetHeader(title)
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    AlbumGlossaryEditor(
-                        albumId = selectedAlbum.albumId,
-                        albumTitle = selectedAlbum.albumTitle,
-                        entries = selectedAlbum.entries,
-                        store = speech.glossaries,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                AlbumGlossaryEditor(
+                    albumId = selectedAlbum.albumId,
+                    albumTitle = selectedAlbum.albumTitle,
+                    entries = selectedAlbum.entries,
+                    store = speech.glossaries,
+                    modifier = Modifier.padding(16.dp),
+                )
             }
         }
     } else if (selectedId != null) {

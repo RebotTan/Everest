@@ -59,11 +59,6 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <service
-            android:name=".book.BookReadAloudService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
-
         <!-- Keeps the in-app language choice across restarts on every supported API level. -->
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"

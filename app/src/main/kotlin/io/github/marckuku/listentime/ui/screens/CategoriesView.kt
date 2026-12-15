@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -8,14 +9,19 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
@@ -54,10 +60,17 @@ internal fun CategoriesContent(
         val list = state.list
         if (!groups.isNullOrEmpty()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(groups, key = { it.id }) { FilterChip(it.id == state.groupId, { onSelectGroup(it.id) }, { Text(it.title, maxLines = 1) }) }
+                items(groups, key = { it.id }) {
+                    BrowsePillChip(
+                        label = it.title,
+                        selected = it.id == state.groupId,
+                        onClick = { onSelectGroup(it.id) },
+                        role = Role.Tab,
+                    )
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -75,7 +88,7 @@ internal fun CategoriesContent(
 
 @Composable
 private fun EmptyMessage() {
-    Box(Modifier.fillMaxSize().padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(bottom = LocalDockHeight.current).padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
         Text(stringResource(R.string.discover_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -87,16 +100,39 @@ private fun ChannelGrid(group: CategoryGroup, list: ChannelList, onLoadMore: () 
         onLoadMore = onLoadMore)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
-            GridCells.Adaptive(150.dp), Modifier.widthIn(max = 960.dp).fillMaxSize(), grid,
-            contentPadding = PaddingValues(XmLayout.PagePadding),
-            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-            verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+            GridCells.Adaptive(150.dp), Modifier.widthIn(max = 960.dp).fillMaxSize().softScrollEdges(grid), grid,
+            contentPadding = PaddingValues(
+                start = XmLayout.PagePadding, end = XmLayout.PagePadding, top = XmLayout.PagePadding,
+                bottom = LocalDockHeight.current + XmLayout.ItemGap,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "featured", span = { GridItemSpan(maxLineSpan) }) {
-                FilledTonalButton({ onOpen(group, null) }) {
-                    Icon(XmIcons.Outlined.AutoAwesome, contentDescription = null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.category_featured, group.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val palette = rememberSettingsSplicedPalette()
+                val scheme = MaterialTheme.colorScheme
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.cardSurface)
+                        .pressable(onClick = { onOpen(group, null) }, role = Role.Button)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsToneBadge(icon = XmIcons.Outlined.AutoAwesome, tone = SettingsTone.Listen)
+                    Text(
+                        stringResource(R.string.category_featured, group.title),
+                        modifier = Modifier.weight(1f),
+                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(XmIcons.Outlined.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
                 }
             }
             items(list.items, key = { it.channelId }) { channel -> ChannelCard(channel) { onOpen(group, channel) } }
@@ -109,12 +145,27 @@ private fun ChannelGrid(group: CategoryGroup, list: ChannelList, onLoadMore: () 
 
 @Composable
 private fun ChannelCard(channel: CategoryChannel, onClick: () -> Unit) {
-    Surface(onClick, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (channel.coverUrl != null) Cover(channel.coverUrl, Modifier.size(40.dp), MaterialTheme.shapes.small)
-            Text(channel.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+    val palette = rememberSettingsSplicedPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.cardSurface)
+            .pressable(onClick = onClick, role = Role.Button)
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (channel.coverUrl != null) Cover(channel.coverUrl, Modifier.size(36.dp), RoundedCornerShape(9.dp))
+        Text(
+            channel.title,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

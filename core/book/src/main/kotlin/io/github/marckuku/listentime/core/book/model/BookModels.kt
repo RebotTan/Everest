@@ -92,11 +92,74 @@ interface BaseBookSource {
     val jsLib: String?
     val enabledCookieJar: Boolean?
     val concurrentRate: String?
+    val loginUrl: String? get() = null
+    val loginUi: String? get() = null
 
     fun getVariable(): String
     fun setVariable(variable: String?)
     fun put(key: String, value: String): String
     fun get(key: String): String
+
+    fun getLoginJs(): String? {
+        val raw = loginUrl?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        return when {
+            raw.startsWith("@js:", ignoreCase = true) -> raw.substring(4)
+            raw.startsWith("<js>", ignoreCase = true) -> raw.substring(4, raw.lastIndexOf('<').coerceAtLeast(4))
+            raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> null
+            else -> raw
+        }
+    }
+
+    fun getLoginInfo(): String? = io.github.marckuku.listentime.core.book.store.SourceStateStore.getLoginInfo(getKey())
+
+    fun getLoginInfoMap(): MutableMap<String, String> {
+        val raw = getLoginInfo() ?: return LinkedHashMap()
+        return runCatching {
+            val obj = BookJson.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject
+                ?: return LinkedHashMap()
+            val out = LinkedHashMap<String, String>()
+            for ((k, v) in obj) {
+                out[k] = if (v is kotlinx.serialization.json.JsonPrimitive) v.content else v.toString()
+            }
+            out
+        }.getOrDefault(LinkedHashMap())
+    }
+
+    fun putLoginInfo(info: String): Boolean {
+        io.github.marckuku.listentime.core.book.store.SourceStateStore.putLoginInfo(getKey(), info)
+        return true
+    }
+
+    fun removeLoginInfo() {
+        io.github.marckuku.listentime.core.book.store.SourceStateStore.putLoginInfo(getKey(), null)
+    }
+
+    fun getLoginHeader(): String? = io.github.marckuku.listentime.core.book.store.SourceStateStore.getLoginHeader(getKey())
+
+    fun getLoginHeaderMap(): Map<String, String>? {
+        val raw = getLoginHeader() ?: return null
+        return runCatching {
+            val obj = BookJson.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject ?: return null
+            val out = LinkedHashMap<String, String>()
+            for ((k, v) in obj) {
+                out[k] = if (v is kotlinx.serialization.json.JsonPrimitive) v.content else v.toString()
+            }
+            out
+        }.getOrNull()
+    }
+
+    fun putLoginHeader(header: String) {
+        io.github.marckuku.listentime.core.book.store.SourceStateStore.putLoginHeader(getKey(), header)
+    }
+
+    fun removeLoginHeader() {
+        io.github.marckuku.listentime.core.book.store.SourceStateStore.putLoginHeader(getKey(), null)
+    }
+
+    fun login() {
+        io.github.marckuku.listentime.core.book.engine.HttpTtsLoginUiEngine.invokeLoginSync(this)
+    }
 }
 
 @Serializable
@@ -188,7 +251,7 @@ data class BookSource(
     override val enabledCookieJar: Boolean? = true,
     override val concurrentRate: String? = null,
     override val header: String? = null,
-    val loginUrl: String? = null,
+    override val loginUrl: String? = null,
     val loginCheckJs: String? = null,
     val bookSourceComment: String? = null,
     val variableComment: String? = null,
@@ -337,6 +400,8 @@ data class Book(
     var durChapterTitle: String? = null,
     var durChapterTime: Long = 0L,
     var addedAt: Long = System.currentTimeMillis(),
+    var lastOpenedAt: Long = 0L,
+    val customCoverUrl: String? = null,
     @SerialName("variable")
     var variableJson: String? = null,
 ) : RuleDataInterface {
@@ -357,6 +422,8 @@ data class Book(
         variableMap.clear()
         variableMap.putAll(parseVariableJson(v))
     }
+
+    val displayCoverUrl: String? get() = customCoverUrl ?: coverUrl
 
     fun snapshot(): Book = copy(variableJson = encodeVariableMap(variableMap))
 }
@@ -453,6 +520,7 @@ data class ReaderSettings(
     val ttsSystemEnginePkg: String = "",
     val ttsSystemVoiceName: String = "",
     val ttsHttpSourceId: Long? = null,
+    val ttsHighlightColor: Long? = null,
     val ttsSpeechRate: Float = 1.0f,
     val ttsPitch: Float = 1.0f,
     val ttsAutoNextChapter: Boolean = true,

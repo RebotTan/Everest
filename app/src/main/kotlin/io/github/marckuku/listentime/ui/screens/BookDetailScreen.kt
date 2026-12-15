@@ -2,8 +2,8 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.LocalOverscrollFactory
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,13 +11,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,6 +62,7 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.DetailHero
 import io.github.marckuku.listentime.ui.components.DetailPage
 import io.github.marckuku.listentime.ui.components.DetailTabs
@@ -73,6 +71,7 @@ import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
+import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -148,8 +147,9 @@ fun BookDetailScreen(
         refresh(force = false)
     }
 
-    val shownChapters = remember(chapters, reversed) {
-        if (reversed) chapters.asReversed() else chapters
+    val displayChapters = rememberDisplayChapters(bookManager, displayBook, chapters)
+    val shownChapters = remember(displayChapters, reversed) {
+        if (reversed) displayChapters.asReversed() else displayChapters
     }
     val cachedIndices = remember(displayBook.bookUrl, chapters, cacheVersion) {
         bookManager.cachedChapterIndices(displayBook.bookUrl, chapters)
@@ -303,7 +303,7 @@ private fun BookDetailHero(
     onToggleShelf: () -> Unit,
     onSwitchSource: () -> Unit,
 ) {
-    DetailHero(book.coverUrl) {
+    DetailHero(book.displayCoverUrl) {
         Column(
             modifier = Modifier
                 .widthIn(max = XmLayout.ContentWidth)
@@ -316,14 +316,11 @@ private fun BookDetailHero(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val coverRegistry = LocalBookCoverRegistry.current
                 BookCover(
                     title = book.name,
-                    coverUrl = book.coverUrl,
+                    coverUrl = book.displayCoverUrl,
                     author = book.author,
-                    modifier = Modifier
-                        .size(width = 108.dp, height = 150.dp)
-                        .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
+                    modifier = Modifier.size(width = 108.dp, height = 150.dp),
                     cornerRadius = 8.dp,
                     elevation = 4.dp,
                 )
@@ -381,7 +378,7 @@ private fun BookDetailHero(
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                             Icon(
-                                XmIcons.Outlined.SwapHoriz,
+                                XmIcons.Outlined.ChangeCircle,
                                 contentDescription = stringResource(R.string.book_switch_source),
                                 modifier = Modifier.size(14.dp),
                             )
@@ -414,7 +411,11 @@ private fun BookDetailHero(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
-                    Icon(if (onShelf) XmIcons.Outlined.Check else XmIcons.Outlined.Add, null, Modifier.size(18.dp))
+                    Icon(
+                        if (onShelf) XmIcons.Filled.CollectionsBookmark else XmIcons.Outlined.CollectionsBookmark,
+                        null,
+                        Modifier.size(18.dp),
+                    )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         stringResource(
@@ -429,13 +430,13 @@ private fun BookDetailHero(
 
 @Composable
 private fun ColumnScope.BookDetailListPage(list: LazyListState, content: LazyListScope.() -> Unit) {
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockHeight = LocalDockHeight.current
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                modifier = Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
+                modifier = Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(list),
                 state = list,
-                contentPadding = PaddingValues(bottom = XmLayout.SectionGap + navBottom),
+                contentPadding = PaddingValues(bottom = XmLayout.SectionGap + dockHeight),
                 content = content,
             )
         }
@@ -475,8 +476,7 @@ private fun BookIntroPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = XmLayout.PagePadding, vertical = 4.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onOpenToc),
+                            .pressable(onClick = onOpenToc),
                     ) {
                         Row(
                             modifier = Modifier
@@ -582,7 +582,7 @@ private fun BookTocPage(
             }
             IconButton(onClick = onToggleOrder) {
                 Icon(
-                    XmIcons.Outlined.SwapVert,
+                    XmIcons.Outlined.Sort,
                     contentDescription = stringResource(R.string.book_toc_reverse),
                     tint = if (reversed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -2,20 +2,21 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
@@ -23,20 +24,22 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -128,7 +131,7 @@ internal fun SearchContent(
     }
 }
 
-/** Back, the rounded search field with its clear button, and 搜索; shared by 听书 and 音乐. */
+/** Back, a crisp rounded neutral search field with clear button, and Search action; shared across modules. */
 @Composable
 internal fun SearchFieldRow(
     query: TextFieldState,
@@ -139,46 +142,86 @@ internal fun SearchFieldRow(
     onClear: () -> Unit,
     submit: (String) -> Unit,
 ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
-            TextField(
-                state = query,
-                modifier = Modifier.weight(1f).padding(vertical = 4.dp).focusRequester(focusRequester),
-                placeholder = { Text(stringResource(hint), maxLines = 1) },
-                leadingIcon = {
-                    IconButton(onBack) { Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back)) }
-                },
-                trailingIcon = {
-                    if (query.text.isNotEmpty()) {
-                        IconButton({
-                            query.setTextAndPlaceCursorAtEnd("")
-                            onClear()
-                            focusRequester.requestFocus()
-                        }) { Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear)) }
-                    }
-                },
-                supportingText = if (invalid) {
-                    { Text(stringResource(R.string.search_invalid)) }
-                } else null,
-                isError = invalid,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                onKeyboardAction = KeyboardActionHandler { submit(query.text.toString()) },
-                shape = CircleShape,
-                colors = TextFieldDefaults.colors(
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                    errorIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
-            )
-            FilledTonalIconButton(
-                onClick = { submit(query.text.toString()) },
-                modifier = Modifier.padding(start = 4.dp, top = 8.dp),
-            ) {
-                Icon(XmIcons.Outlined.Search, stringResource(R.string.search_submit))
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 11.dp, top = 4.dp, bottom = 4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
             }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 42.dp)
+                    .clip(CircleShape)
+                    .background(palette.cardSurface)
+                    .then(
+                        if (invalid) Modifier.border(1.dp, scheme.error, CircleShape)
+                        else Modifier.border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.35f), CircleShape),
+                    )
+                    .padding(start = 14.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(
+                    state = query,
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface, fontSize = 15.sp),
+                    cursorBrush = SolidColor(scheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    onKeyboardAction = KeyboardActionHandler { submit(query.text.toString()) },
+                    decorator = TextFieldDecorator { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.text.isEmpty()) {
+                                Text(
+                                    stringResource(hint),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                if (query.text.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .quietClickable(role = Role.Button, onClickLabel = stringResource(R.string.search_clear)) {
+                                query.setTextAndPlaceCursorAtEnd("")
+                                onClear()
+                                focusRequester.requestFocus()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear), Modifier.size(17.dp), tint = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+            TopGlassIconButton(
+                icon = XmIcons.Outlined.Search,
+                contentDescription = stringResource(R.string.search_submit),
+                onClick = { submit(query.text.toString()) },
+            )
         }
+        if (invalid) {
+            Text(
+                text = stringResource(R.string.search_invalid),
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.error,
+                modifier = Modifier.padding(start = 60.dp, top = 4.dp, end = 16.dp),
+            )
+        }
+    }
 }
 
 private val ChipHeight = 32.dp
@@ -197,8 +240,10 @@ internal fun Suggestions(
 ) {
     if (history.isEmpty() && hotWords.isEmpty() && !hotLoading) return Message(R.string.search_prompt)
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val bottomClearance = rememberBottomBarClearance()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(), contentPadding = PaddingValues(bottom = XmLayout.SectionGap)) {
+        val edgeState = rememberLazyListState()
+        LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(edgeState), state = edgeState, contentPadding = PaddingValues(bottom = bottomClearance)) {
             if (history.isNotEmpty()) {
                 item(key = "history-head") {
                     SectionHead(R.string.search_history) {
@@ -216,7 +261,12 @@ internal fun Suggestions(
                 } else {
                     // The same word can be listed twice, so rows are keyed by rank.
                     itemsIndexed(hotWords, key = { index, _ -> "hot-$index" }) { index, word ->
-                        HotWordRow(index + 1, word.display) { onPick(word.word) }
+                        Column(Modifier.fillMaxWidth()) {
+                            HotWordRow(index + 1, word.display) { onPick(word.word) }
+                            if (index < hotWords.lastIndex) {
+                                MediaHairlineDivider(startIndent = 48.dp)
+                            }
+                        }
                     }
                 }
             }
@@ -240,7 +290,12 @@ private fun SectionHead(@StringRes title: Int, action: @Composable () -> Unit = 
         Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp).padding(start = XmLayout.PagePadding, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(title),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+            fontWeight = FontWeight.SemiBold,
+        )
         action()
     }
 }
@@ -250,22 +305,26 @@ private fun SectionHead(@StringRes title: Int, action: @Composable () -> Unit = 
 private fun HistoryChips(history: List<String>, onPick: (String) -> Unit, onRemove: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    val palette = rememberSettingsSplicedPalette()
     CollapsibleChipRows(
         expanded,
         Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding)
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
         toggle = {
-            Surface(
-                onClick = { expanded = !expanded }, shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(ChipHeight),
+            Box(
+                modifier = Modifier
+                    .size(ChipHeight)
+                    .clip(CircleShape)
+                    .background(palette.cardSurface)
+                    .quietClickable(role = Role.Button) { expanded = !expanded },
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (expanded) XmIcons.Filled.KeyboardArrowUp else XmIcons.Filled.KeyboardArrowDown,
-                        stringResource(if (expanded) R.string.search_history_collapse else R.string.search_history_expand),
-                        Modifier.size(20.dp),
-                    )
-                }
+                Icon(
+                    if (expanded) XmIcons.Filled.KeyboardArrowUp else XmIcons.Filled.KeyboardArrowDown,
+                    stringResource(if (expanded) R.string.search_history_collapse else R.string.search_history_expand),
+                    Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
     ) {
@@ -280,15 +339,30 @@ private fun HistoryChips(history: List<String>, onPick: (String) -> Unit, onRemo
 
 @Composable
 private fun HistoryChip(keyword: String, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Box(
-            Modifier.combinedClickable(
-                onLongClickLabel = stringResource(R.string.search_history_delete), onLongClick = onLongClick, onClick = onClick,
-            ).height(ChipHeight).widthIn(max = 200.dp).padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(keyword, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    val palette = rememberSettingsSplicedPalette()
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(palette.cardSurface)
+            .quietClickable(
+                role = Role.Button,
+                onClickLabel = null,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
+            .height(ChipHeight)
+            .widthIn(max = 200.dp)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            keyword,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -350,17 +424,23 @@ private fun CollapsibleChipRows(
 private fun HotWordRow(rank: Int, text: String, onClick: () -> Unit) {
     val top = rank <= 3
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = XmLayout.PagePadding),
+        Modifier.fillMaxWidth().quietClickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = XmLayout.PagePadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            rank.toString(), Modifier.width(32.dp), style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (top) FontWeight.Bold else FontWeight.Normal,
+            rank.toString(),
+            Modifier.width(32.dp),
+            style = MaterialTheme.typography.titleMedium.tabular(),
+            fontWeight = if (top) FontWeight.Bold else FontWeight.Medium,
             color = if (top) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (top) FontWeight.Medium else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            text,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+            fontWeight = if (top) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -425,22 +505,36 @@ private fun ResultList(
     onOpenAnchor: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    val bottomClearance = rememberBottomBarClearance()
     if (kind != SearchKind.All) {
         // Ask for the next page when the end is a few rows away; runs again whenever a page lands.
         LoadMoreEffect({ listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { listState.layoutInfo.totalItemsCount },
             listState, result.page, result.loading, onLoadMore = onLoadMore)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(), listState, contentPadding = PaddingValues(bottom = XmLayout.SectionGap)) {
+        LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(listState), listState, contentPadding = PaddingValues(bottom = bottomClearance)) {
             if (kind == SearchKind.All) {
                 anchors(result.anchors, result.totals[SearchKind.Anchor] ?: 0, onMore, onOpenAnchor)
                 albums(result.albums, result.totals[SearchKind.Album] ?: 0, onMore, onOpenAlbum)
                 tracks(result.tracks, result.totals[SearchKind.Track] ?: 0, onMore, onOpenAlbum)
             } else {
-                items(result.anchors, key = { "anchor-" + it.uid }) { anchor -> AnchorRow(anchor) { onOpenAnchor(anchor.uid) } }
-                items(result.albums, key = { "album-" + it.id }) { album -> AlbumRow(album) { onOpenAlbum(album.id) } }
-                items(result.tracks, key = { "track-" + it.id }) {
-                    TrackRow(it, onClick = openAlbum(it, onOpenAlbum))
+                itemsIndexed(result.anchors, key = { _, it -> "anchor-" + it.uid }) { index, anchor ->
+                    Column(Modifier.fillMaxWidth()) {
+                        AnchorRow(anchor) { onOpenAnchor(anchor.uid) }
+                        if (index < result.anchors.lastIndex) MediaHairlineDivider(startIndent = AnchorRowDividerIndent)
+                    }
+                }
+                itemsIndexed(result.albums, key = { _, it -> "album-" + it.id }) { index, album ->
+                    Column(Modifier.fillMaxWidth()) {
+                        AlbumRow(album) { onOpenAlbum(album.id) }
+                        if (index < result.albums.lastIndex) MediaHairlineDivider(startIndent = AlbumRowDividerIndent)
+                    }
+                }
+                itemsIndexed(result.tracks, key = { _, it -> "track-" + it.id }) { index, track ->
+                    Column(Modifier.fillMaxWidth()) {
+                        TrackRow(track, onClick = openAlbum(track, onOpenAlbum))
+                        if (index < result.tracks.lastIndex) MediaHairlineDivider(startIndent = TrackRowDividerIndent)
+                    }
                 }
                 item(key = "footer") { PagingFooter(result.loading, result.errorCode != null, result.hasMore, onRetry) }
             }
@@ -451,19 +545,34 @@ private fun ResultList(
 private fun LazyListScope.anchors(rows: List<AnchorProfile>, total: Int, onMore: (SearchKind) -> Unit, onOpenAnchor: (String) -> Unit) {
     if (rows.isEmpty()) return
     item(key = "head-anchor") { ResultHeader(R.string.search_kind_anchor, total > rows.size) { onMore(SearchKind.Anchor) } }
-    items(rows, key = { "anchor-" + it.uid }) { anchor -> AnchorRow(anchor) { onOpenAnchor(anchor.uid) } }
+    itemsIndexed(rows, key = { _, it -> "anchor-" + it.uid }) { index, anchor ->
+        Column(Modifier.fillMaxWidth()) {
+            AnchorRow(anchor) { onOpenAnchor(anchor.uid) }
+            if (index < rows.lastIndex) MediaHairlineDivider(startIndent = AnchorRowDividerIndent)
+        }
+    }
 }
 
 private fun LazyListScope.albums(rows: List<Album>, total: Int, onMore: (SearchKind) -> Unit, onOpenAlbum: (String) -> Unit) {
     if (rows.isEmpty()) return
     item(key = "head-album") { ResultHeader(R.string.search_kind_album, total > rows.size) { onMore(SearchKind.Album) } }
-    items(rows, key = { "album-" + it.id }) { album -> AlbumRow(album) { onOpenAlbum(album.id) } }
+    itemsIndexed(rows, key = { _, it -> "album-" + it.id }) { index, album ->
+        Column(Modifier.fillMaxWidth()) {
+            AlbumRow(album) { onOpenAlbum(album.id) }
+            if (index < rows.lastIndex) MediaHairlineDivider(startIndent = AlbumRowDividerIndent)
+        }
+    }
 }
 
 private fun LazyListScope.tracks(rows: List<Track>, total: Int, onMore: (SearchKind) -> Unit, onOpenAlbum: (String) -> Unit) {
     if (rows.isEmpty()) return
     item(key = "head-track") { ResultHeader(R.string.search_kind_track, total > rows.size) { onMore(SearchKind.Track) } }
-    items(rows, key = { "track-" + it.id }) { TrackRow(it, onClick = openAlbum(it, onOpenAlbum)) }
+    itemsIndexed(rows, key = { _, it -> "track-" + it.id }) { index, track ->
+        Column(Modifier.fillMaxWidth()) {
+            TrackRow(track, onClick = openAlbum(track, onOpenAlbum))
+            if (index < rows.lastIndex) MediaHairlineDivider(startIndent = TrackRowDividerIndent)
+        }
+    }
 }
 
 /** A found sound opens the album it belongs to; without one there is nothing to open. */

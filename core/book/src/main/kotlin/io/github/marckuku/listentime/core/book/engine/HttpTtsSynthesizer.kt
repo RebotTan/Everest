@@ -1,6 +1,8 @@
 package io.github.marckuku.listentime.core.book.engine
 
+import io.github.marckuku.listentime.core.book.model.HttpTtsEmotion
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
@@ -23,28 +25,34 @@ object HttpTtsSynthesizer {
     private const val DEFAULT_TIMEOUT_MS = 30_000L
 
     /**
-     * Converts a playback rate multiplier (`0.5f..3.0f`) to Legado's `speakSpeed` scale (`5..50`, where `10 = 1.0x`).
-     * If the source defines an explicit `speed` override (`0..80`, where `5 = 1.0x`), honors Legado's `(speed + 5)` formula.
+     * Converts a playback rate multiplier (`0.5f..3.0f`) to Legado's `speakSpeed` scale (`5..85`, where `10 = 1.0x`).
+     * When a source defines a baseline `speed` override (`0..80`, where `5 = 1.0x`), scales `(speed + 5)` by [rateMultiplier].
      */
     fun toLegadoSpeakSpeed(rateMultiplier: Float, sourceSpeedOverride: Int? = null): Int {
-        if (sourceSpeedOverride != null) {
-            return (sourceSpeedOverride + 5).coerceIn(5, 85)
-        }
-        return (rateMultiplier * 10f).roundToInt().coerceIn(5, 50)
+        val base = ((sourceSpeedOverride ?: 5) + 5).coerceIn(5, 85)
+        return (base * rateMultiplier).roundToInt().coerceIn(5, 85)
     }
 
     suspend fun synthesize(
         source: HttpTtsSource,
         text: String,
         rateMultiplier: Float = 1.0f,
+        speakerOverride: HttpTtsSpeaker? = null,
+        emotionOverride: HttpTtsEmotion? = null,
     ): HttpTtsAudioResult = withContext(Dispatchers.IO) {
         val cleaned = normalizeSpeakText(text)
         require(cleaned.isNotEmpty()) { "Empty speak text" }
         val speakSpeed = toLegadoSpeakSpeed(rateMultiplier, source.speed)
+        val speaker = speakerOverride ?: source.activeSpeaker()
+        val emotion = emotionOverride ?: source.activeEmotion()
         val analyze = AnalyzeUrl(
             mUrl = source.url,
             speakText = cleaned,
             speakSpeed = speakSpeed,
+            currentToneID = speaker?.toneID.orEmpty(),
+            currentSpeakerName = speaker?.speakerName.orEmpty(),
+            currentEmotionName = emotion?.emotionName.orEmpty(),
+            currentEmotionTag = emotion?.emotionTag.orEmpty(),
             source = source,
             callTimeout = DEFAULT_TIMEOUT_MS,
             coroutineContext = currentCoroutineContext(),
@@ -113,7 +121,7 @@ object ReadAloudTextSplitter {
         }
         val paragraphs = body.replace("\r\n", "\n")
             .split('\n')
-            .map { it.trim() }
+            .map { it.trim { ch -> ch <= ' ' || ch == '\u3000' } }
             .filter { it.isNotEmpty() }
 
         var runningOffset = 0
@@ -121,19 +129,21 @@ object ReadAloudTextSplitter {
             val chunks = splitLongParagraph(para)
             var innerOffset = 0
             for (chunk in chunks) {
+                // A split may have trimmed spaces. Keep offsets in the original paragraph for time seeks.
+                val start = para.indexOf(chunk, innerOffset).takeIf { it >= 0 } ?: innerOffset
                 if (hasSpeakableContent(chunk)) {
                     out.add(
                         ReadAloudUtterance(
                             index = seq++,
                             paraIndex = paraIdx,
-                            charOffset = runningOffset + innerOffset,
+                            charOffset = runningOffset + start,
                             text = chunk,
                         ),
                     )
                 }
-                innerOffset += chunk.length
+                innerOffset = start + chunk.length
             }
-            // Account for default 2-space indent + newline in BookReaderScreen's runningOffset calculation
+            // One separator between normalized paragraphs.
             runningOffset += para.length + 1
         }
         return out
@@ -170,6 +180,7 @@ object ReadAloudTextSplitter {
                 }
             }
             if (cut < 0) cut = limit
+            if (para[cut].isLowSurrogate() && para[cut - 1].isHighSurrogate()) cut--
             val piece = para.substring(start, cut).trim()
             if (piece.isNotEmpty()) result.add(piece)
             start = cut

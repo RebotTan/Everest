@@ -1,8 +1,26 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.marckuku.listentime.library.ListSection
+import io.github.marckuku.listentime.ui.components.BatchButton
+import io.github.marckuku.listentime.ui.components.BatchConfirmation
+import io.github.marckuku.listentime.ui.components.SelectionToolbar
+import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
+import io.github.marckuku.listentime.ui.components.ToolbarAction
+import io.github.marckuku.listentime.ui.components.batchNames
+import io.github.marckuku.listentime.ui.components.rememberBatchSelection
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.tabular
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -45,6 +62,8 @@ import io.github.marckuku.listentime.core.media.SongResume
 import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.library.LibraryViewModel
 import io.github.marckuku.listentime.library.ListState
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.Avatar
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.Cover
@@ -87,9 +106,6 @@ fun LibrarySectionScreen(
     onOpenAnchor: (String) -> Unit,
     onPlay: (String, String, Long) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-    val failed = stringResource(R.string.library_action_failed)
     val openAlbum: (String) -> Unit = { albumId -> if (albumId.isNotEmpty()) onOpenAlbum(albumId) }
     LaunchedEffect(section) {
         when (section) {
@@ -101,19 +117,27 @@ fun LibrarySectionScreen(
             LibrarySection.Anchors -> viewModel.followings.ensureLoaded()
         }
     }
-    // A change to the account. If the server refuses it, the row stays where it was and the snackbar says so.
-    val attempt: (suspend () -> Unit) -> Unit = { change ->
-        scope.launch {
-            try {
-                change()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                snackbar.showSnackbar(failed)
-            }
-        }
+    if (section == LibrarySection.Subscriptions) {
+        AccountCollection(
+            section, viewModel.subscriptions, viewModel::activeIdentity, onBack, openAlbum,
+            R.string.listen_empty_subscriptions, R.string.listen_unsubscribe, XmIcons.Filled.CollectionsBookmark,
+            id = { it.album.id }, title = { it.album.title }, album = { it.album.id },
+            cover = { it.album.coverUrl }, subtitle = { it.latestTitle }, unread = { it.unreadCount.toInt() },
+            remove = viewModel::unsubscribe,
+        )
+        return
     }
-    BrowsePage(stringResource(section.label), onBack, snackbarHost = { SnackbarHost(snackbar) }) {
+    if (section == LibrarySection.Favorites) {
+        AccountCollection(
+            section, viewModel.favorites, viewModel::activeIdentity, onBack, openAlbum,
+            R.string.listen_empty_favorites, R.string.listen_unfavorite, XmIcons.Filled.Favorite,
+            id = { it.id }, title = { it.title }, album = { it.albumId },
+            cover = { it.coverUrl }, subtitle = { it.albumTitle }, unread = { 0 },
+            remove = viewModel::unfavorite,
+        )
+        return
+    }
+    BrowsePage(stringResource(section.label), onBack) {
         when (section) {
             LibrarySection.Cloud -> {
                 val cloud by viewModel.cloudHistory.flow.collectAsStateWithLifecycle()
@@ -160,59 +184,7 @@ fun LibrarySectionScreen(
                     )
                 }
             }
-            LibrarySection.Subscriptions -> {
-                val subscriptions by viewModel.subscriptions.flow.collectAsStateWithLifecycle()
-                ListingPage(
-                    state = subscriptions,
-                    signedOutText = R.string.listen_signed_out,
-                    emptyText = R.string.listen_empty_subscriptions,
-                    onRefresh = { viewModel.subscriptions.refresh() },
-                    onLoadMore = { viewModel.subscriptions.loadMore() },
-                    key = { it.album.id },
-                ) { item ->
-                    val unread = item.unreadCount.toInt()
-                    ListingRow(
-                        cover = item.album.coverUrl,
-                        title = item.album.title,
-                        subtitle = item.latestTitle,
-                        meta = if (unread > 0) pluralStringResource(R.plurals.listen_unplayed, unread, unread) else "",
-                        onOpen = { openAlbum(item.album.id) },
-                        large = true,
-                        roomy = true,
-                        trailing = {
-                            IconButton(onClick = { attempt { viewModel.unsubscribe(item) } }) {
-                                Icon(XmIcons.Filled.LibraryAddCheck, stringResource(R.string.listen_unsubscribe), tint = MaterialTheme.colorScheme.primary)
-                            }
-                        },
-                    )
-                }
-            }
-            LibrarySection.Favorites -> {
-                val favorites by viewModel.favorites.flow.collectAsStateWithLifecycle()
-                ListingPage(
-                    state = favorites,
-                    signedOutText = R.string.listen_signed_out,
-                    emptyText = R.string.listen_empty_favorites,
-                    onRefresh = { viewModel.favorites.refresh() },
-                    onLoadMore = { viewModel.favorites.loadMore() },
-                    key = { it.id },
-                ) { track ->
-                    ListingRow(
-                        cover = track.coverUrl,
-                        title = track.title,
-                        subtitle = track.albumTitle,
-                        meta = "",
-                        onOpen = { openAlbum(track.albumId) },
-                        large = true,
-                        roomy = true,
-                        trailing = {
-                            IconButton(onClick = { attempt { viewModel.unfavorite(track) } }) {
-                                Icon(XmIcons.Filled.Favorite, stringResource(R.string.listen_unfavorite), tint = MaterialTheme.colorScheme.primary)
-                            }
-                        },
-                    )
-                }
-            }
+            LibrarySection.Subscriptions, LibrarySection.Favorites -> Unit
             LibrarySection.Bookmarks -> {
                 val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
                 BookmarkPage(bookmarks, onPlay = { entry -> onPlay(entry.albumId, entry.trackId, entry.positionMs) })
@@ -244,12 +216,107 @@ fun LibrarySectionScreen(
 }
 
 @Composable
+private fun <T> AccountCollection(
+    section: LibrarySection,
+    listing: ListSection<T>,
+    identity: () -> String?,
+    onBack: () -> Unit,
+    openAlbum: (String) -> Unit,
+    @StringRes emptyText: Int,
+    @StringRes action: Int,
+    icon: ImageVector,
+    id: (T) -> String,
+    title: (T) -> String,
+    album: (T) -> String,
+    cover: (T) -> String?,
+    subtitle: (T) -> String,
+    unread: (T) -> Int,
+    remove: suspend (T) -> Unit,
+) {
+    val state by listing.flow.collectAsStateWithLifecycle()
+    val account = identity()
+    val ids = state.items.mapTo(linkedSetOf(), id)
+    val batch = rememberBatchSelection(ids, account)
+    val chosen = state.items.filter { id(it) in batch.keys }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val failed = stringResource(R.string.library_action_failed)
+    var pending by remember(account) { mutableStateOf<List<T>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun applyChanges(targets: List<T>) {
+        if (busy || account == null) return
+        busy = true
+        scope.launch {
+            try {
+                for (target in targets) {
+                    if (identity() != account) return@launch
+                    remove(target)
+                }
+                batch.close()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Stop at the first refusal. Only confirmed removals have left the list.
+                scope.launch { snackbar.showSnackbar(failed) }
+            } finally {
+                busy = false
+            }
+        }
+    }
+    BrowsePage(
+        title = if (batch.active) stringResource(R.string.history_selected, chosen.size) else stringResource(section.label),
+        onBack = { if (batch.active) batch.close() else onBack() },
+        selecting = batch.active,
+        actions = { if (!busy) BatchButton(batch, ids) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            ListingPage(
+                state, R.string.listen_signed_out, emptyText,
+                onRefresh = { if (!busy) listing.refresh() },
+                onLoadMore = { if (!busy) listing.loadMore() },
+                key = id, selecting = batch.active,
+            ) { item ->
+                val count = unread(item)
+                val toggle = { if (!busy) batch.toggle(id(item)) }
+                ListingRow(
+                    cover = cover(item), title = title(item), subtitle = subtitle(item),
+                    meta = if (count > 0) pluralStringResource(R.plurals.listen_unplayed, count, count) else "",
+                    onOpen = { if (batch.active) toggle() else openAlbum(album(item)) },
+                    onLongClick = toggle, large = true, roomy = true,
+                    trailing = {
+                        if (batch.active) Checkbox(id(item) in batch.keys, onCheckedChange = null)
+                        else IconButton(onClick = { applyChanges(listOf(item)) }, enabled = !busy && !state.loading) {
+                            Icon(icon, stringResource(action), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                )
+            }
+            SelectionToolbar(batch.active) {
+                ToolbarAction(action, icon, !busy && !state.loading && chosen.isNotEmpty(), inlineLabel = true) { pending = chosen }
+            }
+        }
+    }
+    pending?.let { targets ->
+        BatchConfirmation(
+            stringResource(R.string.batch_account_action, stringResource(action), targets.size),
+            stringResource(R.string.batch_account_body, batchNames(targets.map(title))),
+            stringResource(action), onDismiss = { pending = null },
+        ) {
+            pending = null
+            applyChanges(targets)
+        }
+    }
+}
+
+@Composable
 private fun BookmarkPage(bookmarks: List<BookmarkEntry>?, onPlay: (BookmarkEntry) -> Unit) {
+    val list = rememberLazyListState()
     val locale = LocalConfiguration.current.locales[0]
     when {
         bookmarks == null -> ListSkeleton(Modifier.fillMaxSize())
         bookmarks.isEmpty() -> Note(stringResource(R.string.listen_empty_bookmarks))
-        else -> LazyColumn(Modifier.fillMaxSize()) {
+        else -> LazyColumn(Modifier.fillMaxSize().softScrollEdges(list), state = list, contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
             items(bookmarks, key = { "${it.trackId}/${it.createdAtMs}" }) { entry ->
                 ListingRow(
                     cover = entry.source.coverUrl,
@@ -281,6 +348,7 @@ private fun <T> ListingPage(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     key: (T) -> Any,
+    selecting: Boolean = false,
     row: @Composable (T) -> Unit,
 ) {
     val lazy = rememberLazyListState()
@@ -299,7 +367,7 @@ private fun <T> ListingPage(
             !state.loaded && failure == null -> ListSkeleton()
             state.items.isEmpty() && failure != null -> ErrorState(failure, onRefresh)
             state.items.isEmpty() -> Note(stringResource(emptyText))
-            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy) {
+            else -> LazyColumn(Modifier.fillMaxSize().softScrollEdges(lazy), state = lazy, contentPadding = PaddingValues(bottom = if (selecting) LocalDockHeight.current + SelectionToolbarSpace else rememberBottomBarClearance())) {
                 items(state.items, key = key) { row(it) }
                 item(key = "footer") { PagingFooter(state.loading, failure != null, state.next != null, onLoadMore) }
             }
@@ -310,7 +378,7 @@ private fun <T> ListingPage(
 /**
  * One row of a 听过 list: the cover, a title on one line, the quiet lines of [subtitle] and [meta], an optional trailing
  * action, and a tap that opens it. Episodes and songs have a 48dp cover; [large] gives albums and sheets 56dp.
- * [roomy] gives a 听书 row more air: a 64dp cover and [subtitle] and [meta] on lines of their own.
+ * [roomy] gives a 听书 row more air: a 56dp cover and [subtitle] and [meta] on lines of their own.
  * [music] gives the cover the music placeholder; [onLongClick] starts selection where a list has it.
  */
 @Composable
@@ -326,49 +394,58 @@ internal fun ListingRow(
     large: Boolean = false,
     roomy: Boolean = false,
     highlighted: Boolean = false,
-    /** Marks the cover as 听书 or 音乐 where both kinds share a list. */
+    novel: Boolean = false,
     kind: ContentKind? = null,
     onLongClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
-    val click = if (onLongClick != null) Modifier.combinedClickable(onClick = onOpen, onLongClick = onLongClick) else Modifier.clickable(onClick = onOpen)
-    val shape = if (large || roomy) MaterialTheme.shapes.medium else MaterialTheme.shapes.small
-    Row(
-        modifier.fillMaxWidth().then(click).heightIn(min = if (roomy) 88.dp else 64.dp)
-            .padding(horizontal = XmLayout.PagePadding, vertical = if (roomy) 12.dp else 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-    ) {
-        Box(Modifier.size(if (roomy) 64.dp else if (large) 56.dp else 48.dp)) {
-            when {
-                circle -> Avatar(cover, Modifier.matchParentSize())
-                music -> MusicCover(cover, Modifier.matchParentSize(), shape)
-                else -> Cover(cover, Modifier.matchParentSize(), shape)
+    val size = when {
+        roomy -> 56.dp
+        large -> 50.dp
+        else -> 46.dp
+    }
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().quietClickable(onClick = onOpen, onLongClick = onLongClick)
+                .heightIn(min = 62.dp).padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        ) {
+            Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+                when {
+                    novel -> BookCover(title, cover, Modifier.size(size * .75f, size), cornerRadius = 5.dp, elevation = 0.dp)
+                    circle -> Avatar(cover, Modifier.matchParentSize())
+                    music -> MusicCover(cover, Modifier.matchParentSize(), shape)
+                    else -> Cover(cover, Modifier.matchParentSize(), shape)
+                }
+                if (kind != null) KindBadge(kind, Modifier.align(Alignment.BottomStart).padding(3.dp), size = 16.dp)
             }
-            if (kind != null) KindBadge(kind, Modifier.align(Alignment.BottomStart).padding(3.dp), size = 16.dp)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (roomy) 4.dp else 2.dp)) {
-            Text(
-                title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (highlighted) MaterialTheme.colorScheme.primary else Color.Unspecified,
-            )
-            // A 听书 row has room for both quiet lines; a music row keeps them together on one.
-            if (roomy) {
-                if (subtitle.isNotEmpty()) QuietLine(subtitle)
-                if (meta.isNotEmpty()) QuietLine(meta)
-            } else {
-                val line = joinMeta(subtitle, meta)
-                if (line.isNotEmpty()) QuietLine(line)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+                if (roomy) {
+                    if (subtitle.isNotEmpty()) QuietLine(subtitle)
+                    if (meta.isNotEmpty()) QuietLine(meta)
+                } else {
+                    val line = joinMeta(subtitle, meta)
+                    if (line.isNotEmpty()) QuietLine(line)
+                }
             }
+            trailing()
         }
-        trailing()
+        MediaHairlineDivider(startIndent = XmLayout.PagePadding + size + XmLayout.ItemGap)
     }
 }
 
 @Composable
 private fun QuietLine(text: String) {
     Text(
-        text, style = MaterialTheme.typography.bodySmall,
+        text, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp).tabular(),
         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
@@ -386,7 +463,9 @@ internal fun Note(text: String, modifier: Modifier = Modifier) {
  * played from when that list is still kept. A finished item starts over.
  */
 internal fun LibraryViewModel.resume(record: ListenRecord, onPlay: (String, String, Long) -> Unit, onPlaySong: (SongResume) -> Unit) {
-    if (record.kind == ContentKind.Song) {
+    if (record.kind == ContentKind.Narration) {
+        resumeNarration(record)
+    } else if (record.kind == ContentKind.Song) {
         resumeSong(record) { onPlaySong(it.copy(positionMs = resumeAt(it.positionMs, record.durationMs))) }
     } else {
         onPlay(record.albumId, record.trackId, resumeAt(record.positionMs, record.durationMs))

@@ -1,78 +1,135 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softPanelEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.animateColorAsState
+import androidx.annotation.StringRes
+import io.github.marckuku.listentime.ui.components.BatchConfirmation
+import io.github.marckuku.listentime.ui.components.batchNames
+import io.github.marckuku.listentime.ui.components.BatchButton
+import io.github.marckuku.listentime.ui.components.rememberBatchSelection
+import io.github.marckuku.listentime.ui.components.SelectionToolbar
+import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmSheet
-import io.github.marckuku.listentime.ui.components.XmSwap
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
-import androidx.annotation.StringRes
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import io.github.marckuku.listentime.ui.components.XmTextField
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.plugin.InstallResult
 import io.github.marckuku.listentime.core.plugin.InstalledPlugin
-import io.github.marckuku.listentime.core.plugin.linkName
 import io.github.marckuku.listentime.core.plugin.PluginErrorReason
 import io.github.marckuku.listentime.core.plugin.PluginSubscription
+import io.github.marckuku.listentime.core.plugin.linkName
 import io.github.marckuku.listentime.music.InstallJob
+import io.github.marckuku.listentime.music.PluginEvent
+import io.github.marckuku.listentime.music.PluginsViewModel
+import io.github.marckuku.listentime.music.failureText
+import io.github.marckuku.listentime.music.installMessage
+import io.github.marckuku.listentime.music.installSummary
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
+import io.github.marckuku.listentime.ui.components.EmptyState
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
+import io.github.marckuku.listentime.ui.components.ListSkeleton
+import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
+import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
+import io.github.marckuku.listentime.ui.components.SettingsChoiceOption
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SettingsToneBadge
+import io.github.marckuku.listentime.ui.components.ToolbarAction
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
-import io.github.marckuku.listentime.music.PluginEvent
-import io.github.marckuku.listentime.music.failureText
-import io.github.marckuku.listentime.music.installSummary
-import io.github.marckuku.listentime.music.PluginsViewModel
-import io.github.marckuku.listentime.music.installMessage
-import io.github.marckuku.listentime.ui.components.EmptyState
-import io.github.marckuku.listentime.ui.components.ListSkeleton
-import io.github.marckuku.listentime.ui.components.ToolbarAction
-import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.XmSwap
+import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
+import io.github.marckuku.listentime.ui.components.splicedItemShape
+import io.github.marckuku.listentime.ui.components.tabular
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 private val PluginRowHeight = 64.dp
@@ -80,8 +137,8 @@ private val PluginRowHeight = 64.dp
 /** What the top bar is showing; a change swaps its title, navigation icon and actions together. */
 private enum class BarMode { Normal, Selecting, Sorting }
 
-/** 我的 → 插件: install, update, order, enable and set up the plugins music comes from. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 我的 → 插件: pure canvas with M3E spliced cards, custom tactile switches, and unified FloatingSheet workflows. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     val plugins by viewModel.plugins.collectAsStateWithLifecycle()
@@ -108,8 +165,10 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     var showLink by rememberSaveable { mutableStateOf(false) }
     var showSubscriptions by rememberSaveable { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
-    var selecting by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
+    val platforms = remember(plugins) { plugins.orEmpty().mapTo(linkedSetOf()) { it.platform } }
+    val batch = rememberBatchSelection(platforms)
+    val selecting = batch.active
+    val selected = batch.keys
     var confirmUninstall by remember { mutableStateOf(false) }
     var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
     var variablesFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -119,25 +178,21 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     val list = plugins.orEmpty()
     fun find(platform: String?) = list.firstOrNull { it.platform == platform }
     val job = viewModel.job
-    // A batch shows its progress and results in a sheet; a single plugin only the line under the bar, then a snackbar.
     val jobSheet = job != null && !viewModel.hidden && (!job.running || job.total > 1)
     val mode = when {
         selecting -> BarMode.Selecting
         sorting -> BarMode.Sorting
         else -> BarMode.Normal
     }
-    val stopSelecting = { selecting = false; selected = emptySet() }
-    BackHandler(enabled = selecting, onBack = stopSelecting)
-    // Plugins that leave the list leave the selection too; with none left there is nothing to select.
-    LaunchedEffect(list) {
-        val names = list.mapTo(HashSet()) { it.platform }
-        selected = selected.filterTo(HashSet()) { it in names }
-        if (list.isEmpty()) selecting = false
-    }
-
+    val stopSelecting = batch::close
+    BackHandler(enabled = sorting) { sorting = false }
+    val dockHeight = LocalDockHeight.current
+    val scheme = MaterialTheme.colorScheme
     Scaffold(
+        containerColor = scheme.surface,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = scheme.surface),
                 title = {
                     XmSwap(mode, contentAlignment = Alignment.CenterStart) { shown ->
                         Text(
@@ -146,6 +201,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                 BarMode.Sorting -> stringResource(R.string.plugin_sort)
                                 BarMode.Normal -> stringResource(R.string.plugins_title)
                             },
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 },
@@ -156,95 +212,107 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                         }
                     }
                 },
-                actions = { XmSwap(mode, contentAlignment = Alignment.CenterEnd) { shown -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (shown == BarMode.Selecting) {
-                        val all = list.isNotEmpty() && selected.size == list.size
-                        val tint by animateColorAsState(
-                            if (all) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                            MaterialTheme.motionScheme.fastEffectsSpec(), label = "selectAll",
-                        )
-                        IconButton(onClick = { selected = if (all) emptySet() else list.mapTo(HashSet()) { it.platform } }) {
-                            Icon(XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all), tint = tint)
-                        }
-                    } else if (shown == BarMode.Sorting) {
-                        TextButton(onClick = { viewModel.reorder(order); sorting = false }) { Text(stringResource(R.string.plugin_done)) }
-                    } else {
-                        IconButton(onClick = { showInstall = true }, enabled = !viewModel.busy) {
-                            Icon(XmIcons.Outlined.Add, stringResource(R.string.plugin_install))
-                        }
-                        IconButton(onClick = viewModel::updateAll, enabled = !viewModel.busy && list.any { it.info.srcUrl != null }) {
-                            Icon(XmIcons.Outlined.Refresh, stringResource(R.string.plugin_update_all))
-                        }
-                        Box {
-                            IconButton(onClick = { showMore = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.plugin_more)) }
-                            XmMenu(showMore, onDismissRequest = { showMore = false }) {
-                                XmMenuItem(
-                                    stringResource(R.string.history_select),
-                                    { showMore = false; selecting = true },
-                                    0, 3, enabled = list.isNotEmpty(),
+                actions = {
+                    XmSwap(mode, contentAlignment = Alignment.CenterEnd) { shown ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            when (shown) {
+                                BarMode.Selecting -> BatchButton(batch, platforms)
+                                BarMode.Sorting -> SettingsPillButton(
+                                    label = stringResource(R.string.plugin_done),
+                                    primary = true,
+                                    onClick = { viewModel.reorder(order); sorting = false },
+                                    modifier = Modifier.padding(end = 8.dp),
                                 )
-                                XmMenuItem(
-                                    stringResource(R.string.plugin_sort),
-                                    { showMore = false; order = list.map { it.platform }; sorting = true },
-                                    1, 3, enabled = list.size > 1,
-                                )
-                                XmMenuItem(stringResource(R.string.plugin_subscriptions), { showMore = false; showSubscriptions = true }, 2, 3)
+                                BarMode.Normal -> {
+                                    IconButton(onClick = { showInstall = true }, enabled = !viewModel.busy) {
+                                        Icon(XmIcons.Outlined.Add, stringResource(R.string.plugin_install))
+                                    }
+                                    BatchButton(batch, platforms, !viewModel.busy)
+                                    Box {
+                                        IconButton(onClick = { showMore = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.plugin_more)) }
+                                        XmMenu(showMore, onDismissRequest = { showMore = false }) {
+                                            XmMenuItem(
+                                                stringResource(R.string.plugin_update_all),
+                                                { showMore = false; viewModel.updateAll() },
+                                                0, 3, enabled = !viewModel.busy && list.any { it.info.srcUrl != null },
+                                            )
+                                            XmMenuItem(
+                                                stringResource(R.string.plugin_sort),
+                                                { showMore = false; order = list.map { it.platform }; sorting = true },
+                                                1, 3, enabled = list.size > 1,
+                                            )
+                                            XmMenuItem(stringResource(R.string.plugin_subscriptions), { showMore = false; showSubscriptions = true }, 2, 3)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                } } },
+                },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            Column(Modifier.fillMaxSize()) {
-                if (viewModel.busy && !jobSheet) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize()) {
+                if (viewModel.busy && !jobSheet) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                } else {
+                    Spacer(Modifier.height(2.dp))
+                }
+                val scroll = rememberScrollState()
                 when {
-                    plugins == null -> ListSkeleton()
-                    list.isEmpty() -> PluginsEmpty { showInstall = true }
-                    sorting -> SortList(order.mapNotNull(::find)) { order = it }
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        list.forEach { plugin ->
+                    plugins == null -> ListSkeleton(Modifier.weight(1f))
+                    list.isEmpty() -> PluginsEmpty(Modifier.weight(1f)) { showInstall = true }
+                    sorting -> SortList(order.mapNotNull(::find), dockHeight) { order = it }
+                    else -> Column(
+                        Modifier
+                            .fillMaxSize()
+                            .softScrollEdges(scroll).verticalScroll(scroll)
+                            .padding(horizontal = XmLayout.PagePadding, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                    ) {
+                        list.forEachIndexed { index, plugin ->
                             key(plugin.platform) {
                                 PluginRow(
-                                    plugin,
+                                    plugin = plugin,
+                                    shape = splicedItemShape(index, list.size),
                                     selecting = selecting,
                                     selected = plugin.platform in selected,
                                     onOpen = { menuFor = plugin.platform },
-                                    onSelect = { on -> selected = if (on) selected + plugin.platform else selected - plugin.platform },
-                                    onLongClick = if (sorting || selecting) null else ({ selecting = true; selected = setOf(plugin.platform) }),
-                                ) { viewModel.setEnabled(plugin.platform, it) }
+                                    onSelect = { batch.toggle(plugin.platform) },
+                                    onLongClick = if (sorting || selecting) null else ({ batch.toggle(plugin.platform) }),
+                                    onToggle = { viewModel.setEnabled(plugin.platform, it) },
+                                )
                             }
                         }
-                        // Keeps the last rows clear of the toolbar.
                         val gap by animateDpAsState(
-                            if (selecting) SelectionToolbarSpace else XmLayout.SectionGap, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "toolbarGap",
+                            dockHeight + if (selecting) SelectionToolbarSpace else 20.dp,
+                            MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            label = "toolbarGap",
                         )
                         Spacer(Modifier.height(gap))
                     }
                 }
             }
-            val motion = MaterialTheme.motionScheme
-            AnimatedVisibility(
-                visible = selecting,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = FloatingToolbarDefaults.ScreenOffset),
-                enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-                exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
-            ) {
+            SelectionToolbar(selecting) {
                 val chosen = list.filter { it.platform in selected }
-                SelectionToolbar(
-                    canEnable = chosen.any { it.meta.disabled },
-                    canDisable = chosen.any { !it.meta.disabled },
-                    canUpdate = !viewModel.busy && chosen.any { it.info.srcUrl != null },
-                    canUninstall = !viewModel.busy && chosen.isNotEmpty(),
-                    onEnable = { viewModel.setEnabled(selected, true); stopSelecting() },
-                    onDisable = { viewModel.setEnabled(selected, false); stopSelecting() },
-                    onUpdate = { viewModel.update(selected); stopSelecting() },
-                    onUninstall = { confirmUninstall = true },
-                )
+                ToolbarAction(R.string.plugin_enable, XmIcons.Outlined.ToggleOn, chosen.any { it.meta.disabled }) {
+                    viewModel.setEnabled(selected, true)
+                    stopSelecting()
+                }
+                ToolbarAction(R.string.plugin_disable, XmIcons.Outlined.ToggleOff, chosen.any { !it.meta.disabled }) {
+                    viewModel.setEnabled(selected, false)
+                    stopSelecting()
+                }
+                ToolbarAction(R.string.plugin_update, XmIcons.Outlined.Refresh, !viewModel.busy && chosen.any { it.info.srcUrl != null }) {
+                    viewModel.update(selected)
+                    stopSelecting()
+                }
+                ToolbarAction(R.string.plugin_uninstall, XmIcons.Outlined.Delete, !viewModel.busy && chosen.isNotEmpty()) {
+                    confirmUninstall = true
+                }
             }
         }
     }
@@ -285,8 +353,11 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
         }
     }
     find(alternativeFor)?.let { plugin ->
-        AlternativeSheet(plugin, list.filter { it.platform != plugin.platform && it.info.usable && "getMediaSource" in it.info.methods },
-            onDismiss = { alternativeFor = null }) {
+        AlternativeSheet(
+            plugin,
+            list.filter { it.platform != plugin.platform && it.info.usable && "getMediaSource" in it.info.methods },
+            onDismiss = { alternativeFor = null },
+        ) {
             alternativeFor = null
             viewModel.setAlternative(plugin.platform, it)
         }
@@ -305,7 +376,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
             title = { Text(stringResource(R.string.plugin_uninstall_title, plugin.platform)) },
             confirmButton = {
                 TextButton(onClick = { uninstallFor = null; viewModel.uninstall(plugin.platform) }) {
-                    Text(stringResource(R.string.plugin_uninstall), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.plugin_uninstall), color = scheme.error)
                 }
             },
             dismissButton = { TextButton(onClick = { uninstallFor = null }) { Text(stringResource(R.string.action_cancel)) } },
@@ -313,19 +384,20 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     }
     if (confirmUninstall) {
         val count = selected.size
-        XmAlertDialog(
-            onDismissRequest = { confirmUninstall = false },
-            title = { Text(pluralStringResource(R.plurals.plugin_uninstall_count, count, count)) },
-            confirmButton = {
-                TextButton(onClick = { confirmUninstall = false; viewModel.uninstall(selected); stopSelecting() }) {
-                    Text(stringResource(R.string.plugin_uninstall), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmUninstall = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        BatchConfirmation(
+            pluralStringResource(R.plurals.plugin_uninstall_count, count, count),
+            batchNames(list.map { it.platform }.filter { it in selected }),
+            stringResource(R.string.plugin_uninstall),
+            onDismiss = { confirmUninstall = false },
+        ) {
+            confirmUninstall = false
+            viewModel.uninstall(selected)
+            stopSelecting()
+        }
     }
     if (showSubscriptions) SubscriptionsSheet(
-        subscriptions, busy = viewModel.busy,
+        subscriptions,
+        busy = viewModel.busy,
         onDismiss = { showSubscriptions = false },
         onChange = viewModel::setSubscriptions,
         onUpdate = { showSubscriptions = false; viewModel.updateSubscriptions() },
@@ -333,20 +405,21 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun PluginsEmpty(onInstall: () -> Unit) {
+private fun PluginsEmpty(modifier: Modifier = Modifier, onInstall: () -> Unit) {
     EmptyState(
         text = stringResource(R.string.plugins_empty),
-        icon = XmIcons.Outlined.LibraryAdd,
+        modifier = modifier,
+        icon = XmIcons.Outlined.Extension,
         actionLabel = stringResource(R.string.plugin_install),
         onAction = onInstall,
     )
 }
 
-/** A plugin's name, version and switch; while selecting, a check box takes the switch's place and a tap picks it. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** A plugin spliced card row: neutral surface, 36dp tone badge, clean metadata, and [XmSwitch] or selection check box. */
 @Composable
 private fun PluginRow(
     plugin: InstalledPlugin,
+    shape: Shape,
     selecting: Boolean,
     selected: Boolean,
     onOpen: () -> Unit,
@@ -354,49 +427,75 @@ private fun PluginRow(
     onLongClick: (() -> Unit)?,
     onToggle: (Boolean) -> Unit,
 ) {
+    val palette = rememberSettingsSplicedPalette()
+    val scheme = MaterialTheme.colorScheme
     val error = plugin.info.error ?: if (plugin.info.usable) null else PluginErrorReason.CannotParse
-    val supporting: @Composable () -> Unit = {
-        if (error != null) Text(stringResource(errorText(error)), color = MaterialTheme.colorScheme.error, maxLines = 1)
-        else pluginMeta(plugin)?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val rowBg = animateUiColor(
+        if (selecting && selected) scheme.primaryContainer.copy(alpha = 0.55f) else palette.cardSurface,
+        "pluginCardBg",
+    )
+    val tone = when {
+        error != null -> SettingsTone.Danger
+        !plugin.meta.disabled -> SettingsTone.Music
+        else -> SettingsTone.Neutral
     }
-    // One row for both modes, so entering selection only swaps the switch for a check box and tints the picked rows.
-    ListItem(
-        selected = selecting && selected,
-        onClick = if (selecting) ({ onSelect(!selected) }) else onOpen,
-        modifier = Modifier.heightIn(min = PluginRowHeight),
-        supportingContent = supporting,
-        trailingContent = {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = rowBg,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .quietClickable(
+                    role = if (selecting) Role.Checkbox else Role.Button,
+                    onClick = if (selecting) ({ onSelect(!selected) }) else onOpen,
+                    onLongClick = onLongClick,
+                )
+                .heightIn(min = PluginRowHeight)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsToneBadge(icon = XmIcons.Outlined.Extension, tone = tone)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    plugin.platform,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (error != null) {
+                    Text(
+                        stringResource(errorText(error)),
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        color = scheme.error,
+                        maxLines = 1,
+                    )
+                } else {
+                    pluginMeta(plugin)?.let {
+                        Text(
+                            it,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             XmSwap(selecting) { picking ->
                 when {
                     picking -> Checkbox(checked = selected, onCheckedChange = null)
-                    error == null -> Switch(checked = !plugin.meta.disabled, onCheckedChange = onToggle)
+                    error == null -> XmSwitch(checked = !plugin.meta.disabled, onCheckedChange = onToggle)
                 }
             }
-        },
-        onLongClick = onLongClick,
-    ) { Text(plugin.platform, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-}
-
-private val SelectionToolbarSpace = 112.dp
-
-/** What can be done to the selected plugins at once, floating above the list. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SelectionToolbar(
-    canEnable: Boolean,
-    canDisable: Boolean,
-    canUpdate: Boolean,
-    canUninstall: Boolean,
-    onEnable: () -> Unit,
-    onDisable: () -> Unit,
-    onUpdate: () -> Unit,
-    onUninstall: () -> Unit,
-) {
-    HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()) {
-        ToolbarAction(R.string.plugin_enable, XmIcons.Outlined.ToggleOn, canEnable, onEnable)
-        ToolbarAction(R.string.plugin_disable, XmIcons.Outlined.ToggleOff, canDisable, onDisable)
-        ToolbarAction(R.string.plugin_update, XmIcons.Outlined.Refresh, canUpdate, onUpdate)
-        ToolbarAction(R.string.plugin_uninstall, XmIcons.Outlined.Delete, canUninstall, onUninstall)
+        }
     }
 }
 
@@ -415,27 +514,47 @@ private fun errorText(reason: PluginErrorReason) = when (reason) {
 
 /** Rows that move under the finger once their handle is dragged; the new order is kept until 完成. */
 @Composable
-private fun SortList(plugins: List<InstalledPlugin>, onOrder: (List<String>) -> Unit) {
+private fun SortList(plugins: List<InstalledPlugin>, dockHeight: androidx.compose.ui.unit.Dp, onOrder: (List<String>) -> Unit) {
     val rowPx = with(LocalDensity.current) { PluginRowHeight.toPx() }
     val haptics = LocalHapticFeedback.current
+    val palette = rememberSettingsSplicedPalette()
     var dragging by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     val current by rememberUpdatedState(plugins)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        plugins.forEach { plugin ->
+    Column(
+        Modifier
+            .fillMaxSize()
+            .softVerticalScroll()
+            .padding(horizontal = XmLayout.PagePadding, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.5.dp),
+    ) {
+        plugins.forEachIndexed { index, plugin ->
             key(plugin.platform) {
                 val active = dragging == plugin.platform
                 Surface(
-                    color = if (active) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.zIndex(if (active) 1f else 0f)
+                    color = if (active) palette.raisedSurface else palette.cardSurface,
+                    shape = splicedItemShape(index, plugins.size),
+                    modifier = Modifier
+                        .zIndex(if (active) 1f else 0f)
                         .graphicsLayer { translationY = if (active) offset else 0f }
-                        .then(if (active) Modifier.shadow(6.dp) else Modifier),
+                        .then(if (active) Modifier.shadow(6.dp, splicedItemShape(index, plugins.size)) else Modifier),
                 ) {
-                    Row(Modifier.fillMaxWidth().height(PluginRowHeight).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(plugin.platform, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        Modifier.fillMaxWidth().height(PluginRowHeight).padding(start = 14.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SettingsToneBadge(icon = XmIcons.Outlined.Extension, tone = SettingsTone.Neutral)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                plugin.platform,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             pluginMeta(plugin)?.let {
-                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         }
                         Box(
@@ -462,25 +581,29 @@ private fun SortList(plugins: List<InstalledPlugin>, onOrder: (List<String>) -> 
                                 }
                             },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(XmIcons.Outlined.SwapVert, stringResource(R.string.plugin_sort)) }
+                        ) { Icon(XmIcons.Outlined.DragHandle, stringResource(R.string.plugin_sort)) }
                     }
                 }
+            }
+        }
+        Spacer(Modifier.height(20.dp + dockHeight))
+    }
+}
+
+@Composable
+private fun InstallSheet(onDismiss: () -> Unit, onFile: () -> Unit, onLink: () -> Unit) {
+    FloatingSheet(onDismiss = onDismiss, verticalSpacing = 12.dp) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.plugin_install), onDismiss = dismiss)
+        Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+            Column(Modifier.fillMaxWidth()) {
+                SheetActionRow(R.string.plugin_from_file, XmIcons.Outlined.FileOpen) { dismiss(); onFile() }
+                MediaHairlineDivider(startIndent = 48.dp, endIndent = 14.dp)
+                SheetActionRow(R.string.plugin_from_link, XmIcons.Outlined.Language) { dismiss(); onLink() }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun InstallSheet(onDismiss: () -> Unit, onFile: () -> Unit, onLink: () -> Unit) {
-    XmSheet(onDismissRequest = onDismiss) {
-        SheetAction(R.string.plugin_from_file, XmIcons.Outlined.FileOpen, onFile)
-        SheetAction(R.string.plugin_from_link, XmIcons.Outlined.Language, onLink)
-        Spacer(Modifier.height(16.dp))
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PluginMenu(
     plugin: InstalledPlugin,
@@ -494,77 +617,132 @@ private fun PluginMenu(
     busy: Boolean,
 ) {
     val usable = plugin.info.usable
-    XmSheet(onDismissRequest = onDismiss) {
-        Box(Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 4.dp)) {
-            SheetHeader(plugin.platform, pluginMeta(plugin))
-        }
-        Spacer(Modifier.height(8.dp))
-        if (usable && plugin.info.variables.isNotEmpty()) SheetAction(R.string.plugin_settings, XmIcons.Outlined.Tune, onSettings)
-        if (usable && "getMediaSource" in plugin.info.methods) {
-            SheetAction(R.string.plugin_alternative, XmIcons.Outlined.SwapVert, onAlternative)
-        }
+    val actions = buildList {
+        if (usable && plugin.info.variables.isNotEmpty()) add(Triple(R.string.plugin_settings, XmIcons.Outlined.Tune, true to onSettings))
+        if (usable && "getMediaSource" in plugin.info.methods) add(Triple(R.string.plugin_alternative, XmIcons.Outlined.SwapVert, true to onAlternative))
         if (plugin.info.srcUrl != null) {
-            SheetAction(R.string.plugin_update, XmIcons.Outlined.Refresh, onUpdate, enabled = !busy)
-            SheetAction(R.string.plugin_copy_link, XmIcons.Outlined.Language, onCopy)
+            add(Triple(R.string.plugin_update, XmIcons.Outlined.Refresh, (!busy) to onUpdate))
+            add(Triple(R.string.plugin_copy_link, XmIcons.Outlined.Language, true to onCopy))
         }
-        if (!plugin.info.description.isNullOrBlank()) SheetAction(R.string.plugin_about, XmIcons.Outlined.AutoAwesome, onAbout)
-        SheetAction(R.string.plugin_uninstall, XmIcons.Outlined.Delete, onUninstall)
-        Spacer(Modifier.height(16.dp))
+        if (!plugin.info.description.isNullOrBlank()) add(Triple(R.string.plugin_about, XmIcons.Outlined.AutoAwesome, true to onAbout))
+        add(Triple(R.string.plugin_uninstall, XmIcons.Outlined.Delete, true to onUninstall))
+    }
+    FloatingSheet(onDismiss = onDismiss, verticalSpacing = 12.dp) { dismiss ->
+        FloatingSheetHeader(
+            title = plugin.platform,
+            supporting = pluginMeta(plugin),
+            onDismiss = dismiss,
+        )
+        Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+            Column(Modifier.fillMaxWidth()) {
+                actions.forEachIndexed { index, (labelRes, icon, pair) ->
+                    if (index > 0) MediaHairlineDivider(startIndent = 48.dp, endIndent = 14.dp)
+                    val (enabled, action) = pair
+                    SheetActionRow(
+                        label = labelRes,
+                        icon = icon,
+                        enabled = enabled,
+                        danger = labelRes == R.string.plugin_uninstall,
+                        onClick = action,
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun SheetAction(@StringRes label: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
-    ListItem(
-        onClick = onClick,
-        enabled = enabled,
-        leadingContent = { Icon(icon, contentDescription = null) },
-        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-    ) { Text(stringResource(label)) }
+private fun SheetActionRow(
+    @StringRes label: Int,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val fg = when {
+        !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.38f)
+        danger -> scheme.error
+        else -> scheme.onSurface
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .quietClickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 50.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = if (danger || !enabled) fg else scheme.onSurfaceVariant)
+        Text(
+            stringResource(label),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+            fontWeight = FontWeight.Medium,
+            color = fg,
+        )
+    }
 }
 
 /** Progress of a batch with a bar and the plugin it is at, then what each one came to, failures first. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InstallJobSheet(job: InstallJob, onDismiss: () -> Unit) {
     val running by rememberUpdatedState(job.running)
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !running })
-    val resources = LocalContext.current.resources
-    XmSheet(onDismissRequest = onDismiss, sheetState = state) {
+    val state = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        confirmValueChange = { it != SheetValue.Hidden || !running },
+    )
+    val resources = LocalResources.current
+    val scheme = MaterialTheme.colorScheme
+    FloatingSheet(
+        onDismiss = onDismiss,
+        sheetState = state,
+        verticalSpacing = 12.dp,
+    ) { dismiss ->
         val results = job.results
         if (results == null) {
-            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(if (job.update) R.string.plugin_updating else R.string.plugin_installing),
-                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
-                    )
+            FloatingSheetHeader(
+                title = stringResource(if (job.update) R.string.plugin_updating else R.string.plugin_installing),
+                onDismiss = null,
+                action = {
                     Text(
                         stringResource(R.string.plugin_progress, (job.done + 1).coerceAtMost(job.total), job.total),
-                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge.tabular(),
+                        color = scheme.onSurfaceVariant,
                     )
-                }
-                Spacer(Modifier.height(16.dp))
-                val progress by animateFloatAsState(
-                    job.done.toFloat() / job.total.coerceAtLeast(1), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "installProgress",
-                )
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    job.current?.let(::linkName).orEmpty(), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+                },
+            )
+            val progress by animateFloatAsState(
+                job.done.toFloat() / job.total.coerceAtLeast(1),
+                MaterialTheme.motionScheme.defaultEffectsSpec(),
+                label = "installProgress",
+            )
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(4.dp))
+            Text(
+                job.current?.let(::linkName).orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         } else {
-            Box(Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)) {
-                SheetHeader(installSummary(resources, results))
+            FloatingSheetHeader(title = installSummary(resources, results), onDismiss = dismiss)
+            Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+                val edgeState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp).softPanelEdges(edgeState), state = edgeState) {
+                    val sorted = results.sortedBy { it !is InstallResult.Failed }
+                    items(sorted.size) { index ->
+                        if (index > 0) MediaHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                        InstallResultRow(sorted[index], job.update)
+                    }
+                }
             }
-            LazyColumn(Modifier.weight(1f, fill = false)) {
-                items(results.sortedBy { it !is InstallResult.Failed }) { InstallResultRow(it, job.update) }
-            }
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 16.dp)) {
-                Text(stringResource(R.string.plugin_done))
-            }
+            Button(
+                onClick = dismiss,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+            ) { Text(stringResource(R.string.plugin_done)) }
         }
     }
 }
@@ -572,6 +750,7 @@ private fun InstallJobSheet(job: InstallJob, onDismiss: () -> Unit) {
 @Composable
 private fun InstallResultRow(result: InstallResult, update: Boolean) {
     val failed = result is InstallResult.Failed
+    val scheme = MaterialTheme.colorScheme
     val name = when (result) {
         is InstallResult.Installed -> result.platform
         is InstallResult.AlreadyInstalled -> result.platform
@@ -582,12 +761,27 @@ private fun InstallResultRow(result: InstallResult, update: Boolean) {
         is InstallResult.AlreadyInstalled -> stringResource(if (update) R.string.plugin_result_latest else R.string.plugin_result_already)
         is InstallResult.Failed -> stringResource(failureText(result.reason))
     }
-    ListItem(
-        headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = detail?.let { { Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) } },
-        leadingContent = if (failed) ({ Icon(XmIcons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) }) else null,
-        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (failed) {
+            Icon(XmIcons.Outlined.ErrorOutline, contentDescription = null, modifier = Modifier.size(20.dp), tint = scheme.error)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) {
+                Text(
+                    detail,
+                    fontSize = 12.sp,
+                    color = if (failed) scheme.error else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }
 
 /** Starts empty: the user brings their own link. */
@@ -624,7 +818,7 @@ private fun VariablesDialog(plugin: InstalledPlugin, onDismiss: () -> Unit, onSa
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.plugin_settings)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.softVerticalScroll(panel = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 plugin.info.variables.forEach { variable ->
                     XmTextField(
                         values[variable.key].orEmpty(), { values[variable.key] = it }, Modifier.fillMaxWidth(),
@@ -639,30 +833,20 @@ private fun VariablesDialog(plugin: InstalledPlugin, onDismiss: () -> Unit, onSa
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AlternativeSheet(plugin: InstalledPlugin, candidates: List<InstalledPlugin>, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
-    XmSheet(onDismissRequest = onDismiss) {
-        Box(Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)) {
-            SheetHeader(stringResource(R.string.plugin_alternative))
-        }
-        Column(Modifier.selectableGroup()) {
-            (listOf<String?>(null) + candidates.map { it.platform }).forEach { name ->
-                val selected = plugin.meta.alternative == name
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected, role = Role.RadioButton) { onPick(name) }.padding(horizontal = XmLayout.PagePadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(name ?: stringResource(R.string.plugin_alternative_none), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    RadioButton(selected = selected, onClick = null)
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-    }
+    val noneLabel = stringResource(R.string.plugin_alternative_none)
+    SettingsChoiceDialog(
+        title = stringResource(R.string.plugin_alternative),
+        options = (listOf<String?>(null) + candidates.map { it.platform }).map { name ->
+            SettingsChoiceOption(value = name, label = name ?: noneLabel)
+        },
+        selected = plugin.meta.alternative,
+        onSelect = onPick,
+        onDismiss = onDismiss,
+    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SubscriptionsSheet(
     subscriptions: List<PluginSubscription>,
@@ -672,26 +856,64 @@ private fun SubscriptionsSheet(
     onUpdate: () -> Unit,
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
-    XmSheet(onDismissRequest = onDismiss) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.plugin_subscriptions), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { adding = true }) { Icon(XmIcons.Outlined.Add, stringResource(R.string.subscription_add)) }
-        }
-        subscriptions.forEach { subscription ->
-            ListItem(
-                headlineContent = { Text(subscription.name.ifBlank { subscription.url }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingContent = if (subscription.name.isNotBlank()) ({ Text(subscription.url, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
-                trailingContent = {
-                    IconButton(onClick = { onChange(subscriptions - subscription) }) {
-                        Icon(XmIcons.Outlined.Delete, stringResource(R.string.plugin_uninstall))
+    val scheme = MaterialTheme.colorScheme
+    FloatingSheet(onDismiss = onDismiss, verticalSpacing = 12.dp) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(R.string.plugin_subscriptions),
+            onDismiss = dismiss,
+            action = {
+                SettingsPillButton(
+                    label = stringResource(R.string.subscription_add),
+                    neutral = true,
+                    onClick = { adding = true },
+                )
+            },
+        )
+        if (subscriptions.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.subscription_empty), color = scheme.onSurfaceVariant)
+            }
+        } else {
+            Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+                Column(Modifier.fillMaxWidth()) {
+                    subscriptions.forEachIndexed { index, subscription ->
+                        if (index > 0) MediaHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    subscription.name.ifBlank { subscription.url },
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (subscription.name.isNotBlank()) {
+                                    Text(
+                                        subscription.url,
+                                        fontSize = 12.sp,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { onChange(subscriptions - subscription) }) {
+                                Icon(XmIcons.Outlined.Delete, stringResource(R.string.plugin_uninstall), tint = scheme.onSurfaceVariant)
+                            }
+                        }
                     }
-                },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-            )
-        }
-        Box(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 16.dp)) {
-            if (subscriptions.isEmpty()) Text(stringResource(R.string.subscription_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else Button(onClick = onUpdate, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.subscription_update)) }
+                }
+            }
+            Button(
+                onClick = onUpdate,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+            ) { Text(stringResource(R.string.subscription_update)) }
         }
     }
     if (adding) SubscriptionDialog({ adding = false }) { added ->
@@ -724,4 +946,3 @@ private fun SubscriptionDialog(onDismiss: () -> Unit, onAdd: (PluginSubscription
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
-

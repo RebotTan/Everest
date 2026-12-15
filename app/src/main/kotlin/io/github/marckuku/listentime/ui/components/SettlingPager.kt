@@ -26,6 +26,7 @@ internal fun SettlingPager(
     modifier: Modifier = Modifier,
     key: ((index: Int) -> Any)? = null,
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    beyondViewportPageCount: Int = 0,
     pageContent: @Composable PagerScope.(page: Int) -> Unit,
 ) {
     val snap = PagerDefaults.flingBehavior(state, snapAnimationSpec = tween(SettleMillis, easing = EaseOutCubic))
@@ -35,6 +36,7 @@ internal fun SettlingPager(
         flingBehavior = remember(state, snap) { PageSnap(state, snap) },
         key = key,
         verticalAlignment = verticalAlignment,
+        beyondViewportPageCount = beyondViewportPageCount,
         overscrollEffect = null,
         pageContent = pageContent,
     )

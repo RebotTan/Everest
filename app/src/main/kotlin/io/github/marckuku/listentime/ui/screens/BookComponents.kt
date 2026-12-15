@@ -2,6 +2,8 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softPanelEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -11,7 +13,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,12 +47,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +69,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -98,9 +97,14 @@ import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookJson
 import io.github.marckuku.listentime.core.book.model.SearchBook
-import io.github.marckuku.listentime.core.designsystem.XmSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.pressable
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.quietSelectable
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlin.math.roundToInt
 
@@ -124,6 +128,7 @@ internal fun BookCover(
     cornerRadius: Dp = 10.dp,
     elevation: Dp = 2.dp,
     author: String? = null,
+    fallbackTopPadding: Dp = 8.dp,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val palette = remember(title) {
@@ -179,7 +184,7 @@ internal fun BookCover(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 10.dp, end = 6.dp, top = fallbackTopPadding, bottom = 8.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -323,9 +328,7 @@ internal fun BookSwitchSourceSheet(
             },
         )
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (searching || switching) {
@@ -354,10 +357,11 @@ internal fun BookSwitchSourceSheet(
                 }
             } else {
                 BookPanelCard(contentPadding = PaddingValues(vertical = 6.dp)) {
+                    val edgeState = rememberLazyListState()
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 360.dp),
+                            .heightIn(max = 360.dp).softPanelEdges(edgeState), state = edgeState,
                     ) {
                         items(candidates, key = { "${it.origin}|${it.bookUrl}" }) { item ->
                             val isCurrent = item.origin == book.origin && item.bookUrl == book.bookUrl
@@ -370,7 +374,7 @@ internal fun BookSwitchSourceSheet(
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (isCurrent) colors.primaryContainer.copy(alpha = 0.72f) else Color.Transparent)
-                                    .clickable(enabled = !switching && !isCurrent) { onSelect(item) }
+                                    .quietClickable(enabled = !switching && !isCurrent) { onSelect(item) }
                                     .padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -421,7 +425,6 @@ internal fun BookSwitchSourceSheet(
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -433,41 +436,57 @@ internal fun ChapterRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(if (current) colors.secondaryContainer else Color.Transparent)
-            .clickable(enabled = !chapter.isVolume, onClick = onClick)
-            .heightIn(min = 50.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (current) {
-            Icon(XmIcons.Outlined.MenuBook, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
-        }
-        Text(
-            chapter.title,
-            style = if (chapter.isVolume) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
-            fontWeight = if (current || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal,
-            color = when {
-                current -> colors.onSecondaryContainer
-                chapter.isVolume -> colors.primary
-                else -> colors.onSurface
-            },
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (cached && !chapter.isVolume) {
-            Icon(
-                XmIcons.Outlined.DownloadDone,
-                contentDescription = stringResource(R.string.book_toc_cached),
-                modifier = Modifier.size(16.dp),
-                tint = if (current) colors.onSecondaryContainer.copy(alpha = 0.78f)
-                else colors.primary.copy(alpha = 0.72f),
+    val rowBg = if (current) colors.primary.copy(alpha = 0.06f) else Color.Transparent
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(rowBg)
+                .quietClickable(enabled = !chapter.isVolume, onClick = onClick)
+                .heightIn(min = if (chapter.isVolume) 44.dp else 50.dp)
+                .padding(horizontal = 20.dp, vertical = 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (current && !chapter.isVolume) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 3.dp, height = 16.dp)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(colors.primary),
+                )
+            }
+            Text(
+                chapter.title,
+                style = if (chapter.isVolume) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (current || chapter.isVolume) FontWeight.SemiBold else FontWeight.Normal,
+                color = when {
+                    current || chapter.isVolume -> colors.primary
+                    else -> colors.onSurface
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (cached && !chapter.isVolume) {
+                Surface(
+                    color = if (current) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainerHigh,
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        text = stringResource(R.string.book_toc_cached),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (current) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 20.dp),
+            thickness = 0.5.dp,
+            color = colors.outlineVariant.copy(alpha = 0.25f),
+        )
     }
 }
 
@@ -477,42 +496,54 @@ internal fun BookSheetHeader(
     supporting: String? = null,
     action: @Composable () -> Unit = {},
 ) {
-    Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-        SheetHeader(title, supporting, action)
-    }
+    FloatingSheetHeader(
+        title = title,
+        supporting = supporting,
+        action = action,
+    )
 }
 
+internal data class BookSheetAction(
+    val icon: ImageVector,
+    val label: String,
+    val highlighted: Boolean = false,
+    val onClick: () -> Unit,
+)
+
 /**
- * Unified tinted bottom sheet matching [BookReaderSettingsSheet]'s layered surface aesthetic.
+ * Floating rounded sheet delegating to the app-wide [FloatingSheet] shell so all sheets share identical geometry.
  */
 @Composable
 internal fun BookPanelSheet(
     onDismiss: () -> Unit,
+    contentPadding: PaddingValues = PaddingValues(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 18.dp),
+    verticalSpacing: Dp = 12.dp,
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    XmSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
-        content = content,
-    )
+    FloatingSheet(
+        onDismiss = onDismiss,
+        contentPadding = contentPadding,
+        verticalSpacing = verticalSpacing,
+        scrollable = scrollable,
+    ) {
+        content()
+    }
 }
 
 /**
- * Clean surface card inside [BookPanelSheet], mirroring `SheetSectionCard` in reader settings.
+ * Clean raised surface card inside [BookPanelSheet].
  */
 @Composable
 internal fun BookPanelCard(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.surface,
+    color: Color = sheetRaisedSurfaceColor(),
+    shape: Shape = RoundedCornerShape(18.dp),
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = color,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -520,8 +551,86 @@ internal fun BookPanelCard(
     }
 }
 
+@Composable
+internal fun BookActionTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val bg = if (highlighted) colors.primary else colors.surfaceContainerHigh
+    val fg = if (highlighted) colors.onPrimary else colors.onSurface
+    Surface(
+        modifier = modifier
+            .heightIn(min = 66.dp)
+            .pressable(onClick = onClick),
+        shape = RoundedCornerShape(15.dp),
+        color = bg,
+        contentColor = fg,
+        shadowElevation = if (highlighted) 2.dp else 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun BookActionRow(
+    actions: List<BookSheetAction>,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        actions.forEach { item ->
+            BookActionTile(
+                icon = item.icon,
+                label = item.label,
+                highlighted = item.highlighted,
+                onClick = item.onClick,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
 /**
- * Compact, well-proportioned header for book management sheets.
+ * Shared floating sheet for horizontal tile-based quick actions (source import, TTS import, etc.).
+ */
+@Composable
+internal fun BookActionSheet(
+    title: String,
+    actions: List<BookSheetAction>,
+    onDismiss: () -> Unit,
+    supporting: String? = null,
+    headerAction: @Composable () -> Unit = {},
+) {
+    BookPanelSheet(onDismiss = onDismiss) {
+        BookCompactHeader(title = title, supporting = supporting, action = headerAction)
+        BookActionRow(actions = actions)
+    }
+}
+
+/**
+ * Unified floating sheet header (`titleLarge` SemiBold + trailing dismiss button) matching Player sheets.
  */
 @Composable
 internal fun BookCompactHeader(
@@ -529,33 +638,11 @@ internal fun BookCompactHeader(
     supporting: String? = null,
     action: @Composable () -> Unit = {},
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!supporting.isNullOrBlank()) {
-                Text(
-                    text = supporting,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        action()
-    }
+    FloatingSheetHeader(
+        title = title,
+        supporting = supporting,
+        action = action,
+    )
 }
 
 /**
@@ -622,20 +709,21 @@ internal fun <T> BookChoiceTiles(
     ) {
         for (option in options) {
             val active = option == selected
-            val foreground = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+            val background = animateUiColor(if (active) colors.primary else colors.surfaceContainerHigh, "bookOptBg")
+            val foreground = animateUiColor(if (active) colors.onPrimary else colors.onSurface, "bookOptFg")
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(if (active) colors.primaryContainer else colors.surfaceContainer)
-                    .selectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
-                    .heightIn(min = 50.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(background)
+                    .quietSelectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
+                    .heightIn(min = 48.dp)
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             ) {
                 if (icon != null) {
-                    Icon(icon(option), contentDescription = null, modifier = Modifier.size(20.dp), tint = foreground)
+                    Icon(icon(option), contentDescription = null, modifier = Modifier.size(18.dp), tint = foreground)
                 }
                 Text(
                     text = label(option),
@@ -664,6 +752,7 @@ internal fun BookReaderOverlayHost(
     book: Book,
     fallbackRect: Rect?,
     coverRegistry: Map<String, Rect>,
+    useShelfAnchor: Boolean,
     closing: Boolean,
     onClosed: () -> Unit,
     content: @Composable (openSettled: Boolean) -> Unit,
@@ -675,22 +764,26 @@ internal fun BookReaderOverlayHost(
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }.getOrDefault(true)
     }
-    // Lock the opening anchor so the book expands from its exact original shelf slot before any reordering.
-    val openAnchor = remember(book.bookUrl, fallbackRect) {
-        (fallbackRect ?: coverRegistry[book.bookUrl])?.takeIf { it.width > 1f && it.height > 1f }
+    // Lock the opening anchor only when opened directly from the bookshelf so non-shelf entries never jump to a corner.
+    val openAnchor = remember(book.bookUrl, fallbackRect, useShelfAnchor) {
+        if (!useShelfAnchor) null
+        else (fallbackRect ?: coverRegistry[book.bookUrl])?.takeIf { it.width > 1f && it.height > 1f }
     }
-    val willAnimateOpen = openAnchor != null && animationsEnabled
-    val progress = remember(book.bookUrl) {
-        Animatable(if (willAnimateOpen) 0f else 1f)
+    val hasCoverAnchor = useShelfAnchor && openAnchor != null
+    val progress = remember(book.bookUrl, useShelfAnchor) {
+        Animatable(if (animationsEnabled) 0f else 1f)
     }
-    var openSettled by remember(book.bookUrl) { mutableStateOf(!willAnimateOpen) }
+    var openSettled by remember(book.bookUrl, useShelfAnchor) { mutableStateOf(!animationsEnabled) }
     val readerSnackbar = remember { SnackbarHostState() }
 
-    LaunchedEffect(book.bookUrl) {
+    LaunchedEffect(book.bookUrl, useShelfAnchor) {
         if (progress.value < 1f) {
             progress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = if (hasCoverAnchor) 520 else 260,
+                    easing = FastOutSlowInEasing,
+                ),
             )
         }
         openSettled = true
@@ -698,11 +791,18 @@ internal fun BookReaderOverlayHost(
 
     LaunchedEffect(closing) {
         if (!closing) return@LaunchedEffect
-        val closeAnchor = (coverRegistry[book.bookUrl] ?: openAnchor)?.takeIf { it.width > 1f && it.height > 1f }
-        if (animationsEnabled && closeAnchor != null) {
+        val closeAnchor = if (useShelfAnchor) {
+            (coverRegistry[book.bookUrl] ?: openAnchor)?.takeIf { it.width > 1f && it.height > 1f }
+        } else {
+            null
+        }
+        if (animationsEnabled) {
             progress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = if (closeAnchor != null) 440 else 210,
+                    easing = FastOutSlowInEasing,
+                ),
             )
         }
         onClosed()
@@ -711,24 +811,33 @@ internal fun BookReaderOverlayHost(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val fullH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        // Opening uses the locked original shelf slot; closing follows the book's updated shelf slot.
-        val anchor = (if (closing) coverRegistry[book.bookUrl] ?: openAnchor else openAnchor)
-            ?.takeIf { it.width > 1f && it.height > 1f }
+        // Opening uses the locked original shelf slot; closing follows the book's updated shelf slot only when anchored.
+        val anchor = if (!useShelfAnchor) null else {
+            (if (closing) coverRegistry[book.bookUrl] ?: openAnchor else openAnchor)
+                ?.takeIf { it.width > 1f && it.height > 1f }
+        }
         val p = progress.value.coerceIn(0f, 1f)
-        val animating = (p < 0.999f || closing) && anchor != null
+        val animatingAnchored = (p < 0.999f || closing) && anchor != null
+        val animatingPlain = (p < 0.999f || closing) && anchor == null
 
-        if (animating) {
+        if (animatingAnchored) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.34f * p)),
             )
+        } else if (animatingPlain) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.16f * p)),
+            )
         }
 
-        val curLeft = if (animating) lerp(anchor.left, 0f, p) else 0f
-        val curTop = if (animating) lerp(anchor.top, 0f, p) else 0f
-        val curW = if (animating) lerp(anchor.width, fullW, p).coerceAtLeast(1f) else fullW
-        val curH = if (animating) lerp(anchor.height, fullH, p).coerceAtLeast(1f) else fullH
+        val curLeft = if (animatingAnchored) lerp(anchor.left, 0f, p) else 0f
+        val curTop = if (animatingAnchored) lerp(anchor.top, 0f, p) else 0f
+        val curW = if (animatingAnchored) lerp(anchor.width, fullW, p).coerceAtLeast(1f) else fullW
+        val curH = if (animatingAnchored) lerp(anchor.height, fullH, p).coerceAtLeast(1f) else fullH
         val sx = (curW / fullW).coerceIn(0.05f, 1f)
         val sy = (curH / fullH).coerceIn(0.05f, 1f)
         val curCorner = (8f * (1f - p)).dp
@@ -738,8 +847,8 @@ internal fun BookReaderOverlayHost(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (animating) {
-                        Modifier.graphicsLayer {
+                    when {
+                        animatingAnchored -> Modifier.graphicsLayer {
                             transformOrigin = TransformOrigin(0f, 0f)
                             translationX = curLeft
                             translationY = curTop
@@ -749,15 +858,21 @@ internal fun BookReaderOverlayHost(
                             shape = RoundedCornerShape((curCorner.toPx() / sx.coerceAtLeast(0.15f)).coerceAtLeast(0f))
                             shadowElevation = 14.dp.toPx() * (1f - p * 0.65f)
                         }
-                    } else {
-                        Modifier
+                        animatingPlain -> Modifier.graphicsLayer {
+                            val s = lerp(0.95f, 1f, p)
+                            transformOrigin = TransformOrigin.Center
+                            scaleX = s
+                            scaleY = s
+                            alpha = p
+                        }
+                        else -> Modifier
                     },
                 ),
         ) {
             CompositionLocalProvider(LocalAppSnackbar provides readerSnackbar) {
                 content(openSettled)
             }
-            if (animating) {
+            if (animatingAnchored) {
                 // Soft inner spine crease shadow that lifts away as the cover opens.
                 Box(
                     Modifier
@@ -769,6 +884,8 @@ internal fun BookReaderOverlayHost(
                             ),
                         ),
                 )
+            }
+            if (animatingAnchored || animatingPlain) {
                 // Swallow stray taps while opening/closing.
                 Box(Modifier.fillMaxSize().pointerInput(Unit) {})
             }
@@ -781,7 +898,7 @@ internal fun BookReaderOverlayHost(
         }
 
         // 3D hardcover hinged along the left spine edge: swings open on entry and shuts cleanly on exit.
-        if (animating) {
+        if (animatingAnchored) {
             val coverAlpha = (1f - ((p - 0.66f) / 0.24f)).coerceIn(0f, 1f)
             if (coverAlpha > 0.01f) {
                 val widthDp = with(density) { curW.toDp() }
@@ -799,7 +916,7 @@ internal fun BookReaderOverlayHost(
                 ) {
                     BookCover(
                         title = book.name,
-                        coverUrl = book.coverUrl,
+                        coverUrl = book.displayCoverUrl,
                         author = book.author,
                         cornerRadius = curCorner,
                         elevation = 0.dp,

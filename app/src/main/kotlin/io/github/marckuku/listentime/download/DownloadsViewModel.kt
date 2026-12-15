@@ -40,11 +40,14 @@ class DownloadsViewModel(private val manager: DownloadManager) : ViewModel() {
 
     fun deleteAlbum(albumId: String) = change { manager.deleteAlbum(albumId) }
 
+    fun pauseSelected(ids: Set<String>) = change { manager.pauseAll(ids) }
+    fun resumeSelected(ids: Set<String>) = change { manager.resumeAll(ids) }
+    fun cancelSelected(ids: Set<String>) = change { manager.cancelAll(ids) }
+    fun deleteSelected(ids: Set<String>) = change { manager.deleteCompleted(ids) }
+
     fun pauseAll() = change { manager.pauseAll() }
 
     fun resumeAll() = change { manager.resumeAll() }
-
-    fun cancelAll() = change { manager.cancelAll() }
 
     /** Runs a change; a failure is left to the task list, which keeps showing what the manager settled on. */
     private fun change(action: suspend () -> Unit) {
