@@ -479,6 +479,7 @@ internal fun XmAppContent(
                                     vm, { navigator.pop() }, ::openAlbum,
                                     onOpenAnchor = { uid -> openAlbumAnchor(route.albumId, uid) },
                                     onPlayEpisode = { album, track -> playback?.playAlbum(album, track) },
+                                    playingTrackId = playingTrack.takeIf { playingSong == null },
                                 )
                             }
                         }

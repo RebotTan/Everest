@@ -1,33 +1,36 @@
 package io.github.marckuku.listentime.ui.components
 
 import android.content.ClipData
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
@@ -65,25 +68,36 @@ fun ScoreSummary(score: AlbumScore, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
             headline?.let {
                 Text(
-                    it, style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                    it,
+                    style = MaterialTheme.typography.displaySmall.tabular(),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 score.ratingCount?.let {
-                    Text(stringResource(R.string.album_rating_count, it), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.album_rating_count, it),
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (summary.isNotEmpty()) {
-                    Text(summary, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(summary, style = MaterialTheme.typography.labelLarge.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (score.albumScore != null) score.recommendationScore?.let {
-                    Text(stringResource(R.string.album_recommend_score, percent(it)), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.album_recommend_score, percent(it)),
+                        style = MaterialTheme.typography.labelLarge.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (!details) score.commentCount?.let {
-                    Text(stringResource(R.string.album_recommend_count, it), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.album_recommend_count, it),
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -99,7 +113,7 @@ private fun RatioBar(label: String, share: Double) {
         )
         LinearProgressIndicator({ share.toFloat() }, Modifier.weight(1f))
         Text(
-            percent(share), Modifier.width(48.dp), style = MaterialTheme.typography.labelMedium,
+            percent(share), Modifier.width(48.dp), style = MaterialTheme.typography.labelMedium.tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
         )
     }
@@ -116,29 +130,40 @@ fun ReviewRow(review: AlbumReview, onReplies: (AlbumReview) -> Unit, modifier: M
     val copied = stringResource(R.string.album_review_copied)
     val locale = LocalConfiguration.current.locales[0]
     Column(
-        modifier.fillMaxWidth()
-            .combinedClickable(onLongClick = {
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, review.content)))
-                    showMessage(copied)
-                }
-            }, onClick = {})
+        modifier
+            .fillMaxWidth()
+            .quietClickable(
+                onLongClick = {
+                    scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, review.content)))
+                        showMessage(copied)
+                    }
+                },
+                onClick = {},
+            )
             .padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AuthorLine(review.author, review.avatarUrl, formatDate(review.createdAtMillis, locale), review.highQuality)
-        Text(review.content, style = MaterialTheme.typography.bodyLarge)
+        Text(review.content, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             review.likes?.let {
-                Icon(XmIcons.Filled.ThumbUp, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(XmIcons.Filled.ThumbUp, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(4.dp))
-                Text(formatCount(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(formatCount(it), style = MaterialTheme.typography.labelMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.weight(1f))
             if (review.replyCount > 0) {
-                TextButton(onClick = { onReplies(review) }) {
-                    Text(stringResource(R.string.album_review_replies, review.replyCount))
-                }
+                Text(
+                    text = stringResource(R.string.album_review_replies, review.replyCount),
+                    style = MaterialTheme.typography.labelLarge.tabular().copy(fontSize = 13.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .quietClickable(role = Role.Button) { onReplies(review) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
             }
         }
         review.preview?.let { PreviewReply(it) }

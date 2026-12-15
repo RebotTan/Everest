@@ -6,7 +6,7 @@ import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
@@ -26,11 +26,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -100,12 +103,16 @@ internal fun AnchorScreen(viewModel: AnchorViewModel, onOpenAlbum: (String) -> U
                 if (index == 0) {
                     AnchorWorks(
                         albums, albumList, viewModel.albums, if (albums.keyword == null) R.string.anchor_no_albums else R.string.anchor_no_matches,
-                        { it.album.id }, top = { AnchorSearchField(albumQuery, { albumQuery = it }, viewModel.albums::search) },
+                        { it.album.id }, dividerIndent = AlbumRowDividerIndent,
+                        top = { AnchorSearchField(albumQuery, { albumQuery = it }, viewModel.albums::search) },
                     ) { item ->
                         AlbumRow(item.album, playCount = item.playCount, showArtist = false) { onOpenAlbum(item.album.id) }
                     }
                 } else {
-                    AnchorWorks(tracks, trackList, viewModel.tracks, R.string.anchor_no_tracks, { it.id }, showTrackLimit = true) { track ->
+                    AnchorWorks(
+                        tracks, trackList, viewModel.tracks, R.string.anchor_no_tracks,
+                        { it.id }, dividerIndent = TrackRowDividerIndent, showTrackLimit = true,
+                    ) { track ->
                         val open: (() -> Unit)? = track.albumId.takeIf(String::isNotEmpty)?.let { id -> { onOpenAlbum(id) } }
                         TrackRow(track, onClick = open)
                     }
@@ -148,9 +155,11 @@ private fun AnchorHero(profile: AnchorProfile, follow: LibraryToggle, onFollow: 
                 var showIntro by rememberSaveable(profile.uid) { mutableStateOf(false) }
                 // A long introduction can be read without pushing the tabs and lists off a small screen.
                 if (truncated) {
-                    TextButton(onClick = { showIntro = true }, contentPadding = PaddingValues(0.dp)) {
-                        AnchorMetadata(profile.intro, maxLines = 2)
-                    }
+                    AnchorMetadata(
+                        profile.intro,
+                        maxLines = 2,
+                        modifier = Modifier.quietClickable(role = Role.Button) { showIntro = true },
+                    )
                 } else {
                     Text(
                         profile.intro, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -196,9 +205,9 @@ private fun AnchorHeroSkeleton() {
 }
 
 @Composable
-private fun AnchorMetadata(text: String, maxLines: Int = 1) {
+private fun AnchorMetadata(text: String, maxLines: Int = 1, modifier: Modifier = Modifier) {
     Text(
-        text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        text, modifier = modifier, style = MaterialTheme.typography.bodySmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines, overflow = TextOverflow.Ellipsis,
     )
 }
@@ -210,10 +219,12 @@ private fun <T> AnchorWorks(
     listing: AnchorListing<T>,
     emptyLabel: Int,
     itemId: (T) -> String,
+    dividerIndent: Dp = 0.dp,
     showTrackLimit: Boolean = false,
     top: (@Composable () -> Unit)? = null,
     row: @Composable (T) -> Unit,
 ) {
+    val bottomClearance = rememberBottomBarClearance()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize()) {
             top?.invoke()
@@ -228,7 +239,7 @@ private fun <T> AnchorWorks(
                         )
                         CompositionLocalProvider(LocalOverscrollFactory provides null) {
                             LazyColumn(
-                                Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = XmLayout.SectionGap),
+                                Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = bottomClearance),
                             ) {
                                 val total = state.total
                                 if (showTrackLimit && total != null && (state.reportedTotal ?: 0) > total) {
@@ -244,7 +255,14 @@ private fun <T> AnchorWorks(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                                     )
                                 }
-                                items(state.items, key = { "work:" + itemId(it) }) { row(it) }
+                                itemsIndexed(state.items, key = { _, it -> "work:" + itemId(it) }) { index, item ->
+                                    Column(Modifier.fillMaxWidth()) {
+                                        row(item)
+                                        if (index < state.items.lastIndex) {
+                                            MediaHairlineDivider(startIndent = dividerIndent)
+                                        }
+                                    }
+                                }
                                 state.errorCode?.let { error -> item(key = "error") { InlineError(error, listing::retry) } }
                                 if (state.items.isNotEmpty()) item(key = "footer") {
                                     PagingFooter(state.loading, failed = false, hasMore = state.next != null, onRetry = listing::loadMore)
@@ -264,31 +282,32 @@ private const val MaxKeywordLength = 200
 @Composable
 private fun AnchorSearchField(query: String, onQuery: (String) -> Unit, onSubmit: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
     Row(
         Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp)
-            .height(44.dp).clip(CircleShape).background(colors.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
+            .height(42.dp).clip(CircleShape).background(palette.cardSurface).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = query,
             onValueChange = { onQuery(it.take(MaxKeywordLength)) },
             modifier = Modifier.weight(1f),
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 15.sp),
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit(query) }),
             decorationBox = { inner ->
                 if (query.isEmpty()) {
-                    Text(stringResource(R.string.anchor_search_hint), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    Text(stringResource(R.string.anchor_search_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 inner()
             },
         )
         if (query.isNotEmpty()) {
-            IconButton(onClick = { onQuery(""); onSubmit("") }, Modifier.size(48.dp)) {
+            IconButton(onClick = { onQuery(""); onSubmit("") }, Modifier.size(44.dp)) {
                 Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear), Modifier.size(18.dp))
             }
         }

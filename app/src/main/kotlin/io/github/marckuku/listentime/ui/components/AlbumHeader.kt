@@ -1,10 +1,11 @@
 package io.github.marckuku.listentime.ui.components
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,20 +16,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.marckuku.listentime.ui.icons.XmIcons
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmPreview
@@ -36,82 +41,183 @@ import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.AlbumDetail
 import io.github.marckuku.listentime.core.model.AlbumStats
+import io.github.marckuku.listentime.library.LibraryToggle
+import io.github.marckuku.listentime.ui.icons.XmIcons
 
-private val HeaderCover = 120.dp
+private val HeaderCover = 116.dp
 private val AnchorHeight = 24.dp
-private val TagHeight = 32.dp
+private val TagHeight = 28.dp
 private const val MaxTags = 6
 
 /**
- * The album's head. Its blurred cover runs up behind the status bar and fades into the page, so the top of the screen reads
- * as one piece. The cover sits on the left with the title and anchor beside it; the numbers and tags go below, so the head
- * is short and every line has a fixed height. 订阅 is in the top bar rather than here, so it stays in reach after the head
- * has scrolled away; downloads start from the episode list, where the episodes are picked.
+ * The album's head: blurred cover extending behind the status bar, compact cover + title/anchor/stats row,
+ * conditional tags, and a balanced primary action row (`Play all` / `Continue` + `Subscribe` when signed in).
+ * The top bar retains a mirror of 订阅 so it remains reachable once scrolled away.
  */
 @Composable
 fun AlbumHero(
     detail: AlbumDetail,
     modifier: Modifier = Modifier,
+    playingHere: Boolean = false,
+    canPlay: Boolean = false,
+    onPlayAll: (() -> Unit)? = null,
+    subscription: LibraryToggle? = null,
+    onToggleSubscribe: (() -> Unit)? = null,
     onOpenAnchor: (() -> Unit)? = null,
 ) {
     val album = detail.album
-    val shape = MaterialTheme.shapes.large
+    val shape = RoundedCornerShape(14.dp)
     DetailHero(album.coverUrl, modifier) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Cover(album.coverUrl, Modifier.size(HeaderCover).shadow(elevation = 10.dp, shape = shape), shape)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Cover(album.coverUrl, Modifier.size(HeaderCover).shadow(elevation = 8.dp, shape = shape), shape)
                 Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f).heightIn(min = HeaderCover)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        album.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        album.title,
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(10.dp))
                     AnchorLine(album.artist, album.anchorAvatarUrl, detail.anchorVerified, onOpenAnchor)
+                    Text(
+                        statsLine(detail),
+                        Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                statsLine(detail), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(10.dp))
-            Tags(detail.tags.take(MaxTags))
-            Spacer(Modifier.height(20.dp))
+            if (detail.tags.isNotEmpty()) {
+                Tags(detail.tags.take(MaxTags))
+            }
+            if (onPlayAll != null || (subscription != null && subscription.signedIn && onToggleSubscribe != null)) {
+                AlbumHeroActions(
+                    playingHere = playingHere,
+                    canPlay = canPlay,
+                    onPlayAll = onPlayAll,
+                    subscription = subscription,
+                    onToggleSubscribe = onToggleSubscribe,
+                )
+            } else {
+                Spacer(Modifier.height(4.dp))
+            }
         }
     }
 }
 
-/** Stands in for [AlbumHero] while the album loads: blocks where the cover, title, anchor, numbers and tags will be. */
+@Composable
+private fun AlbumHeroActions(
+    playingHere: Boolean,
+    canPlay: Boolean,
+    onPlayAll: (() -> Unit)?,
+    subscription: LibraryToggle?,
+    onToggleSubscribe: (() -> Unit)?,
+) {
+    val palette = rememberSettingsSplicedPalette()
+    val scheme = MaterialTheme.colorScheme
+    val showSubscribe = subscription != null && subscription.signedIn && onToggleSubscribe != null
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (onPlayAll != null) {
+            Button(
+                onClick = onPlayAll,
+                enabled = canPlay,
+                modifier = Modifier.weight(if (showSubscribe) 1.15f else 1f).heightIn(min = 44.dp),
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
+                Icon(XmIcons.Filled.PlayArrow, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(if (playingHere) R.string.album_continue_play else R.string.album_play_all),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (showSubscribe) {
+            val subscribed = subscription.on == true
+            val enabled = !subscription.busy && (subscription.on != null || subscription.failed)
+            val bg = when {
+                !enabled -> palette.cardSurface.copy(alpha = 0.65f)
+                subscribed -> palette.cardSurface
+                else -> scheme.secondaryContainer
+            }
+            val fg = when {
+                !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
+                subscribed -> scheme.onSurfaceVariant
+                else -> scheme.onSecondaryContainer
+            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .clip(CircleShape)
+                    .background(bg)
+                    .pressable(onClick = onToggleSubscribe, enabled = enabled, role = Role.Button)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                if (subscription.busy) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = fg)
+                } else {
+                    Icon(
+                        if (subscribed) XmIcons.Filled.LibraryAddCheck else XmIcons.Outlined.LibraryAdd,
+                        contentDescription = null,
+                        Modifier.size(18.dp),
+                        tint = if (subscribed && enabled) scheme.primary else fg,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(if (subscribed) R.string.album_subscribed else R.string.album_subscribe),
+                    color = fg,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Stands in for [AlbumHero] while the album loads: blocks where the cover, title, anchor, numbers and actions will be. */
 @Composable
 fun AlbumHeroSkeleton(modifier: Modifier = Modifier) {
     DetailHero(null, modifier) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(HeaderCover).skeleton(MaterialTheme.shapes.large))
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(HeaderCover).skeleton(RoundedCornerShape(14.dp)))
                 Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f).heightIn(min = HeaderCover)) {
-                    Box(Modifier.fillMaxWidth().height(22.dp).skeleton())
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.fillMaxWidth(0.6f).height(22.dp).skeleton())
-                    Spacer(Modifier.height(10.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth().height(20.dp).skeleton())
+                    Box(Modifier.fillMaxWidth(0.6f).height(20.dp).skeleton())
                     Row(Modifier.height(AnchorHeight), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(20.dp).skeleton(CircleShape))
                         Spacer(Modifier.width(6.dp))
                         Box(Modifier.width(96.dp).height(14.dp).skeleton())
                     }
+                    Box(Modifier.fillMaxWidth(0.7f).height(14.dp).skeleton())
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth(0.7f).height(16.dp).skeleton())
-            Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.height(TagHeight), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(3) { Box(Modifier.width(56.dp).height(24.dp).skeleton()) }
+            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1.15f).height(44.dp).skeleton(CircleShape))
+                Box(Modifier.weight(1f).height(44.dp).skeleton(CircleShape))
             }
-            Spacer(Modifier.height(20.dp))
         }
     }
 }
@@ -131,7 +237,7 @@ private fun statsLine(detail: AlbumDetail): String {
 @Composable
 private fun AnchorLine(name: String, avatar: String?, verified: Boolean, onOpen: (() -> Unit)?) {
     if (name.isNotEmpty()) {
-        val click = if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier
+        val click = if (onOpen != null) Modifier.quietClickable(role = Role.Button, onClick = onOpen) else Modifier
         Row(click.height(AnchorHeight), verticalAlignment = Alignment.CenterVertically) {
             Avatar(avatar, Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
@@ -150,14 +256,23 @@ private fun AnchorLine(name: String, avatar: String?, verified: Boolean, onOpen:
 /** The tags on one line; a long list scrolls sideways rather than wrapping. */
 @Composable
 private fun Tags(tags: List<String>) {
+    val palette = rememberSettingsSplicedPalette()
     Row(
         Modifier.fillMaxWidth().height(TagHeight).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tags.forEach { tag ->
-            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(tag, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Box(
+                Modifier.clip(CircleShape).background(palette.cardSurface).padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    tag,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -172,5 +287,9 @@ private fun AlbumHeroPreview() = XmPreview {
             AlbumStats(playCount = 123_456, finished = false),
             paid = true, anchorVerified = true, tags = listOf("Fantasy", "Drama"), recordDescending = false,
         ),
+        canPlay = true,
+        onPlayAll = {},
+        subscription = LibraryToggle(signedIn = true, on = false),
+        onToggleSubscribe = {},
     )
 }

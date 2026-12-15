@@ -195,6 +195,8 @@
     <string name="album_subscribe">Subscribe</string>
     <string name="album_subscribed">Subscribed</string>
     <string name="album_unsubscribed">Unsubscribed</string>
+    <string name="album_play_all">Play all</string>
+    <string name="album_continue_play">Continue</string>
     <string name="anchor_follow">Follow</string>
     <string name="anchor_following">Following</string>
     <string name="history_clear">Clear history</string>

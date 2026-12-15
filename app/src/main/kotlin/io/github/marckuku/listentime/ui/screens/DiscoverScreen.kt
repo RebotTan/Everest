@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,11 +120,12 @@ internal fun DiscoverContent(
     ) {
         Box(Modifier.collapsing(chrome)) {
             Column(Modifier.onSizeChanged { chrome.height = it.height.toFloat() }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     ModeSwitch(DiscoverMode.entries, mode, { stringResource(it.label) }, { mode = it }, Modifier.weight(1f))
-                    IconButton(actions.onSearch, Modifier.padding(end = 4.dp)) {
-                        Icon(XmIcons.Outlined.Search, stringResource(R.string.search_submit))
-                    }
+                    TopGlassIconButton(XmIcons.Outlined.Search, stringResource(R.string.search_submit), actions.onSearch)
                 }
             }
         }
@@ -187,11 +189,16 @@ private fun ChannelPage(
 @Composable
 private fun SubTabs(tabs: List<HomeTab>, selected: Int?, onSelect: (Int) -> Unit) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(tabs, key = { it.tabId }) { tab ->
-            FilterChip(selected = tab.tabId == selected, onClick = { onSelect(tab.tabId) }, label = { Text(tab.title, maxLines = 1) })
+            BrowsePillChip(
+                label = tab.title,
+                selected = tab.tabId == selected,
+                onClick = { onSelect(tab.tabId) },
+                role = Role.Tab,
+            )
         }
     }
 }
@@ -209,10 +216,12 @@ private fun Feed(content: HomeContent, ranking: HotRanking?, rankingFailed: Bool
         ) {
             if (featured != null) item(key = "featured") { Featured(featured, actions.onAllAlbums, actions.onAlbum) }
             if (ranking != null && ranking.section.albums.isNotEmpty()) {
-                item(key = "ranking") { RankingCard(ranking, { actions.onFullRanking(pageId) }, actions.onAlbum) }
+                item(key = "ranking") { RankingSection(ranking, { actions.onFullRanking(pageId) }, actions.onAlbum) }
             } else if (rankingFailed) {
                 item(key = "ranking-retry") {
-                    TextButton({ actions.onRetryRanking(pageId) }, Modifier.padding(horizontal = XmLayout.PagePadding)) { Text(stringResource(R.string.action_retry)) }
+                    Box(Modifier.padding(horizontal = XmLayout.PagePadding)) {
+                        BrowsePillChip(stringResource(R.string.action_retry), selected = false, onClick = { actions.onRetryRanking(pageId) }, role = Role.Button)
+                    }
                 }
             }
             items(shelves, key = { it.title + it.albums.first().id }) { Shelf(it, actions.onAllAlbums, actions.onAlbum) }
@@ -286,16 +295,22 @@ private fun Shelf(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (S
 }
 
 @Composable
-private fun RankingCard(ranking: HotRanking, onFullRanking: () -> Unit, onAlbum: (String) -> Unit) {
+private fun RankingSection(ranking: HotRanking, onFullRanking: () -> Unit, onAlbum: (String) -> Unit) {
     val section = ranking.section
-    SectionCard(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+    val topFive = section.albums.take(5)
+    Column {
         SectionHeader(
             if (ranking.wholeSite) stringResource(R.string.discover_ranking_whole)
             else section.title.ifEmpty { stringResource(R.string.discover_ranking_default) },
-            actionLabel = stringResource(R.string.ranking_full), onAction = onFullRanking,
+            modifier = Modifier.padding(bottom = 4.dp),
+            actionLabel = stringResource(R.string.ranking_full),
+            onAction = onFullRanking,
         )
-        section.albums.take(5).forEachIndexed { index, album ->
-            RankRow(index + 1, album, section.stats[album.id], Modifier.padding(horizontal = XmLayout.PagePadding)) { onAlbum(album.id) }
+        topFive.forEachIndexed { index, album ->
+            RankRow(index + 1, album, section.stats[album.id]) { onAlbum(album.id) }
+            if (index < topFive.lastIndex) {
+                MediaHairlineDivider(startIndent = RankRowDividerIndent)
+            }
         }
     }
 }

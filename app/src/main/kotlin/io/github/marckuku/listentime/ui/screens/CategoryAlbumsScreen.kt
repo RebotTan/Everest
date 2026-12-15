@@ -12,10 +12,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.CategoryAlbumsState
@@ -62,23 +62,40 @@ internal fun CategoryAlbumsContent(
     var filtering by rememberSaveable { mutableStateOf(false) }
     BrowsePage(title, onBack) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items(CategorySorts, key = { it.first }) { (sort, label) ->
-                FilterChip(state.sort == sort, { onSort(sort) }, { Text(stringResource(label), maxLines = 1) })
+                BrowsePillChip(
+                    label = stringResource(label),
+                    selected = state.sort == sort,
+                    onClick = { onSort(sort) },
+                    role = Role.RadioButton,
+                )
             }
             val info = state.info
             if (info != null && info.dimensions.isNotEmpty()) {
                 item(key = "filter") {
                     val label = if (state.filters.isEmpty()) stringResource(R.string.category_filter)
                     else stringResource(R.string.category_filter_count, state.filters.size)
-                    AssistChip({ filtering = true }, { Text(label, maxLines = 1) },
-                        leadingIcon = { Icon(XmIcons.Outlined.Tune, contentDescription = null, Modifier.size(18.dp)) })
+                    BrowsePillChip(
+                        label = label,
+                        selected = state.filters.isNotEmpty(),
+                        onClick = { filtering = true },
+                        role = Role.Button,
+                        leadingIcon = XmIcons.Outlined.Tune,
+                    )
                 }
             } else if (state.infoFailed) {
-                item(key = "filter") { AssistChip(onRetryInfo, { Text(stringResource(R.string.category_filter_retry), maxLines = 1) }) }
+                item(key = "filter") {
+                    BrowsePillChip(
+                        label = stringResource(R.string.category_filter_retry),
+                        selected = false,
+                        onClick = onRetryInfo,
+                        role = Role.Button,
+                    )
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -104,25 +121,42 @@ internal fun CategoryAlbumsContent(
 @Composable
 private fun FilterSheet(info: CategoryChannelInfo, applied: Map<Int, Int>, onApply: (Map<Int, Int>) -> Unit, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf(applied) }
-    XmSheet(onDismiss) {
+    FloatingSheet(onDismiss = onDismiss) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.category_filter), onDismiss = dismiss)
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = XmLayout.FormPadding).padding(bottom = XmLayout.PagePadding),
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
         ) {
             for (dimension in info.reachableDimensions(draft)) {
                 Text(dimension.title, style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(dimension.id !in draft, { draft = info.selectValue(draft, dimension.id, null) }, { Text(stringResource(R.string.browse_category_all)) })
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BrowsePillChip(
+                        label = stringResource(R.string.browse_category_all),
+                        selected = dimension.id !in draft,
+                        onClick = { draft = info.selectValue(draft, dimension.id, null) },
+                        role = Role.RadioButton,
+                    )
                     for (value in dimension.values) {
-                        FilterChip(draft[dimension.id] == value.id, { draft = info.selectValue(draft, dimension.id, value.id) }, { Text(value.title) })
+                        BrowsePillChip(
+                            label = value.title,
+                            selected = draft[dimension.id] == value.id,
+                            onClick = { draft = info.selectValue(draft, dimension.id, value.id) },
+                            role = Role.RadioButton,
+                        )
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton({ draft = emptyMap() }) { Text(stringResource(R.string.filter_reset)) }
-                Button({ onApply(info.pruneSelections(draft)) }) { Text(stringResource(R.string.filter_apply)) }
-            }
         }
+        SheetActions(
+            secondary = stringResource(R.string.filter_reset),
+            secondaryEnabled = draft.isNotEmpty(),
+            onSecondary = { draft = emptyMap() },
+            primary = stringResource(R.string.filter_apply),
+            onPrimary = { onApply(info.pruneSelections(draft)) },
+        )
     }
 }
 

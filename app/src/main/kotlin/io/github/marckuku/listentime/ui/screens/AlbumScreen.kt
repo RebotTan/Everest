@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,10 +16,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,7 +40,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
@@ -72,9 +71,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.browse.AlbumState
@@ -102,7 +101,6 @@ private val AlbumTabs = listOf(R.string.album_tab_introduction, R.string.album_t
 
 /** The toolbar over the episodes, and the search field that takes its place. */
 private val ToolbarHeight = 48.dp
-private val SearchHeight = 44.dp
 
 /**
  * One album: a header that scrolls away over its blurred cover, then the tabs and their pages. The header comes back only
@@ -115,6 +113,7 @@ internal fun AlbumScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenAnchor: (String?) -> Unit,
     onPlayEpisode: (AlbumDetail, Track) -> Unit,
+    playingTrackId: String? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.start() }
@@ -149,9 +148,23 @@ internal fun AlbumScreen(
             DetailPage(onBack) { ErrorState(state.headerErrorCode.orEmpty(), viewModel::retryHeader) }
         }
     } else {
+        val activeEpisode = remember(state.episodes, playingTrackId) {
+            playingTrackId?.let { id -> state.episodes.firstOrNull { it.id == id } }
+        }
+        val playTarget = activeEpisode ?: state.episodes.firstOrNull()
         DetailPage(
             onBack, detail.album.title,
-            header = { AlbumHero(detail) { onOpenAnchor(detail.album.anchorUid) } },
+            header = {
+                AlbumHero(
+                    detail = detail,
+                    playingHere = activeEpisode != null,
+                    canPlay = playTarget != null,
+                    onPlayAll = { playTarget?.let { onPlayEpisode(detail, it) } },
+                    subscription = state.subscription,
+                    onToggleSubscribe = viewModel::toggleSubscription,
+                    onOpenAnchor = { onOpenAnchor(detail.album.anchorUid) },
+                )
+            },
             actions = { SubscribeAction(state.subscription, viewModel::toggleSubscription) },
         ) {
             DetailTabs(pager, AlbumTabs)
@@ -160,7 +173,7 @@ internal fun AlbumScreen(
             SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                 when (page) {
                     AlbumTab.Episodes -> EpisodesPage(
-                        state, detail, viewModel, episodesList, downloads, prompt,
+                        state, detail, viewModel, episodesList, downloads, prompt, playingTrackId,
                         onPlay = { onPlayEpisode(detail, it) },
                     )
                     AlbumTab.Reviews -> ReviewsPage(state, viewModel, reviewsList)
@@ -190,6 +203,7 @@ private fun SubscribeAction(state: LibraryToggle, onToggle: () -> Unit) {
         else Icon(
             if (subscribed) XmIcons.Filled.LibraryAddCheck else XmIcons.Outlined.LibraryAdd,
             stringResource(if (subscribed) R.string.listen_unsubscribe else R.string.album_subscribe),
+            tint = if (subscribed) MaterialTheme.colorScheme.primary else LocalContentColor.current,
         )
     }
 }
@@ -204,8 +218,10 @@ private fun ColumnScope.AlbumListPage(list: LazyListState, content: LazyListScop
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(), list,
-                contentPadding = PaddingValues(bottom = XmLayout.SectionGap), content = content,
+                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
+                list,
+                contentPadding = PaddingValues(bottom = rememberBottomBarClearance()),
+                content = content,
             )
         }
     }
@@ -226,6 +242,7 @@ private fun EpisodesPage(
     list: LazyListState,
     downloads: Map<String, DownloadTask>,
     prompt: DownloadPrompt?,
+    playingTrackId: String?,
     onPlay: (Track) -> Unit,
 ) {
     var pickingRange by rememberSaveable { mutableStateOf(false) }
@@ -251,8 +268,8 @@ private fun EpisodesPage(
                 },
             ),
         )
-        if (searchResultsShown(state)) SearchResults(state, viewModel, onPlay)
-        else EpisodeList(state, viewModel, list, downloads, onPlay, onDownload = if (prompt == null) null else { track -> download { listOf(track) } })
+        if (searchResultsShown(state)) SearchResults(state, viewModel, playingTrackId, onPlay)
+        else EpisodeList(state, viewModel, list, downloads, playingTrackId, onPlay, onDownload = if (prompt == null) null else { track -> download { listOf(track) } })
     }
     if (pickingRange) {
         RangeDialog(total, onDismiss = { pickingRange = false }) { numbers ->
@@ -295,6 +312,7 @@ private fun ColumnScope.EpisodeList(
     viewModel: AlbumViewModel,
     list: LazyListState,
     downloads: Map<String, DownloadTask>,
+    playingTrackId: String?,
     onPlay: (Track) -> Unit,
     onDownload: ((Track) -> Unit)?,
 ) {
@@ -309,22 +327,28 @@ private fun ColumnScope.EpisodeList(
                 item(key = "episodes-error") { InlineError(state.episodesErrorCode.orEmpty(), viewModel::retryEpisodes) }
             state.episodes.isEmpty() -> item(key = "episodes-empty") { EmptyText(R.string.album_episodes_empty) }
             else -> {
-                items(state.episodes, key = { it.id }) { track ->
+                itemsIndexed(state.episodes, key = { _, it -> it.id }) { index, track ->
                     val task = downloads[track.id]
-                    EpisodeRow(
-                        track = track,
-                        task = task,
-                        selecting = state.selecting,
-                        selected = track.id in state.selected,
-                        onClick = {
-                            if (!state.selecting) onPlay(track)
-                            else if (task.pickable()) viewModel.toggleSelected(track.id)
-                        },
-                        onLongClick = if (onDownload != null && !state.selecting && task.pickable()) ({ viewModel.startSelecting(track.id) }) else null,
-                        onDownload = onDownload?.let { { it(track) } },
-                        onPause = { viewModel.pauseDownload(track.id) },
-                        onResume = { viewModel.resumeDownload(track.id) },
-                    )
+                    Column(Modifier.fillMaxWidth()) {
+                        EpisodeRow(
+                            track = track,
+                            task = task,
+                            playing = track.id == playingTrackId,
+                            selecting = state.selecting,
+                            selected = track.id in state.selected,
+                            onClick = {
+                                if (!state.selecting) onPlay(track)
+                                else if (task.pickable()) viewModel.toggleSelected(track.id)
+                            },
+                            onLongClick = if (onDownload != null && !state.selecting && task.pickable()) ({ viewModel.startSelecting(track.id) }) else null,
+                            onDownload = onDownload?.let { { it(track) } },
+                            onPause = { viewModel.pauseDownload(track.id) },
+                            onResume = { viewModel.resumeDownload(track.id) },
+                        )
+                        if (index < state.episodes.lastIndex) {
+                            MediaHairlineDivider(startIndent = 64.dp)
+                        }
+                    }
                 }
                 item(key = "episodes-footer") {
                     PagingFooter(state.episodesLoading, state.episodesErrorCode != null, state.episodesHasMore, viewModel::retryEpisodes)
@@ -336,7 +360,7 @@ private fun ColumnScope.EpisodeList(
 
 /** The search hits. A new search starts at its first hit; closing search returns to the episodes where they were. */
 @Composable
-private fun ColumnScope.SearchResults(state: AlbumState, viewModel: AlbumViewModel, onPlay: (Track) -> Unit) {
+private fun ColumnScope.SearchResults(state: AlbumState, viewModel: AlbumViewModel, playingTrackId: String?, onPlay: (Track) -> Unit) {
     val list = rememberLazyListState()
     LoadMoreEffect(
         { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
@@ -349,7 +373,14 @@ private fun ColumnScope.SearchResults(state: AlbumState, viewModel: AlbumViewMod
                 item(key = "hits-error") { InlineError(state.hitsErrorCode.orEmpty(), viewModel::retryHits) }
             state.hits.isEmpty() -> item(key = "hits-empty") { EmptyText(R.string.search_empty) }
             else -> {
-                items(state.hits, key = { "hit-" + it.id }) { track -> TrackRow(track, onClick = { onPlay(track) }) }
+                itemsIndexed(state.hits, key = { _, it -> "hit-" + it.id }) { index, track ->
+                    Column(Modifier.fillMaxWidth()) {
+                        TrackRow(track, playing = track.id == playingTrackId, onClick = { onPlay(track) })
+                        if (index < state.hits.lastIndex) {
+                            MediaHairlineDivider(startIndent = TrackRowDividerIndent)
+                        }
+                    }
+                }
                 item(key = "hits-footer") {
                     PagingFooter(state.hitsLoading, state.hitsErrorCode != null, state.hitsHasMore, viewModel::retryHits)
                 }
@@ -401,7 +432,14 @@ private fun LazyListScope.reviews(state: AlbumState, viewModel: AlbumViewModel) 
             item(key = "reviews-error") { InlineError(state.reviewsErrorCode.orEmpty(), viewModel::retryReviews) }
         state.reviewPage == 0 -> item(key = "reviews-loading") { SkeletonRow() }
         state.reviews.isEmpty() -> item(key = "reviews-empty") { EmptyText(R.string.album_reviews_empty) }
-        else -> items(state.reviews, key = { it.id }) { ReviewRow(it, viewModel::openReplies) }
+        else -> itemsIndexed(state.reviews, key = { _, it -> it.id }) { index, review ->
+            Column(Modifier.fillMaxWidth()) {
+                ReviewRow(review, viewModel::openReplies)
+                if (index < state.reviews.lastIndex) {
+                    MediaHairlineDivider(startIndent = 62.dp)
+                }
+            }
+        }
     }
     if (state.reviewPage > 0 && state.reviews.isNotEmpty()) {
         item(key = "reviews-footer") {
@@ -453,8 +491,10 @@ private fun ToolbarRow(ascending: Boolean, total: Int, onOrder: () -> Unit, onSe
                 stringResource(if (ascending) R.string.album_order_oldest else R.string.album_order_newest),
             ).joinToString(" · "),
             Modifier.weight(1f).padding(start = 12.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         IconButton(onClick = onOrder) {
             Icon(XmIcons.Outlined.SwapVert, stringResource(if (ascending) R.string.album_order_to_newest else R.string.album_order_to_oldest))
@@ -537,30 +577,31 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSubmit: () -
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val colors = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
     Row(
-        modifier.height(SearchHeight).clip(CircleShape).background(colors.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
+        modifier.height(42.dp).clip(CircleShape).background(palette.cardSurface).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Icon(XmIcons.Outlined.Search, contentDescription = null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = query,
             onValueChange = onQuery,
             modifier = Modifier.weight(1f).focusRequester(focus),
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 15.sp),
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
             decorationBox = { inner ->
                 if (query.isEmpty()) {
-                    Text(stringResource(R.string.album_search_hint), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    Text(stringResource(R.string.album_search_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 inner()
             },
         )
         if (query.isNotEmpty()) {
-            IconButton(onClick = { onQuery("") }, Modifier.size(48.dp)) {
+            IconButton(onClick = { onQuery("") }, Modifier.size(44.dp)) {
                 Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear), Modifier.size(18.dp))
             }
         }
@@ -568,13 +609,14 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSubmit: () -
 }
 
 /**
- * Number, title and details, then the episode's download state at the end. While picking, a checkbox takes the
- * state's place on episodes that can still be downloaded. A long press starts picking with this episode.
+ * Number, title and details, then the episode's playing indicator and download state at the end.
+ * While picking, a checkbox takes the state's place on episodes that can still be downloaded.
  */
 @Composable
 private fun EpisodeRow(
     track: Track,
     task: DownloadTask?,
+    playing: Boolean,
     selecting: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
@@ -584,25 +626,46 @@ private fun EpisodeRow(
     onResume: () -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
+    val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+        Modifier.fillMaxWidth()
+            .quietClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
             .padding(start = XmLayout.PagePadding, end = 4.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            track.officialPosition?.toString().orEmpty(), Modifier.width(48.dp), style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            track.officialPosition?.toString().orEmpty(),
+            Modifier.width(48.dp),
+            style = MaterialTheme.typography.labelLarge.tabular(),
+            fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (playing) scheme.primary else scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                track.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = if (playing) scheme.primary else scheme.onSurface,
+                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             val meta = listOfNotNull(
                 track.durationSeconds.takeIf { it > 0 }?.let { formatDuration(it) },
                 track.publishedAtMillis?.let { formatDate(it, locale) },
                 track.playCount?.let { stringResource(R.string.rank_plays, formatCount(it)) },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) {
-                Text(meta, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(
+                    meta,
+                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
+        }
+        if (playing && !selecting) {
+            PlayingBars(Modifier.padding(start = 6.dp, end = 4.dp).size(PlayingMarkSize))
         }
         when {
             selecting && task.pickable() -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -617,30 +680,34 @@ private fun EpisodeRow(
 
 @Composable
 private fun ReviewSort(newest: Boolean, onSelect: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !newest, onClick = { onSelect(false) }, label = { Text(stringResource(R.string.album_review_top)) })
-        FilterChip(selected = newest, onClick = { onSelect(true) }, label = { Text(stringResource(R.string.album_review_newest)) })
+    Row(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BrowsePillChip(stringResource(R.string.album_review_top), selected = !newest, onClick = { onSelect(false) }, role = Role.RadioButton)
+        BrowsePillChip(stringResource(R.string.album_review_newest), selected = newest, onClick = { onSelect(true) }, role = Role.RadioButton)
     }
 }
 
 @Composable
 private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel) {
     val list = rememberLazyListState()
-    XmSheet(onDismissRequest = viewModel::closeReplies) {
+    FloatingSheet(onDismiss = viewModel::closeReplies) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.album_replies_title), onDismiss = dismiss)
         LoadMoreEffect(
             { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount },
             state.replyPage, state.repliesLoading, onLoadMore = viewModel::loadMoreReplies,
         )
-        LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.8f), list, contentPadding = PaddingValues(bottom = XmLayout.SectionGap)) {
-            item(key = "replies-title") {
-                Text(
-                    stringResource(R.string.album_replies_title),
-                    Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 520.dp),
+            list,
+            contentPadding = PaddingValues(bottom = 8.dp),
+        ) {
+            itemsIndexed(state.replies, key = { _, it -> it.id }) { index, reply ->
+                Column(Modifier.fillMaxWidth()) {
+                    ReplyRow(reply)
+                    if (index < state.replies.lastIndex) {
+                        MediaHairlineDivider(startIndent = 62.dp)
+                    }
+                }
             }
-            items(state.replies, key = { it.id }) { ReplyRow(it) }
             item(key = "replies-footer") {
                 PagingFooter(state.repliesLoading, state.repliesErrorCode != null, state.repliesHasMore, viewModel::retryReplies)
             }

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -8,14 +9,20 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
@@ -54,10 +61,17 @@ internal fun CategoriesContent(
         val list = state.list
         if (!groups.isNullOrEmpty()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(groups, key = { it.id }) { FilterChip(it.id == state.groupId, { onSelectGroup(it.id) }, { Text(it.title, maxLines = 1) }) }
+                items(groups, key = { it.id }) {
+                    BrowsePillChip(
+                        label = it.title,
+                        selected = it.id == state.groupId,
+                        onClick = { onSelectGroup(it.id) },
+                        role = Role.Tab,
+                    )
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -89,14 +103,34 @@ private fun ChannelGrid(group: CategoryGroup, list: ChannelList, onLoadMore: () 
         LazyVerticalGrid(
             GridCells.Adaptive(150.dp), Modifier.widthIn(max = 960.dp).fillMaxSize(), grid,
             contentPadding = PaddingValues(XmLayout.PagePadding),
-            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-            verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "featured", span = { GridItemSpan(maxLineSpan) }) {
-                FilledTonalButton({ onOpen(group, null) }) {
-                    Icon(XmIcons.Outlined.AutoAwesome, contentDescription = null, Modifier.size(18.dp))
+                val scheme = MaterialTheme.colorScheme
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primaryContainer)
+                        .pressable(onClick = { onOpen(group, null) }, role = Role.Button)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(XmIcons.Outlined.AutoAwesome, contentDescription = null, Modifier.size(18.dp), tint = scheme.onPrimaryContainer)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.category_featured, group.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        stringResource(R.string.category_featured, group.title),
+                        color = scheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(XmIcons.Outlined.ChevronRight, contentDescription = null, Modifier.size(16.dp), tint = scheme.onPrimaryContainer)
                 }
             }
             items(list.items, key = { it.channelId }) { channel -> ChannelCard(channel) { onOpen(group, channel) } }
@@ -109,12 +143,27 @@ private fun ChannelGrid(group: CategoryGroup, list: ChannelList, onLoadMore: () 
 
 @Composable
 private fun ChannelCard(channel: CategoryChannel, onClick: () -> Unit) {
-    Surface(onClick, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (channel.coverUrl != null) Cover(channel.coverUrl, Modifier.size(40.dp), MaterialTheme.shapes.small)
-            Text(channel.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+    val palette = rememberSettingsSplicedPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.cardSurface)
+            .pressable(onClick = onClick, role = Role.Button)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (channel.coverUrl != null) Cover(channel.coverUrl, Modifier.size(40.dp), RoundedCornerShape(10.dp))
+        Text(
+            channel.title,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp),
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
