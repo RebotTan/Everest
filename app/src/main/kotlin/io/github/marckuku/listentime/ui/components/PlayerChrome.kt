@@ -220,10 +220,31 @@ internal fun PlayerGlassPill(
     }
 }
 
+/** Keep the gaps clear and frost only the floating controls. No backdrop capture or blur pass. */
+@Composable
+internal fun Modifier.frostedDock(radius: Dp): Modifier {
+    val base = rememberPlayerGlassStyle()
+    val glass = remember(base) {
+        val dark = base.isDark
+        val top = if (dark) Color(0xEF343942) else Color(0xE8F3F6FA)
+        val bottom = if (dark) Color(0xE51B1F27) else Color(0xDAE1E7EF)
+        base.copy(
+            fill = Brush.verticalGradient(listOf(top, bottom)),
+            border = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.36f else 0.98f),
+                0.52f to Color.White.copy(alpha = if (dark) 0.11f else 0.44f),
+                1f to if (dark) Color(0x24FFFFFF) else Color(0x30788192),
+            ),
+            shadowAmbient = Color.Black.copy(alpha = if (dark) 0.48f else 0.17f),
+            shadowSpot = Color.Black.copy(alpha = if (dark) 0.56f else 0.24f),
+        )
+    }
+    return glassDock(radius, glass)
+}
+
 /** Shared static surface for the player controls, mini player and compact navigation. */
 @Composable
-internal fun Modifier.glassDock(radius: Dp): Modifier {
-    val glass = rememberPlayerGlassStyle()
+internal fun Modifier.glassDock(radius: Dp, glass: PlayerGlassStyle = rememberPlayerGlassStyle()): Modifier {
     val shape = RoundedCornerShape(radius)
     return shadow(
         elevation = if (glass.isDark) 10.dp else 8.dp,

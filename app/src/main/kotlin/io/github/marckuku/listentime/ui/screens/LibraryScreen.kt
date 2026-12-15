@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import io.github.marckuku.listentime.ui.components.LocalHomeDockHeight
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.ReorderHandle
 import io.github.marckuku.listentime.ui.components.ReorderState
@@ -286,10 +287,11 @@ fun LibraryScreen(
             }
         },
     ) { padding ->
+        val dockHeight = LocalHomeDockHeight.current
         Box(Modifier.fillMaxSize().padding(padding)) {
         LazyColumn(
             Modifier.fillMaxSize(), list,
-            contentPadding = PaddingValues(top = 4.dp, bottom = if (managing) SelectionToolbarSpace else XmLayout.SectionGap),
+            contentPadding = PaddingValues(top = 4.dp, bottom = dockHeight + if (managing) SelectionToolbarSpace else XmLayout.ItemGap),
         ) {
             if (recent.isNotEmpty() && !managing) {
                 item(key = "continue") {
@@ -316,7 +318,7 @@ fun LibraryScreen(
             }
         }
         val starredGroup = group == SheetGroup.Starred
-        SelectionToolbar(managing) {
+        SelectionToolbar(managing, Modifier.padding(bottom = dockHeight)) {
             ToolbarAction(
                 if (starredGroup) R.string.music_unstar else R.string.downloads_delete,
                 if (starredGroup) XmIcons.Filled.Star else XmIcons.Outlined.Delete,

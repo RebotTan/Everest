@@ -12,13 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -63,6 +61,7 @@ import io.github.marckuku.listentime.core.book.BookCacheTask
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.designsystem.XmLayout
+import io.github.marckuku.listentime.ui.components.LocalHomeDockHeight
 import io.github.marckuku.listentime.ui.components.EmptyState
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.pressable
@@ -388,7 +387,6 @@ private fun BookshelfItems(
     onMore: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyVerticalGrid(
         columns = if (gridMode) GridCells.Adaptive(100.dp) else GridCells.Fixed(1),
         modifier = modifier.fillMaxWidth(),
@@ -396,7 +394,7 @@ private fun BookshelfItems(
             start = XmLayout.PagePadding,
             end = XmLayout.PagePadding,
             top = 6.dp,
-            bottom = 16.dp + navBottom,
+            bottom = LocalHomeDockHeight.current + XmLayout.ItemGap,
         ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(if (gridMode) 20.dp else 0.dp),

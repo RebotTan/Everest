@@ -66,7 +66,7 @@ import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.ui.components.Cover
-import io.github.marckuku.listentime.ui.components.glassDock
+import io.github.marckuku.listentime.ui.components.frostedDock
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -172,7 +172,7 @@ fun MiniPlayer(
             .padding(horizontal = DockMargin, vertical = DockGap)
             .fillMaxWidth()
             .heightIn(min = DockHeight)
-            .glassDock(24.dp)
+            .frostedDock(24.dp)
             .pointerInput(active, density) {
                 // Dragging the bar up opens the player, as the design asks of the floating bar.
                 if (!active) return@pointerInput

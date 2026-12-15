@@ -50,6 +50,7 @@ import io.github.marckuku.listentime.core.plugin.SheetTags
 import io.github.marckuku.listentime.music.MusicBrowseViewModel
 import io.github.marckuku.listentime.music.SheetSquare
 import io.github.marckuku.listentime.music.TopLists
+import io.github.marckuku.listentime.ui.components.LocalHomeDockHeight
 import io.github.marckuku.listentime.ui.components.BrowsePillChip
 import io.github.marckuku.listentime.ui.components.ErrorState
 import io.github.marckuku.listentime.ui.components.FloatingSheet
@@ -62,7 +63,6 @@ import io.github.marckuku.listentime.ui.components.PagingFooter
 import io.github.marckuku.listentime.ui.components.SheetCard
 import io.github.marckuku.listentime.ui.components.TopListCardDividerIndent
 import io.github.marckuku.listentime.ui.components.TopListRow
-import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
@@ -96,7 +96,7 @@ internal fun RankingPane(platform: String, browse: MusicBrowseViewModel, onOpenS
     val lists = browse.topLists.collectAsStateWithLifecycle().value[platform] ?: TopLists(loading = true)
     val groups = lists.groups
     val palette = rememberSettingsSplicedPalette()
-    val bottomClearance = rememberBottomBarClearance()
+    val bottomClearance = LocalHomeDockHeight.current + XmLayout.ItemGap
     when {
         groups == null && lists.failed -> ErrorState("generic", { browse.retryTopLists(platform) })
         groups == null -> ListSkeleton()
@@ -233,7 +233,7 @@ private fun TagSheet(tags: SheetTags, chosen: SheetTag?, onSelect: (SheetTag) ->
 @Composable
 private fun SheetGrid(square: SheetSquare, onLoadMore: () -> Unit, onRetry: () -> Unit, onOpen: (MusicSheet) -> Unit) {
     val grid = rememberLazyGridState()
-    val bottomClearance = rememberBottomBarClearance()
+    val bottomClearance = LocalHomeDockHeight.current + XmLayout.ItemGap
     LoadMoreEffect(
         { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index },
         { grid.layoutInfo.totalItemsCount },
@@ -260,7 +260,7 @@ private fun SheetGrid(square: SheetSquare, onLoadMore: () -> Unit, onRetry: () -
 /** A list the plugin returned empty. */
 @Composable
 internal fun MusicNothing(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize().padding(bottom = LocalHomeDockHeight.current).padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
         Text(
             stringResource(R.string.music_nothing),
             style = MaterialTheme.typography.bodyLarge,

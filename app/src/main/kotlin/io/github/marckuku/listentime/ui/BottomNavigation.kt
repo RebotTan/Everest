@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.ui.components.animateUiColor
-import io.github.marckuku.listentime.ui.components.glassDock
+import io.github.marckuku.listentime.ui.components.frostedDock
 import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 
@@ -51,7 +51,7 @@ internal fun BottomNavigation(
                 .fillMaxWidth()
                 .heightIn(min = DockHeight)
                 .height(IntrinsicSize.Min)
-                .glassDock(29.dp)
+                .frostedDock(29.dp)
                 .selectableGroup(),
         ) {
             destinations.forEach { destination ->

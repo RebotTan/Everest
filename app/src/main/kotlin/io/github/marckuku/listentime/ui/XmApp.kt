@@ -13,7 +13,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -72,6 +76,7 @@ import io.github.marckuku.listentime.music.routeRaw
 import io.github.marckuku.listentime.core.model.PluginMedia
 import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.ui.components.ImportSheetSheet
+import io.github.marckuku.listentime.ui.components.LocalHomeDockHeight
 import io.github.marckuku.listentime.settings.AppLanguage
 import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.settings.ThemeColors
@@ -422,16 +427,18 @@ internal fun XmAppContent(
             }
         },
     ) {
-        // One player on every page, outside every entry transition. IME insets move it above the keyboard.
-        Column(
-            Modifier.fillMaxSize().imePadding()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-        ) {
-            Box(Modifier.weight(1f)) {
+        // Home lists scroll behind the controls. Pushed pages keep their existing usable viewport.
+        Box(Modifier.fillMaxSize().imePadding()) {
+            val density = LocalDensity.current
+            var dockHeight by remember { mutableStateOf(0.dp) }
+            val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
             NavDisplay(
                 backStack = pages,
                 onBack = { if (!isPlayer && activeBookReader == null) navigator.pop() },
-                modifier = Modifier.fillMaxSize().clipToBounds(),
+                modifier = Modifier.fillMaxSize()
+                    .padding(bottom = if (isHome) 0.dp else dockHeight)
+                    .consumeWindowInsets(bottomInset)
+                    .clipToBounds(),
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), routeDecorator),
                 transitionSpec = { openTransform(direction, spatial, effects) },
                 // Back, by gesture from either edge or by button, is the opening slide in reverse (see BackMotion.kt).
@@ -439,7 +446,7 @@ internal fun XmAppContent(
                 predictivePopTransitionSpec = { backTransform(direction, spatial, effects) },
                 entryProvider = entryProvider {
                     entry<AppRoute.Home> {
-                        Surface(Modifier.fillMaxSize()) {
+                        CompositionLocalProvider(LocalHomeDockHeight provides dockHeight) {
                             Crossfade(selected, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tab") { tab ->
                                 TabContent(tab, stateHolder, accounts, discover, categories, rankings, hotWords, links,
                                     { navigator.push(AppRoute.Accounts) }, ::openPhone, library, downloads, ::openAlbum, ::openAnchor, { albumId, trackId, positionMs -> playback?.playSaved(albumId, trackId, positionMs) },
@@ -745,19 +752,24 @@ internal fun XmAppContent(
             )
             // Messages show just above the mini player and the bottom bar, never over them.
             io.github.marckuku.listentime.ui.components.LocalAppSnackbar.current?.let { host ->
-                SnackbarHost(host, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
-            }
+                SnackbarHost(host, Modifier.align(Alignment.BottomCenter).padding(bottom = dockHeight))
             }
             // The kind the queue was asked for, so a queue asked for as a song never opens for an episode.
             var miniQueue by androidx.compose.runtime.saveable.rememberSaveable {
                 androidx.compose.runtime.mutableStateOf<PlaybackHolder?>(null)
             }
-            val hasItem = holding?.active == true
-            if (hasItem) {
-                MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.holder })
-            }
-            if (bottomBar) {
-                BottomNavigation(tabOrder, selected, onSelect, visible = isHome, hasItem = hasItem)
+            Column(
+                Modifier.align(Alignment.BottomCenter)
+                    .onSizeChanged { dockHeight = with(density) { it.height.toDp() } }
+                    .windowInsetsPadding(bottomInset),
+            ) {
+                val hasItem = holding?.active == true
+                if (hasItem) {
+                    MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.holder })
+                }
+                if (bottomBar) {
+                    BottomNavigation(tabOrder, selected, onSelect, visible = isHome, hasItem = hasItem)
+                }
             }
             if (importing && musicPlayer != null) {
                 ImportSheetSheet(

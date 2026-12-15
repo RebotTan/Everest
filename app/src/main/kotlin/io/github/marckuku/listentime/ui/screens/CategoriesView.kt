@@ -89,7 +89,7 @@ internal fun CategoriesContent(
 
 @Composable
 private fun EmptyMessage() {
-    Box(Modifier.fillMaxSize().padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(bottom = LocalHomeDockHeight.current).padding(XmLayout.FormPadding), contentAlignment = Alignment.Center) {
         Text(stringResource(R.string.discover_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -102,7 +102,10 @@ private fun ChannelGrid(group: CategoryGroup, list: ChannelList, onLoadMore: () 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
             GridCells.Adaptive(150.dp), Modifier.widthIn(max = 960.dp).fillMaxSize(), grid,
-            contentPadding = PaddingValues(XmLayout.PagePadding),
+            contentPadding = PaddingValues(
+                start = XmLayout.PagePadding, end = XmLayout.PagePadding, top = XmLayout.PagePadding,
+                bottom = LocalHomeDockHeight.current + XmLayout.ItemGap,
+            ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

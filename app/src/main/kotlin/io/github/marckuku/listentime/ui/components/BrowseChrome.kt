@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +39,9 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 
 /** Applies tabular numerals (`tnum`) so counts, ranks, durations, and scores align cleanly. */
 internal fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
+
+/** Full measured overlay including system insets. Only home tabs lay out behind it. */
+internal val LocalHomeDockHeight = compositionLocalOf { 0.dp }
 
 /** Standard bottom list clearance above system navigation gestures/bars. */
 @Composable
