@@ -108,18 +108,40 @@ import io.github.marckuku.listentime.core.media.PlaybackState
 import io.github.marckuku.listentime.core.media.SleepTimerState
 import io.github.marckuku.listentime.core.model.AlbumSkip
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
+import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
+import io.github.marckuku.listentime.core.speech.GlossaryCorrector
 import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.speech.AutoTranscriptCoordinator
 import io.github.marckuku.listentime.library.CommentActions
 import io.github.marckuku.listentime.library.LibraryActions
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.Cover
 import io.github.marckuku.listentime.ui.components.DetailArtworkBackdrop
 import io.github.marckuku.listentime.ui.components.DetailTopBarHeight
 import io.github.marckuku.listentime.ui.components.DownloadButton
 import io.github.marckuku.listentime.ui.components.ModeSwitch
+import io.github.marckuku.listentime.ui.components.PlayerDockItem
+import io.github.marckuku.listentime.ui.components.PlayerGlassDock
+import io.github.marckuku.listentime.ui.components.PlayerGlassIconButton
+import io.github.marckuku.listentime.ui.components.PlayerMetaHeader
+import io.github.marckuku.listentime.ui.components.PlayerQuietAction
+import io.github.marckuku.listentime.ui.components.PlayerStageLayout
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SettingsToneBadge
 import io.github.marckuku.listentime.ui.components.SettlingPager
+import io.github.marckuku.listentime.ui.components.TopGlassIconButton
+import io.github.marckuku.listentime.ui.components.UnifiedPlayButton
+import io.github.marckuku.listentime.ui.components.UnifiedPlayerCover
+import io.github.marckuku.listentime.ui.components.UnifiedPlayerPadding
+import io.github.marckuku.listentime.ui.components.UnifiedPlayerPageWidth
+import io.github.marckuku.listentime.ui.components.UnifiedPlayerSeekBar
 import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.pressable
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
+import io.github.marckuku.listentime.ui.components.splicedItemShape
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -205,6 +227,26 @@ internal fun PlayerSheet(
             )
         }
         val episodeDownload = episode?.let { current -> downloadTasks.firstOrNull { it.trackId == current.track.id } }
+        // Passively observe cached or in-progress timed ASR cues for the live single-line preview.
+        LaunchedEffect(episode?.track?.id, speech) {
+            episode?.track?.id?.let { speech?.loadCached(it) }
+        }
+        val allSpeechStates = speech?.states?.collectAsStateWithLifecycle()?.value.orEmpty()
+        val allGlossaries = speech?.glossaries?.glossaries?.collectAsStateWithLifecycle()?.value.orEmpty()
+        val timedCues = remember(episode?.track?.id, episode?.album?.id, allSpeechStates, allGlossaries) {
+            val trackId = episode?.track?.id ?: return@remember emptyList()
+            val raw = when (val st = allSpeechStates[trackId]) {
+                is EpisodeTranscriptionState.Ready -> st.transcript.cues
+                is EpisodeTranscriptionState.Running -> st.cues
+                else -> emptyList()
+            }
+            if (raw.isEmpty()) emptyList()
+            else GlossaryCorrector.applyToCues(raw, allGlossaries[episode.album.id]?.entries.orEmpty())
+        }
+        val activeTranscriptLine = remember(timedCues, state.positionMs) {
+            if (timedCues.isEmpty()) null
+            else (timedCues.lastOrNull { it.startMs <= state.positionMs } ?: timedCues.firstOrNull())?.text?.takeIf { it.isNotBlank() }
+        }
         // 播放, 文稿 and 评论 are three pages a finger can swipe between; the headings follow the swipe.
         val pager = rememberPagerState(initialPage = initialPage.ordinal) { PlayerPage.entries.size }
         val currentPagerPage = PlayerPage.entries[pager.currentPage]
@@ -232,12 +274,11 @@ internal fun PlayerSheet(
                     onPage = { target -> scope.launch { pager.animateScrollToPage(target.ordinal) } },
                     trailing = if (episode != null && currentPage == PlayerPage.Transcript && speech != null) {
                         {
-                            IconButton(onClick = { showTranscriptSettings = true }) {
-                                Icon(
-                                    XmIcons.Outlined.Tune,
-                                    stringResource(R.string.player_transcript_settings),
-                                )
-                            }
+                            TopGlassIconButton(
+                                icon = XmIcons.Outlined.Tune,
+                                contentDescription = stringResource(R.string.player_transcript_settings),
+                                onClick = { showTranscriptSettings = true },
+                            )
                         }
                     } else {
                         null
@@ -272,21 +313,44 @@ internal fun PlayerSheet(
                                 }
                             }
                             PlayerPage.Comments -> PlayerPageFrame { PlayerComments(episode.track, comments, Modifier.fillMaxSize()) }
-                            PlayerPage.Playing -> PlayerLayout(
-                                cover = { PlayerCover(episode.coverUrl, playing = state.wantsToPlay) },
+                            PlayerPage.Playing -> PlayerStageLayout(
+                                cover = { UnifiedPlayerCover(episode.coverUrl, playing = state.wantsToPlay) },
+                                meta = {
+                                    val fav = episodeLibrary.favorite == true
+                                    PlayerMetaHeader(
+                                        title = episode.title,
+                                        subtitle = episode.subtitle,
+                                        onOpenSubtitle = { closeThen { onOpenAlbum(episode.album.id) } },
+                                        subtitleAction = R.string.player_view_album,
+                                        trailing = {
+                                            PlayerGlassIconButton(
+                                                icon = if (fav) XmIcons.Filled.Favorite else XmIcons.Outlined.FavoriteBorder,
+                                                contentDescription = stringResource(R.string.player_favorite),
+                                                onClick = episodeLibrary.onFavorite,
+                                                enabled = episodeLibrary.available && episodeLibrary.favorite != null,
+                                                tint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        },
+                                        showPreviewSlot = timedCues.isNotEmpty(),
+                                        previewLine = activeTranscriptLine,
+                                        onOpenPreview = { scope.launch { pager.animateScrollToPage(PlayerPage.Transcript.ordinal) } },
+                                        previewAction = R.string.player_page_transcript,
+                                    )
+                                },
                                 controls = {
                                     PlayerControls(
-                                        episode = episode,
                                         state = state,
                                         queue = queue,
                                         speed = speed,
                                         sleep = sleep,
+                                        volumeHighlighted = muted || volume != 1f,
+                                        muted = muted,
                                         playback = playback,
-                                        onOpenAlbum = { closeThen { onOpenAlbum(episode.album.id) } },
                                         onOpenQueue = { showQueue = true },
                                         onOpenSpeed = { showSpeed = true },
                                         onOpenSleep = { showSleep = true },
                                         onOpenBookmarks = { showBookmarks = playback.bookmarkEpisode() },
+                                        onOpenVolume = { showVolume = true },
                                         onMore = { showActions = true },
                                         download = EpisodeDownload(
                                             task = episodeDownload,
@@ -294,7 +358,6 @@ internal fun PlayerSheet(
                                             onPause = { scope.launch { downloads?.pause(episode.track.id) } },
                                             onResume = { scope.launch { downloads?.resume(episode.track.id) } },
                                         ),
-                                        library = episodeLibrary,
                                         onAccounts = { closeThen(onAccounts) },
                                     )
                                 },
@@ -416,7 +479,7 @@ private fun PlayerTopBar(
         onMinimize = onMinimize, onPage = onPage, trailing = trailing,
     )
 
-/** Minimize on the left and the page headings in the middle; both players use it. */
+/** Minimize on the left and the page headings in the middle; all three players use it. */
 @Composable
 internal fun <T> PlayerTopBar(
     pages: List<T>,
@@ -427,12 +490,14 @@ internal fun <T> PlayerTopBar(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().height(DetailTopBarHeight).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().height(DetailTopBarHeight).padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onMinimize) {
-            Icon(XmIcons.Filled.KeyboardArrowDown, stringResource(R.string.player_minimize), Modifier.size(28.dp))
-        }
+        TopGlassIconButton(
+            icon = XmIcons.Filled.KeyboardArrowDown,
+            contentDescription = stringResource(R.string.player_minimize),
+            onClick = onMinimize,
+        )
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (pages.isNotEmpty()) {
                 ModeSwitch(
@@ -501,53 +566,42 @@ internal fun PlayerLayout(cover: @Composable () -> Unit, controls: @Composable (
 
 /** The cover eases back a little with a spring while paused. */
 @Composable
-internal fun PlayerCover(artwork: String?, playing: Boolean) {
-    val scale by animateFloatAsState(
-        if (playing) 1f else PausedCoverScale,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "coverScale",
-    )
-    val corner = MaterialTheme.shapes.large
-    Cover(
-        artwork,
-        Modifier.fillMaxSize().graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            shadowElevation = CoverElevation.toPx()
-            shape = corner
-            clip = true
-        },
-        corner,
-    )
-}
+internal fun PlayerCover(artwork: String?, playing: Boolean) = UnifiedPlayerCover(artwork, playing)
 
 /**
- * Top to bottom: what is playing, what you can do with it, where you are in it, the transport, and how you listen
- * (queue, speed, sleep timer).
+ * Top to bottom: direct episode actions, M3E seek bar, transport controls, playback errors, and the Liquid Glass
+ * listening dock (queue, speed, sleep timer).
  */
 @Composable
 private fun PlayerControls(
-    episode: PlaybackSelection,
     state: PlaybackState,
     queue: PlaybackQueueState,
     speed: Float,
     sleep: SleepTimerState,
+    volumeHighlighted: Boolean,
+    muted: Boolean,
     playback: PlaybackController,
-    onOpenAlbum: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenSleep: () -> Unit,
     onOpenBookmarks: () -> Unit,
+    onOpenVolume: () -> Unit,
     download: EpisodeDownload,
-    library: EpisodeLibrary,
     onMore: () -> Unit,
     onAccounts: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        PlayerHeading(episode.title, episode.subtitle, R.string.player_view_album, onOpenAlbum)
-        EpisodeActions(library, download, onOpenBookmarks, state.canSeek, onMore, Modifier.padding(top = 4.dp))
-        SeekBar(state, playback::seekTo, Modifier.padding(top = 4.dp))
-        TransportControls(state, queue, playback, Modifier.padding(top = 8.dp))
+        EpisodeActions(
+            download = download,
+            onOpenBookmarks = onOpenBookmarks,
+            bookmarksAvailable = state.canSeek,
+            onOpenVolume = onOpenVolume,
+            volumeHighlighted = volumeHighlighted,
+            muted = muted,
+            onMore = onMore,
+        )
+        SeekBar(state, playback::seekTo, Modifier.padding(top = 6.dp))
+        TransportControls(state, queue, playback, Modifier.padding(top = 10.dp))
         PlaybackErrors(state, queue, onAccounts)
         ListeningTools(
             hasQueue = queue.items.isNotEmpty(),
@@ -556,83 +610,47 @@ private fun PlayerControls(
             onOpenQueue = onOpenQueue,
             onOpenSpeed = onOpenSpeed,
             onOpenSleep = onOpenSleep,
-            modifier = Modifier.padding(top = 16.dp),
+            modifier = Modifier.padding(top = 18.dp),
         )
-    }
-}
-
-/** Left-aligned title and linked parent title shared by episodes and narrated chapters. */
-@Composable
-internal fun PlayerHeading(title: String, subtitle: String, @StringRes action: Int, onOpen: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        if (subtitle.isNotBlank() && subtitle != title) {
-            Row(
-                Modifier.heightIn(min = 40.dp).clip(MaterialTheme.shapes.small)
-                    .clickable(onClickLabel = stringResource(action), onClick = onOpen),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    subtitle, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Icon(
-                    XmIcons.Filled.KeyboardArrowRight, contentDescription = null,
-                    modifier = Modifier.size(18.dp), tint = scheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 
 @Composable
 private fun EpisodeActions(
-    library: EpisodeLibrary,
     download: EpisodeDownload,
     onOpenBookmarks: () -> Unit,
     bookmarksAvailable: Boolean,
+    onOpenVolume: () -> Unit,
+    volumeHighlighted: Boolean,
+    muted: Boolean,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier.fillMaxWidth()) {
-        PlayerAction(
-            if (library.favorite == true) XmIcons.Filled.Favorite else XmIcons.Outlined.FavoriteBorder,
-            R.string.player_favorite, library.onFavorite, enabled = library.available && library.favorite != null,
-        )
-        PlayerAction(XmIcons.Outlined.BookmarkAdd, R.string.player_bookmarks, onOpenBookmarks, enabled = bookmarksAvailable)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PlayerQuietAction(XmIcons.Outlined.BookmarkAdd, R.string.player_bookmarks, onOpenBookmarks, enabled = bookmarksAvailable)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             DownloadButton(download.task, download.onDownload, download.onPause, download.onResume)
         }
-        PlayerAction(XmIcons.Outlined.MoreHoriz, R.string.player_more, onMore)
+        PlayerQuietAction(
+            icon = if (muted) XmIcons.Outlined.VolumeOff else XmIcons.Outlined.VolumeUp,
+            label = R.string.player_volume,
+            onClick = onOpenVolume,
+            highlighted = volumeHighlighted,
+        )
+        PlayerQuietAction(XmIcons.Outlined.MoreHoriz, R.string.player_more, onMore)
     }
 }
 
 @Composable
-internal fun RowScope.PlayerAction(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit, enabled: Boolean = true) {
-    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled,
-            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-        ) {
-            Icon(icon, stringResource(label))
-        }
-    }
-}
+internal fun RowScope.PlayerAction(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit, enabled: Boolean = true) =
+    PlayerQuietAction(icon, label, onClick, enabled = enabled)
 
-/**
- * The position as a bar with the time riding on it in a pill, as in Ximalaya. Drag the pill or tap the bar to seek;
- * the pill shows where a drag will land.
- */
+/** M3E 5dp rounded progress track with vertical capsule thumb and tabular timestamps below. */
 @Composable
 private fun SeekBar(state: PlaybackState, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) =
     PlayerSeekBar(state.positionMs, state.durationMs, state.canSeek, state.selection?.track?.id, onSeek, modifier)
 
-/** The seek bar of both players; [trackId] resets a drag when what is playing changes. */
+/** The unified seek bar shared by all three players; [trackId] resets a drag when what is playing changes. */
 @Composable
 internal fun PlayerSeekBar(
     positionMs: Long,
@@ -641,85 +659,7 @@ internal fun PlayerSeekBar(
     trackId: Any?,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
-) {
-    val duration = durationMs.coerceAtLeast(0L)
-    var dragging by remember(trackId, enabled) { mutableStateOf<Float?>(null) }
-    var barWidth by remember { mutableIntStateOf(0) }
-    var pillWidth by remember { mutableIntStateOf(0) }
-    val played = if (duration > 0) positionMs.toFloat() / duration else 0f
-    val fraction = (dragging ?: played).coerceIn(0f, 1f)
-    val shownMs = dragging?.let { (it * duration).toLong() } ?: positionMs
-    val time = "${formatDuration(shownMs / 1000.0)} / ${formatDuration(duration / 1000.0)}"
-    val seek by rememberUpdatedState(onSeek)
-    val total by rememberUpdatedState(duration)
-    // The pill's centre travels the bar, so it never hangs over either end.
-    fun fractionAt(x: Float): Float {
-        val travel = (barWidth - pillWidth).toFloat()
-        return if (travel <= 0f) 0f else ((x - pillWidth / 2f) / travel).coerceIn(0f, 1f)
-    }
-
-    val scheme = MaterialTheme.colorScheme
-    val activeColor = if (enabled) scheme.primary else scheme.outline
-    val inactiveColor = scheme.outlineVariant
-    val pillColor = if (enabled) scheme.primary else scheme.surfaceContainerHighest
-    val pillTextColor = if (enabled) scheme.onPrimary else scheme.onSurfaceVariant
-    val label = stringResource(R.string.player_progress)
-
-    Box(
-        modifier.fillMaxWidth().height(SeekBarHeight)
-            .onSizeChanged { barWidth = it.width }
-            .pointerInput(enabled, trackId) {
-                if (enabled) detectTapGestures { seek((fractionAt(it.x) * total).toLong()) }
-            }
-            .pointerInput(enabled, trackId) {
-                if (enabled) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragging = fractionAt(it.x) },
-                        onDragEnd = {
-                            dragging?.let { seek((it * total).toLong()) }
-                            dragging = null
-                        },
-                        onDragCancel = { dragging = null },
-                    ) { change, _ ->
-                        change.consume()
-                        dragging = fractionAt(change.position.x)
-                    }
-                }
-            }
-            .clearAndSetSemantics {
-                contentDescription = label
-                stateDescription = time
-                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                if (enabled) {
-                    setProgress { target ->
-                        seek((target.coerceIn(0f, 1f) * total).toLong())
-                        true
-                    }
-                } else {
-                    disabled()
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Canvas(Modifier.matchParentSize()) {
-            val y = size.height / 2f
-            val stroke = SeekTrackHeight.toPx()
-            val head = pillWidth / 2f + (size.width - pillWidth).coerceAtLeast(0f) * fraction
-            drawLine(inactiveColor, Offset(head, y), Offset(size.width - stroke / 2f, y), stroke, StrokeCap.Round)
-            drawLine(activeColor, Offset(stroke / 2f, y), Offset(head, y), stroke, StrokeCap.Round)
-        }
-        Text(
-            time,
-            Modifier.offset { IntOffset(((barWidth - pillWidth).coerceAtLeast(0) * fraction).roundToInt(), 0) }
-                .onSizeChanged { pillWidth = it.width }
-                .background(pillColor, CircleShape)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            color = pillTextColor,
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            maxLines = 1,
-        )
-    }
-}
+) = UnifiedPlayerSeekBar(positionMs, durationMs, enabled, trackId, onSeek, modifier)
 
 /** Seek back, previous episode, play/pause, next episode, seek forward. */
 @Composable
@@ -765,7 +705,8 @@ private fun PlaybackErrors(state: PlaybackState, queue: PlaybackQueueState, onAc
 }
 
 /**
- * Queue, speed and sleep timer, each an icon over its label. Non-default speed and active timers are highlighted.
+ * Floating static Liquid Glass tool island for queue, speed, optional stop, and sleep timer.
+ * Non-default speed and active timers highlight inside the glass dock with tabular numbers.
  */
 @Composable
 internal fun ListeningTools(
@@ -782,54 +723,42 @@ internal fun ListeningTools(
     queueIcon: ImageVector = XmIcons.Outlined.QueueMusic,
     onStop: (() -> Unit)? = null,
 ) {
+    val queueText = stringResource(queueLabel)
+    val speedChanged = speed != 1f
+    val speedText = if (!speedChanged) stringResource(speedLabelRes)
+    else stringResource(R.string.player_speed_value, speedLabel(speed))
     val sleepLabel = sleep.remainingMs?.let { formatDuration(it / 1000.0) }
         ?: stringResource(if (sleep.atEpisodeEnd) endLabel else R.string.player_sleep)
-    Row(modifier.fillMaxWidth()) {
-        ToolButton(queueIcon, stringResource(queueLabel), onOpenQueue, enabled = hasQueue)
-        ToolButton(
-            XmIcons.Outlined.Speed,
-            if (speed == 1f) stringResource(speedLabelRes)
-            else stringResource(R.string.player_speed_value, speedLabel(speed)),
-            onOpenSpeed,
-            highlighted = speed != 1f,
+    PlayerGlassDock(modifier = modifier) {
+        PlayerDockItem(
+            onClick = onOpenQueue,
+            contentDescription = queueText,
+            icon = queueIcon,
+            label = queueText,
+            enabled = hasQueue,
         )
-        if (onStop != null) ToolButton(XmIcons.Outlined.Close, stringResource(R.string.book_tts_stop), onStop)
-        ToolButton(
-            if (sleep.active) XmIcons.Filled.Timer else XmIcons.Outlined.Timer,
-            sleepLabel,
-            onOpenSleep,
+        PlayerDockItem(
+            onClick = onOpenSpeed,
+            contentDescription = speedText,
+            icon = if (speedChanged) null else XmIcons.Outlined.Speed,
+            label = speedText,
+            highlighted = speedChanged,
+        )
+        PlayerDockItem(
+            onClick = onOpenSleep,
+            contentDescription = sleepLabel,
+            icon = if (sleep.active) XmIcons.Filled.Timer else XmIcons.Outlined.Timer,
+            label = sleepLabel,
             highlighted = sleep.active,
         )
-    }
-}
-
-@Composable
-private fun RowScope.ToolButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    highlighted: Boolean = false,
-    enabled: Boolean = true,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val color = when {
-        !enabled -> scheme.onSurface.copy(alpha = 0.38f)
-        highlighted -> scheme.primary
-        else -> scheme.onSurfaceVariant
-    }
-    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.clip(MaterialTheme.shapes.medium)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .widthIn(min = 72.dp)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = color)
-            Text(
-                label, color = color, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+        if (onStop != null) {
+            val stopLabel = stringResource(R.string.book_tts_stop)
+            PlayerDockItem(
+                onClick = onStop,
+                contentDescription = stopLabel,
+                icon = XmIcons.Outlined.Close,
+                label = stopLabel,
+                danger = true,
             )
         }
     }
@@ -840,11 +769,19 @@ internal fun PlayerSkipButton(
     forward: Boolean, enabled: Boolean, onClick: () -> Unit,
     @StringRes label: Int = if (forward) R.string.player_next_episode else R.string.player_previous_episode,
 ) {
-    IconButton(onClick, Modifier.size(48.dp), enabled = enabled) {
+    val desc = stringResource(label)
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .pressable(onClick = onClick, enabled = enabled, role = Role.Button, onClickLabel = desc),
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(
             if (forward) XmIcons.Filled.SkipNext else XmIcons.Filled.SkipPrevious,
-            stringResource(label),
-            Modifier.size(36.dp),
+            desc,
+            Modifier.size(32.dp),
+            tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f),
         )
     }
 }
@@ -863,13 +800,16 @@ private fun PlayerActionsSheet(
     onGoToStart: () -> Unit,
 ) {
     PlayerMoreSheet(onDismiss) { choose ->
-        MoreRow(XmIcons.Outlined.Album, R.string.player_view_album, { choose(onOpenAlbum) })
-        MoreRow(XmIcons.Outlined.Person, R.string.player_view_anchor, { choose(onOpenAnchor) })
+        MoreRow(XmIcons.Outlined.Album, R.string.player_view_album, { choose(onOpenAlbum) }, index = 0, total = 5, tone = SettingsTone.Listen)
+        MoreRow(XmIcons.Outlined.Person, R.string.player_view_anchor, { choose(onOpenAnchor) }, index = 1, total = 5, tone = SettingsTone.Neutral)
         MoreRow(
             XmIcons.Outlined.ContentCut, R.string.player_skip_title, { choose(onOpenSkip) },
             supporting = if (skip.isOff) stringResource(R.string.player_skip_off)
             else stringResource(R.string.player_skip_value, skip.introSeconds, skip.outroSeconds),
             highlighted = !skip.isOff,
+            index = 2,
+            total = 5,
+            tone = SettingsTone.Amber,
         )
         MoreRow(
             if (muted) XmIcons.Outlined.VolumeOff else XmIcons.Outlined.VolumeUp,
@@ -877,10 +817,16 @@ private fun PlayerActionsSheet(
             supporting = if (muted) stringResource(R.string.player_volume_muted)
             else stringResource(R.string.player_volume_value, volumePercent(volume)),
             highlighted = muted || volume != 1f,
+            index = 3,
+            total = 5,
+            tone = SettingsTone.Listen,
         )
         MoreRow(
             XmIcons.Filled.Replay, R.string.player_go_to_start, { choose(onGoToStart) },
             enabled = canGoToStart, chevron = false,
+            index = 4,
+            total = 5,
+            tone = SettingsTone.Neutral,
         )
     }
 }
@@ -913,29 +859,20 @@ internal fun PlayerMoreSheet(
         }
     }
 
-    XmSheet(
-        onDismissRequest = onDismiss,
+    FloatingSheet(
+        onDismiss = onDismiss,
         sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = XmLayout.PagePadding, end = XmLayout.PagePadding, bottom = XmLayout.ItemGap),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                stringResource(R.string.player_more),
-                Modifier.padding(horizontal = 8.dp).semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-            )
+        scrollable = true,
+        verticalSpacing = 12.dp,
+    ) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.player_more), onDismiss = dismiss)
+        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
             content(::select)
         }
-
     }
 }
 
-/** One entry of the 更多 sheet: a round icon, the title, an optional line under it, and a chevron when it opens something. */
+/** One spliced entry of the 更多 floating sheet: 36×36 tinted badge, title, optional supporting line, zero ripple. */
 @Composable
 internal fun MoreRow(
     icon: ImageVector,
@@ -946,29 +883,47 @@ internal fun MoreRow(
     supporting: String? = null,
     highlighted: Boolean = false,
     chevron: Boolean = true,
+    index: Int = 0,
+    total: Int = 1,
+    tone: SettingsTone = SettingsTone.Neutral,
 ) {
     val colors = MaterialTheme.colorScheme
     val faded = if (enabled) 1f else 0.38f
+    val shape = splicedItemShape(index, total)
     Row(
-        modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(sheetRaisedSurfaceColor())
+            .quietClickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(40.dp).background(colors.surfaceContainerHighest, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = colors.onSurface.copy(alpha = faded))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(title), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface.copy(alpha = faded))
+        SettingsToneBadge(icon = icon, tone = tone, modifier = Modifier.graphicsLayer { alpha = faded })
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(title),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface.copy(alpha = faded),
+            )
             if (supporting != null) {
                 Text(
-                    supporting, style = MaterialTheme.typography.bodyMedium,
-                    color = if (highlighted) colors.primary else colors.onSurfaceVariant,
+                    supporting,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (highlighted) colors.primary else colors.onSurfaceVariant.copy(alpha = faded),
                 )
             }
         }
-        if (chevron) Icon(XmIcons.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.onSurfaceVariant)
+        if (chevron) {
+            Icon(
+                XmIcons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.onSurfaceVariant.copy(alpha = faded),
+            )
+        }
     }
 }
 @Composable
@@ -976,8 +931,15 @@ private fun SeekButton(forward: Boolean, enabled: Boolean, onClick: () -> Unit) 
     val description = stringResource(
         if (forward) R.string.player_seek_forward else R.string.player_seek_back, PlaybackSkipSeconds,
     )
-    IconButton(onClick, Modifier.size(SeekButtonSize).semantics { contentDescription = description }, enabled = enabled) {
-        SeekGlyph(PlaybackSkipSeconds, forward, LocalContentColor.current)
+    val tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f)
+    Box(
+        modifier = Modifier
+            .size(SeekButtonSize)
+            .clip(CircleShape)
+            .pressable(onClick = onClick, enabled = enabled, role = Role.Button, onClickLabel = description),
+        contentAlignment = Alignment.Center,
+    ) {
+        SeekGlyph(PlaybackSkipSeconds, forward, tint)
     }
 }
 
@@ -1032,54 +994,26 @@ private fun SeekGlyph(seconds: Int, forward: Boolean, color: Color) {
 private fun MainPlaybackButton(state: PlaybackState, loadingQueue: Boolean, onClick: () -> Unit) =
     PlayerPlayButton(state.phase, state.wantsToPlay, loadingQueue, onClick)
 
-/** The large play / pause button of both players. */
+/** The large play / pause button shared across all three players. */
 @Composable
 internal fun PlayerPlayButton(
     phase: PlaybackPhase,
     wantsToPlay: Boolean,
     loadingQueue: Boolean,
     onClick: () -> Unit,
-    size: Dp = 72.dp,
-) {
-    val retry = phase == PlaybackPhase.Failed
-    val waitingForQueue = loadingQueue && !wantsToPlay
-    val loading = phase == PlaybackPhase.Preparing || phase == PlaybackPhase.Buffering || waitingForQueue
-    val label = stringResource(when {
-        waitingForQueue -> R.string.action_cancel
-        retry -> R.string.action_retry
-        wantsToPlay -> R.string.action_pause
-        else -> R.string.action_play
-    })
-    FilledIconButton(onClick, Modifier.size(size).semantics { contentDescription = label }, shape = CircleShape) {
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(size * 0.39f), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp,
-            )
-        } else {
-            val icon = when {
-                retry -> XmIcons.Outlined.Refresh
-                wantsToPlay -> XmIcons.Filled.Pause
-                else -> XmIcons.Filled.PlayArrow
-            }
-            Icon(icon, contentDescription = null, modifier = Modifier.size(size / 2))
-        }
-    }
-}
+    size: Dp = 68.dp,
+) = UnifiedPlayButton(phase, wantsToPlay, loadingQueue, onClick, size = size)
 
 /** The column every player page keeps to, and its side margins. */
-internal val PlayerPageWidth = 480.dp
-internal val PlayerPagePadding = 24.dp
+internal val PlayerPageWidth = UnifiedPlayerPageWidth
+internal val PlayerPagePadding = UnifiedPlayerPadding
 
 private val MinCover = 160.dp
 private val MaxCover = 400.dp
 private val CoverGap = 16.dp
-internal val CoverElevation = 12.dp
-// The transport keeps clear of the bottom edge; the sheet already adds the navigation bar inset.
-internal val PlayerBottomPadding = 48.dp
-internal const val PausedCoverScale = 0.9f
-
-private val SeekBarHeight = 40.dp
-private val SeekTrackHeight = 3.dp
+internal val CoverElevation = 14.dp
+internal val PlayerBottomPadding = 28.dp
+internal const val PausedCoverScale = 0.94f
 
 private val SeekButtonSize = 48.dp
 private val SeekGlyphSize = 36.dp

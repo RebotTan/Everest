@@ -61,6 +61,7 @@ import io.github.marckuku.listentime.ui.components.LoadMoreEffect
 import io.github.marckuku.listentime.ui.components.PagingFooter
 import io.github.marckuku.listentime.ui.components.formatCount
 import io.github.marckuku.listentime.ui.components.formatDate
+import io.github.marckuku.listentime.ui.components.pressable
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -242,7 +243,7 @@ private fun LikeButton(liked: Boolean, likes: Long, onClick: () -> Unit) {
     val tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier.heightIn(min = 48.dp).clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.comment_like), onClick = onClick)
+            .pressable(role = Role.Button, onClickLabel = stringResource(R.string.comment_like), onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

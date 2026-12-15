@@ -37,9 +37,17 @@ import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.designsystem.XmSheet
 import io.github.marckuku.listentime.core.media.NowPlaying
 import io.github.marckuku.listentime.core.media.SleepTimerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import io.github.marckuku.listentime.ui.components.DetailArtworkBackdrop
+import io.github.marckuku.listentime.ui.components.PlayerGlassIconButton
+import io.github.marckuku.listentime.ui.components.PlayerMetaHeader
+import io.github.marckuku.listentime.ui.components.PlayerStageLayout
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.SheetHeader
+import io.github.marckuku.listentime.ui.components.TopGlassIconButton
+import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -95,9 +103,11 @@ internal fun NarrationPlayer(
                     onMinimize = { close() },
                     onPage = { scope.launch { if (animated) pager.animateScrollToPage(it) else pager.scrollToPage(it) } },
                     trailing = if (pager.currentPage == 1) ({
-                        IconButton(onClick = { tool = NarrationTool.Reading }) {
-                            Icon(XmIcons.Outlined.Tune, stringResource(R.string.narration_options))
-                        }
+                        TopGlassIconButton(
+                            icon = XmIcons.Outlined.Tune,
+                            contentDescription = stringResource(R.string.narration_options),
+                            onClick = { tool = NarrationTool.Reading },
+                        )
                     }) else null,
                 )
                 val read = {
@@ -108,8 +118,8 @@ internal fun NarrationPlayer(
                 }
                 SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                     if (page == 0) {
-                        PreviewPlayerLayout(
-                            portrait = true,
+                        PlayerStageLayout(
+                            portraitCover = true,
                             cover = {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     val scale by animateFloatAsState(
@@ -125,18 +135,29 @@ internal fun NarrationPlayer(
                                         cornerRadius = 16.dp, elevation = CoverElevation, author = book.author)
                                 }
                             },
-                            info = {
-                                PlayerHeadline(
-                                    state.chapterTitle, state.bookName,
-                                    if (state.paraIndex < 0) state.paragraphs.firstOrNull() else state.spokenText,
+                            meta = {
+                                val preview = if (state.paraIndex < 0) state.paragraphs.firstOrNull() else state.spokenText
+                                PlayerMetaHeader(
+                                    title = state.chapterTitle,
+                                    subtitle = state.bookName,
                                     onOpenSubtitle = read,
-                                    onOpenText = { scope.launch { if (animated) pager.animateScrollToPage(1) else pager.scrollToPage(1) } },
-                                    subtitleAction = R.string.narration_read, textAction = R.string.narration_text,
+                                    subtitleAction = R.string.narration_read,
+                                    trailing = {
+                                        PlayerGlassIconButton(
+                                            icon = XmIcons.Outlined.MenuBook,
+                                            contentDescription = stringResource(R.string.narration_read),
+                                            onClick = read,
+                                        )
+                                    },
+                                    showPreviewSlot = state.paragraphs.isNotEmpty() || !preview.isNullOrBlank(),
+                                    previewLine = preview,
+                                    onOpenPreview = { scope.launch { if (animated) pager.animateScrollToPage(1) else pager.scrollToPage(1) } },
+                                    previewAction = R.string.narration_text,
                                     emphasis = emphasis,
                                 )
                             },
                             controls = {
-                                NarrationControls(state, now, settings.ttsSpeechRate, sleep, controller, { tool = it }, read)
+                                NarrationControls(state, now, settings.ttsSpeechRate, sleep, controller) { tool = it }
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -184,11 +205,9 @@ private fun NarrationControls(
     sleep: SleepTimerState,
     controller: BookReadAloudController,
     onTool: (NarrationTool) -> Unit,
-    onRead: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth()) {
-            PlayerAction(XmIcons.Outlined.MenuBook, R.string.narration_read, onRead)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             PlayerAction(XmIcons.Outlined.Tune, R.string.narration_options, { onTool(NarrationTool.Reading) })
             PlayerAction(XmIcons.Outlined.RecordVoiceOver, R.string.book_tts_manage_engines, { onTool(NarrationTool.Manager) })
             PlayerAction(XmIcons.Filled.Replay, R.string.player_go_to_start, controller::restartChapter, enabled = now.canSeek)
@@ -203,7 +222,7 @@ private fun NarrationControls(
             onOpenSpeed = { onTool(NarrationTool.Speed) },
             onStop = controller::stop,
             onOpenSleep = { onTool(NarrationTool.Timer) },
-            modifier = Modifier.padding(top = 16.dp),
+            modifier = Modifier.padding(top = 18.dp),
             queueLabel = R.string.book_reader_toc, queueIcon = XmIcons.Outlined.Toc,
             speedLabelRes = R.string.book_tts_speed, endLabel = R.string.narration_chapter_short,
         )
@@ -212,25 +231,46 @@ private fun NarrationControls(
 
 @Composable
 private fun NarrationTransport(now: NowPlaying, controller: BookReadAloudController, state: ReadAloudState) {
+    val scheme = MaterialTheme.colorScheme
     PlayerSeekBar(
         positionMs = now.positionMs, durationMs = now.durationMs, enabled = now.canSeek,
-        trackId = now.item?.key, onSeek = controller::seekTo, modifier = Modifier.padding(top = 4.dp),
+        trackId = now.item?.key, onSeek = controller::seekTo, modifier = Modifier.padding(top = 6.dp),
     )
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
+        Modifier.fillMaxWidth().padding(top = 10.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = controller::previousParagraph, modifier = Modifier.size(48.dp),
-            enabled = state.totalUtterances > 0 && (now.previous != null || state.paraIndex >= 0)) {
-            Icon(XmIcons.Filled.KeyboardArrowUp, stringResource(R.string.book_tts_prev_para), Modifier.size(32.dp))
+        val prevParaEnabled = state.totalUtterances > 0 && (now.previous != null || state.paraIndex >= 0)
+        val prevParaLabel = stringResource(R.string.book_tts_prev_para)
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .pressable(onClick = controller::previousParagraph, enabled = prevParaEnabled, role = Role.Button, onClickLabel = prevParaLabel),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                XmIcons.Filled.KeyboardArrowUp,
+                prevParaLabel,
+                Modifier.size(28.dp),
+                tint = if (prevParaEnabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.36f),
+            )
         }
         PlayerSkipButton(false, now.previous != null, controller::previousChapter, R.string.book_reader_prev_chapter)
         PlayerPlayButton(now.phase, now.wantsToPlay, false, controller::togglePlayPause)
         PlayerSkipButton(true, now.next != null, controller::nextChapter, R.string.book_reader_next_chapter)
-        IconButton(onClick = controller::nextParagraph, modifier = Modifier.size(48.dp),
-            enabled = state.totalUtterances > 0 && (now.next != null || state.paraIndex < state.paragraphs.lastIndex)) {
-            Icon(XmIcons.Filled.KeyboardArrowDown, stringResource(R.string.book_tts_next_para), Modifier.size(32.dp))
+        val nextParaEnabled = state.totalUtterances > 0 && (now.next != null || state.paraIndex < state.paragraphs.lastIndex)
+        val nextParaLabel = stringResource(R.string.book_tts_next_para)
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .pressable(onClick = controller::nextParagraph, enabled = nextParaEnabled, role = Role.Button, onClickLabel = nextParaLabel),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                XmIcons.Filled.KeyboardArrowDown,
+                nextParaLabel,
+                Modifier.size(28.dp),
+                tint = if (nextParaEnabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.36f),
+            )
         }
     }
 }
@@ -306,8 +346,13 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
                 )
             }
         }
-        if (!follow) FilledTonalIconButton(onClick = { follow = true }, modifier = Modifier.align(Alignment.BottomEnd)) {
-            Icon(XmIcons.Outlined.MyLocation, stringResource(R.string.narration_locate))
+        if (!follow) {
+            TopGlassIconButton(
+                icon = XmIcons.Outlined.MyLocation,
+                contentDescription = stringResource(R.string.narration_locate),
+                onClick = { follow = true },
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
         }
     }
 }

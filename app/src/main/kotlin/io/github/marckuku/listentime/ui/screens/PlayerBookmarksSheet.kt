@@ -1,6 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -8,15 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -24,8 +23,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -42,16 +39,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.core.designsystem.XmSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
+import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
+import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
+import io.github.marckuku.listentime.ui.components.tabular
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
@@ -62,7 +63,6 @@ import io.github.marckuku.listentime.core.media.PlaybackBookmark
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.media.isBookmarkNoteValid
 import io.github.marckuku.listentime.core.model.XmlyException
-import io.github.marckuku.listentime.ui.components.formatDuration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -133,29 +133,28 @@ internal fun PlayerBookmarksSheet(
         }
     }
 
-    XmSheet(
-        onDismissRequest = onDismiss,
+    FloatingSheet(
+        onDismiss = onDismiss,
         sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
+        verticalSpacing = 12.dp,
+    ) { dismiss ->
         BookmarkSheetContent(
             rows = bookmarks,
             canSeek = canSeek,
             busy = busy,
             loadFailed = loadFailed,
             actionFailed = actionFailed && editor == null && deleting == null,
+            onDismiss = dismiss,
             onAdd = {
                 val draft = playback.captureBookmark(episode)
                 actionFailed = draft == null
                 if (draft != null) editor = BookmarkEditor.Add(draft)
             },
             onRetry = { reload++ },
-            onPlay = { if (playback.playBookmark(it)) onDismiss() else actionFailed = true },
+            onPlay = { if (playback.playBookmark(it)) dismiss() else actionFailed = true },
             onEdit = { actionFailed = false; editor = BookmarkEditor.Edit(it) },
             onDelete = { actionFailed = false; deleting = it },
         )
-
     }
 
     editor?.let { target ->
@@ -200,6 +199,7 @@ private fun BookmarkSheetContent(
     busy: Boolean,
     loadFailed: Boolean,
     actionFailed: Boolean,
+    onDismiss: () -> Unit,
     onAdd: () -> Unit,
     onRetry: () -> Unit,
     onPlay: (PlaybackBookmark) -> Unit,
@@ -207,40 +207,40 @@ private fun BookmarkSheetContent(
     onDelete: (PlaybackBookmark) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Short lists wrap their content; long lists leave room for the fixed add action.
-        val listLimit = (maxHeight * 0.6f).coerceAtMost(384.dp)
+        val listLimit = (maxHeight * 0.56f).coerceAtMost(360.dp)
         Column(
-            Modifier.fillMaxWidth().padding(bottom = XmLayout.ItemGap),
-            verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                stringResource(R.string.player_bookmarks),
-                Modifier.padding(horizontal = XmLayout.PagePadding).semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-            )
-            if (actionFailed) BookmarkError(Modifier.padding(horizontal = XmLayout.PagePadding))
+            FloatingSheetHeader(title = stringResource(R.string.player_bookmarks), onDismiss = onDismiss)
+            if (actionFailed) BookmarkError()
             when {
-                loadFailed -> Column(Modifier.padding(horizontal = XmLayout.PagePadding, vertical = XmLayout.ItemGap)) {
+                loadFailed -> Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     BookmarkError()
                     TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
                 }
-                rows == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding))
+                rows == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 rows.isEmpty() -> EmptyBookmarks()
-                else -> LazyColumn(
-                    Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = listLimit),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                ) {
-                    items(rows, key = { it.id }) { row ->
-                        BookmarkRow(
-                            row, canSeek = canSeek, busy = busy,
-                            onPlay = { onPlay(row) }, onEdit = { onEdit(row) }, onDelete = { onDelete(row) },
-                        )
+                else -> Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+                    LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = listLimit),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                    ) {
+                        itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                            BookmarkRow(
+                                row, canSeek = canSeek, busy = busy,
+                                onPlay = { onPlay(row) }, onEdit = { onEdit(row) }, onDelete = { onDelete(row) },
+                            )
+                            if (index < rows.lastIndex) {
+                                MediaHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
+                            }
+                        }
                     }
                 }
             }
             Button(
                 onClick = onAdd,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+                modifier = Modifier.fillMaxWidth(),
                 enabled = canSeek && !busy && !loadFailed && rows != null,
             ) {
                 Icon(XmIcons.Outlined.BookmarkAdd, contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
@@ -254,15 +254,11 @@ private fun BookmarkSheetContent(
 @Composable
 private fun EmptyBookmarks() {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 16.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(sheetRaisedSurfaceColor()).padding(horizontal = 16.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(XmIcons.Outlined.BookmarkBorder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        Icon(XmIcons.Outlined.BookmarkBorder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             stringResource(R.string.bookmark_empty),
             style = MaterialTheme.typography.bodyMedium,
@@ -283,26 +279,39 @@ private fun BookmarkRow(
 ) {
     val time = formatDuration(bookmark.positionMs / 1_000.0)
     val playLabel = stringResource(R.string.action_play)
-    ListItem(
-        modifier = Modifier.clickable(enabled = canSeek && !busy, onClickLabel = playLabel, role = Role.Button, onClick = onPlay),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = {
-            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .quietClickable(enabled = canSeek && !busy, onClickLabel = playLabel, role = Role.Button, onClick = onPlay)
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+            Text(
+                time,
+                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+        Box(Modifier.weight(1f)) {
+            if (bookmark.note.isEmpty()) {
                 Text(
-                    time,
-                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    stringResource(R.string.bookmark_no_note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    bookmark.note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        },
-        trailingContent = { BookmarkOptions(busy, onEdit, onDelete) },
-    ) {
-        if (bookmark.note.isEmpty()) {
-            Text(stringResource(R.string.bookmark_no_note), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Text(bookmark.note, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        BookmarkOptions(busy, onEdit, onDelete)
     }
 }
 

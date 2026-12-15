@@ -49,18 +49,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -126,23 +121,37 @@ import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberShowMessage
 import io.github.marckuku.listentime.ui.components.AddToSheetSheet
 import io.github.marckuku.listentime.ui.components.Avatar
+import io.github.marckuku.listentime.ui.components.BrowsePillChip
 import io.github.marckuku.listentime.ui.components.DetailArtworkBackdrop
 import io.github.marckuku.listentime.ui.components.DownloadButton
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.InlineError
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
 import io.github.marckuku.listentime.ui.components.LocalSongDownloads
+import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
 import io.github.marckuku.listentime.ui.components.PagingFooter
+import io.github.marckuku.listentime.ui.components.PlayerDockItem
+import io.github.marckuku.listentime.ui.components.PlayerGlassDock
+import io.github.marckuku.listentime.ui.components.PlayerGlassIconButton
+import io.github.marckuku.listentime.ui.components.PlayerGlassPill
+import io.github.marckuku.listentime.ui.components.PlayerMetaHeader
+import io.github.marckuku.listentime.ui.components.PlayerStageLayout
 import io.github.marckuku.listentime.ui.components.SettlingPager
-import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.components.SongRow
 import io.github.marckuku.listentime.ui.components.SongDownloadSheet
+import io.github.marckuku.listentime.ui.components.UnifiedPlayerCover
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmSwap
 import io.github.marckuku.listentime.ui.components.formatCount
 import io.github.marckuku.listentime.ui.components.formatDate
 import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.pressable
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.components.songDownload
+import io.github.marckuku.listentime.ui.components.splicedItemShape
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.util.Locale
 import kotlin.math.abs
@@ -268,14 +277,38 @@ internal fun MusicPlayerSheet(
                 )
                 SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
                     when (pages.getOrNull(index)) {
-                        MusicPage.Playing -> PreviewPlayerLayout(
-                            cover = { PlayerCover(song.artwork, playing = state.wantsToPlay) },
-                            info = {
-                                PlayerHeadline(
-                                    title = song.title, subtitle = song.artist,
-                                    currentLine = lyric.lyric?.lineAt(state.positionMs),
+                        MusicPage.Playing -> PlayerStageLayout(
+                            cover = { UnifiedPlayerCover(song.artwork, playing = state.wantsToPlay) },
+                            meta = {
+                                val songLiked = liked.any { it.isSame(song) }
+                                val qualityLabel = stringResource((state.quality ?: MusicQuality.Standard).label)
+                                PlayerMetaHeader(
+                                    title = song.title,
+                                    subtitle = song.artist,
                                     onOpenSubtitle = openArtist,
-                                    onOpenText = { openPage(MusicPage.Lyrics) },
+                                    subtitleAction = R.string.music_view_artist,
+                                    trailing = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            PlayerGlassPill(
+                                                label = qualityLabel,
+                                                contentDescription = stringResource(R.string.music_quality),
+                                                onClick = { showQuality = true },
+                                            )
+                                            PlayerGlassIconButton(
+                                                icon = if (songLiked) XmIcons.Filled.Favorite else XmIcons.Outlined.FavoriteBorder,
+                                                contentDescription = stringResource(if (songLiked) R.string.music_unlike else R.string.music_like),
+                                                onClick = { deps.library.toggleLike(song) },
+                                                tint = if (songLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    },
+                                    showPreviewSlot = lyric.lyric?.lines?.isNotEmpty() == true,
+                                    previewLine = lyric.lyric?.lineAt(state.positionMs),
+                                    onOpenPreview = { openPage(MusicPage.Lyrics) },
+                                    previewAction = R.string.player_page_lyrics,
                                 )
                             },
                             controls = {
@@ -283,9 +316,7 @@ internal fun MusicPlayerSheet(
                                     song = song,
                                     state = state,
                                     queue = queue,
-                                    liked = liked.any { it.isSame(song) },
                                     music = music,
-                                    onLike = { deps.library.toggleLike(song) },
                                     onOpenArtist = openArtist,
                                     onOpenAlbum = openAlbum,
                                     onOpenQueue = { showQueue = true },
@@ -307,7 +338,6 @@ internal fun MusicPlayerSheet(
                                 queue = queue,
                                 music = music,
                                 onSearch = { showSearch = true },
-                                onOpenQuality = { showQuality = true },
                                 onOpenQueue = { showQueue = true },
                             )
                         }
@@ -366,129 +396,13 @@ internal fun MusicPlayerSheet(
     }
 }
 
-/**
- * 播放 for songs in three groups, as QQ 音乐 lays it out: the cover centered in the room above, the song right under
- * it, then the actions, then the progress and the transport at the bottom. Spare height is split evenly above and
- * below the cover, so the cover never sits on a wide strip of empty space; a short window shrinks the cover first
- * and then scrolls. Wide windows use the shared side-by-side layout.
- */
-@Composable
-internal fun PreviewPlayerLayout(
-    cover: @Composable () -> Unit,
-    info: @Composable () -> Unit,
-    portrait: Boolean = false,
-    controls: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        if (maxWidth >= 560.dp && maxWidth > maxHeight * 1.25f) {
-            PlayerLayout(cover, {
-                Column(Modifier.fillMaxWidth()) {
-                    info()
-                    Spacer(Modifier.height(MusicMidGap))
-                    controls()
-                }
-            })
-        } else {
-            val viewport = maxHeight
-            val scroll = androidx.compose.foundation.rememberScrollState()
-            androidx.compose.ui.layout.Layout(
-                content = {
-                    Box { cover() }
-                    Box { info() }
-                    Box { controls() }
-                },
-                modifier = Modifier.widthIn(max = PlayerPageWidth).fillMaxWidth()
-                    .verticalScroll(scroll).padding(horizontal = PlayerPagePadding),
-            ) { measurables, constraints ->
-                val loose = constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
-                val infoPlaceable = measurables[1].measure(loose)
-                val controlsPlaceable = measurables[2].measure(loose)
-                val top = (if (portrait) 8.dp else MusicTopGap).roundToPx()
-                val under = (if (portrait) 12.dp else MusicCoverInfoGap).roundToPx()
-                val mid = MusicMidGap.roundToPx()
-                val bottom = (if (portrait) 8.dp else MusicBottomPadding).roundToPx()
-                val room = viewport.roundToPx()
-                val fixed = top + under + infoPlaceable.height + mid + controlsPlaceable.height + bottom
-                val largest = minOf(MusicMaxCover.roundToPx(), constraints.maxWidth)
-                val maxHeight = if (portrait) largest * 4 / 3 else largest
-                val minHeight = (if (portrait) 224.dp else MusicMinCover).roundToPx()
-                val edge = (room - fixed).coerceIn(minOf(minHeight, maxHeight), maxHeight)
-                val width = if (portrait) edge * 3 / 4 else edge
-                val coverPlaceable = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(width, edge))
-                // The cover is centered in the room over the actions, so the space above and below it stays even.
-                val spare = (room - fixed - edge).coerceAtLeast(0)
-                val half = spare / 2
-                val coverTop = top + half
-                val height = maxOf(room, fixed + edge)
-                layout(constraints.maxWidth, height) {
-                    coverPlaceable.place((constraints.maxWidth - width) / 2, coverTop)
-                    infoPlaceable.place(0, coverTop + edge + spare - half + under)
-                    controlsPlaceable.place(0, height - bottom - controlsPlaceable.height)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun PlayerHeadline(
-    title: String,
-    subtitle: String,
-    currentLine: String?,
-    onOpenSubtitle: (() -> Unit)?,
-    onOpenText: () -> Unit,
-    subtitleAction: Int = R.string.music_view_artist,
-    textAction: Int = R.string.player_page_lyrics,
-    emphasis: Color = MaterialTheme.colorScheme.primary,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        if (subtitle.isNotBlank()) {
-            Row(
-                Modifier.heightIn(min = 40.dp).clip(MaterialTheme.shapes.small)
-                    .clickable(enabled = onOpenSubtitle != null, onClickLabel = stringResource(subtitleAction)) { onOpenSubtitle?.invoke() },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    subtitle, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge,
-                    color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (onOpenSubtitle != null) {
-                    Icon(XmIcons.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                }
-            }
-        }
-        val lineInteraction = remember { MutableInteractionSource() }
-        Text(
-            currentLine.orEmpty(),
-            Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(MaterialTheme.shapes.small)
-                .clickable(
-                    interactionSource = lineInteraction,
-                    indication = null,
-                    onClickLabel = stringResource(textAction),
-                    onClick = onOpenText,
-                )
-                .padding(vertical = 6.dp),
-            style = MaterialTheme.typography.bodyLarge, color = emphasis,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** 喜欢, 加入歌单 and 更多; the progress with the quality; then the transport with the play mode and the queue. */
+/** Progress, transport, errors, and bottom static Liquid Glass tool island. */
 @Composable
 private fun MusicControls(
     song: MusicItem,
     state: MusicPlaybackState,
     queue: MusicQueueState,
-    liked: Boolean,
     music: MusicPlayback,
-    onLike: () -> Unit,
     onOpenArtist: (() -> Unit)?,
     onOpenAlbum: (() -> Unit)?,
     onOpenQueue: () -> Unit,
@@ -500,24 +414,10 @@ private fun MusicControls(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
-        SongActions(
-            song = song,
-            liked = liked,
-            platform = song.platform,
-            onLike = onLike,
-            onOpenArtist = onOpenArtist,
-            onOpenAlbum = onOpenAlbum,
-            onOpenQuality = onOpenQuality,
-            onOpenSleep = onOpenSleep,
-            sleepActive = sleepActive,
-            onOpenComments = onOpenComments,
-            onOpenSpeed = onOpenSpeed,
-        )
         MusicTransport(
             state = state,
             queue = queue,
             music = music,
-            onOpenQuality = onOpenQuality,
             onOpenQueue = onOpenQueue,
         )
         val error = state.errorCode
@@ -527,68 +427,82 @@ private fun MusicControls(
                 color = scheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
             )
         }
+        MusicGlassActions(
+            song = song,
+            platform = song.platform,
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+            onOpenQuality = onOpenQuality,
+            onOpenSleep = onOpenSleep,
+            sleepActive = sleepActive,
+            onOpenComments = onOpenComments,
+            onOpenSpeed = onOpenSpeed,
+            modifier = Modifier.padding(top = 18.dp),
+        )
     }
 }
 
 /**
- * The progress with the quality, then the play mode, the transport and the queue at its ends. 播放 and 歌词 both end
- * with it, so the two pages keep one set of controls.
+ * Unified M3E progress bar and five-button transport row shared by 播放 and 歌词 pages.
  */
 @Composable
 private fun MusicTransport(
     state: MusicPlaybackState,
     queue: MusicQueueState,
     music: MusicPlayback,
-    onOpenQuality: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val hasQueue = queue.items.isNotEmpty()
+    val scheme = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = SeekGap),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PlayerSeekBar(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                enabled = state.durationMs > 0 && state.phase != PlaybackPhase.Failed && state.phase != PlaybackPhase.Preparing,
-                trackId = state.song?.key,
-                onSeek = music::seekTo,
-                modifier = Modifier.weight(1f),
-            )
-            QualityTag(state.quality ?: MusicQuality.Standard, onOpenQuality)
-        }
+        PlayerSeekBar(
+            positionMs = state.positionMs,
+            durationMs = state.durationMs,
+            enabled = state.durationMs > 0 && state.phase != PlaybackPhase.Failed && state.phase != PlaybackPhase.Preparing,
+            trackId = state.song?.key,
+            onSeek = music::seekTo,
+        )
         Row(
             Modifier.fillMaxWidth().padding(top = TransportGap),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = music::toggleMode) {
-                XmSwap(queue.mode) { mode -> Icon(mode.icon, stringResource(mode.label)) }
+            val modeDesc = stringResource(queue.mode.label)
+            Box(
+                Modifier.size(48.dp).clip(CircleShape)
+                    .pressable(onClick = music::toggleMode, role = Role.Button, onClickLabel = modeDesc),
+                contentAlignment = Alignment.Center,
+            ) {
+                XmSwap(queue.mode) { mode ->
+                    Icon(mode.icon, stringResource(mode.label), Modifier.size(22.dp), tint = scheme.onSurfaceVariant)
+                }
             }
-            IconButton(music::previous, Modifier.size(48.dp), enabled = hasQueue) {
-                Icon(XmIcons.Filled.SkipPrevious, stringResource(R.string.music_previous), Modifier.size(36.dp))
-            }
+            PlayerSkipButton(false, hasQueue, music::previous, R.string.music_previous)
             PlayerPlayButton(state.phase, state.wantsToPlay, loadingQueue = false, onClick = music::toggle)
-            IconButton(music::next, Modifier.size(48.dp), enabled = hasQueue) {
-                Icon(XmIcons.Filled.SkipNext, stringResource(R.string.music_next), Modifier.size(36.dp))
-            }
-            IconButton(onClick = onOpenQueue, enabled = hasQueue) {
-                Icon(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue))
+            PlayerSkipButton(true, hasQueue, music::next, R.string.music_next)
+            val queueDesc = stringResource(R.string.player_queue)
+            Box(
+                Modifier.size(48.dp).clip(CircleShape)
+                    .pressable(onClick = onOpenQueue, enabled = hasQueue, role = Role.Button, onClickLabel = queueDesc),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    XmIcons.Outlined.QueueMusic,
+                    queueDesc,
+                    Modifier.size(22.dp),
+                    tint = if (hasQueue) scheme.onSurfaceVariant else scheme.onSurface.copy(alpha = 0.36f),
+                )
             }
         }
     }
 }
 
-/** 喜欢, 加入歌单, 下载 and 更多; 定时关闭 sits in 更多, the last two opening menus under their buttons. */
+/** Bottom Liquid Glass dock: 加入歌单, 下载, conditional 评论, and 更多 (anchored menu). */
 @Composable
-private fun SongActions(
+private fun MusicGlassActions(
     song: MusicItem,
-    liked: Boolean,
     platform: String,
-    onLike: () -> Unit,
     onOpenArtist: (() -> Unit)?,
     onOpenAlbum: (() -> Unit)?,
     onOpenQuality: () -> Unit,
@@ -598,92 +512,80 @@ private fun SongActions(
     onOpenSpeed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
     var adding by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val downloads = LocalSongDownloads.current
     val task = downloads?.tasks?.collectAsStateWithLifecycle()?.value?.songDownload(song)
-    Row(modifier.fillMaxWidth()) {
-        ActionSlot {
-            IconButton(
-                onClick = onLike,
-                colors = IconButtonDefaults.iconButtonColors(contentColor = if (liked) scheme.primary else scheme.onSurfaceVariant),
-            ) {
-                XmSwap(liked) { on ->
-                    Icon(
-                        if (on) XmIcons.Filled.Favorite else XmIcons.Outlined.FavoriteBorder,
-                        stringResource(if (on) R.string.music_unlike else R.string.music_like),
-                    )
-                }
-            }
-        }
-        ActionSlot {
-            Box {
-                IconButton(
-                    onClick = { adding = true },
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.onSurfaceVariant),
-                ) { Icon(XmIcons.Outlined.PlaylistAdd, stringResource(R.string.music_add_to_sheet)) }
-            }
-        }
-        ActionSlot {
+    PlayerGlassDock(modifier = modifier) {
+        PlayerDockItem(
+            onClick = { adding = true },
+            contentDescription = stringResource(R.string.music_add_to_sheet),
+            icon = XmIcons.Outlined.PlaylistAdd,
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             DownloadButton(
                 task,
                 onDownload = { downloading = true },
                 onPause = { downloads?.let { scope.launch { it.pause(song.key) } } },
                 onResume = { downloads?.let { scope.launch { it.resume(song.key) } } },
+                tint = MaterialTheme.colorScheme.onSurface,
             )
         }
         if (onOpenComments != null) {
-            ActionSlot {
-                IconButton(
-                    onClick = onOpenComments,
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.onSurfaceVariant),
-                ) { Icon(XmIcons.Outlined.ChatBubbleOutline, stringResource(R.string.player_page_comments)) }
-            }
+            PlayerDockItem(
+                onClick = onOpenComments,
+                contentDescription = stringResource(R.string.player_page_comments),
+                icon = XmIcons.Outlined.ChatBubbleOutline,
+            )
         }
-        ActionSlot {
-            Box {
-                IconButton(
-                    onClick = { more = true },
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.onSurfaceVariant),
-                ) { Icon(XmIcons.Outlined.MoreHoriz, stringResource(R.string.player_more)) }
-                XmMenu(more, onDismissRequest = { more = false }) {
-                    fun pick(action: () -> Unit): () -> Unit = {
-                        more = false
-                        action()
-                    }
-                    val count = 5
-                    XmMenuItem(
-                        stringResource(R.string.music_view_artist), pick { onOpenArtist?.invoke() }, 0, count,
-                        icon = XmIcons.Outlined.Person, enabled = onOpenArtist != null,
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            val moreLabel = stringResource(R.string.player_more)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(CircleShape)
+                    .pressable(onClick = { more = true }, role = Role.Button, onClickLabel = moreLabel),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(XmIcons.Outlined.MoreHoriz, moreLabel, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
+            }
+            XmMenu(more, onDismissRequest = { more = false }) {
+                fun pick(action: () -> Unit): () -> Unit = {
+                    more = false
+                    action()
+                }
+                val count = 5
+                XmMenuItem(
+                    stringResource(R.string.music_view_artist), pick { onOpenArtist?.invoke() }, 0, count,
+                    icon = XmIcons.Outlined.Person, enabled = onOpenArtist != null,
+                )
+                XmMenuItem(
+                    stringResource(R.string.music_view_album), pick { onOpenAlbum?.invoke() }, 1, count,
+                    icon = XmIcons.Outlined.Album, enabled = onOpenAlbum != null,
+                )
+                XmMenuItem(stringResource(R.string.music_quality), pick(onOpenQuality), 2, count, icon = XmIcons.Outlined.Tune)
+                XmMenuItem(
+                    stringResource(R.string.player_sleep), pick(onOpenSleep), 3, count,
+                    icon = if (sleepActive) XmIcons.Filled.Timer else XmIcons.Outlined.Timer,
+                )
+                XmMenuItem(stringResource(R.string.player_speed), pick(onOpenSpeed), 4, count, icon = XmIcons.Outlined.Speed)
+                // Where the song came from: worth saying, but there is nothing to press.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        XmIcons.Outlined.Link, contentDescription = null, Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    XmMenuItem(
-                        stringResource(R.string.music_view_album), pick { onOpenAlbum?.invoke() }, 1, count,
-                        icon = XmIcons.Outlined.Album, enabled = onOpenAlbum != null,
+                    Text(
+                        stringResource(R.string.music_source_value, platform),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    XmMenuItem(stringResource(R.string.music_quality), pick(onOpenQuality), 2, count, icon = XmIcons.Outlined.Tune)
-                    XmMenuItem(
-                        stringResource(R.string.player_sleep), pick(onOpenSleep), 3, count,
-                        icon = if (sleepActive) XmIcons.Filled.Timer else XmIcons.Outlined.Timer,
-                    )
-                    XmMenuItem(stringResource(R.string.player_speed), pick(onOpenSpeed), 4, count, icon = XmIcons.Outlined.Speed)
-                    // Where the song came from: worth saying, but there is nothing to press.
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            XmIcons.Outlined.Link, contentDescription = null, Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            stringResource(R.string.music_source_value, platform),
-                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
@@ -692,64 +594,49 @@ private fun SongActions(
     if (downloading) SongDownloadSheet(song, onDismiss = { downloading = false })
 }
 
-@Composable
-private fun RowScope.ActionSlot(content: @Composable () -> Unit) {
-    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { content() }
-}
-
-/** The playing quality as a small outlined tag at the end of the progress bar. */
-@Composable
-private fun QualityTag(quality: MusicQuality, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    // The pill stays small, the area that answers a finger does not.
-    Box(Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
-        Text(
-            stringResource(quality.label),
-            Modifier.clip(CircleShape).border(1.dp, scheme.outlineVariant, CircleShape)
-                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.music_quality), onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1,
-        )
-    }
-}
-
-/** 低品质 to 超高品质; the playing one is checked. */
+/** 低品质 to 超高品质 inside a v4.0 FloatingSheet with M3E spliced radio rows. */
 @Composable
 private fun MusicQualitySheet(current: MusicQuality?, onSelect: (MusicQuality) -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    val scope = rememberCoroutineScope()
-    XmSheet(
-        onDismissRequest = onDismiss,
+    FloatingSheet(
+        onDismiss = onDismiss,
         sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
-        Column(Modifier.fillMaxWidth().padding(bottom = XmLayout.ItemGap)) {
-            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { SheetHeader(stringResource(R.string.music_quality)) }
-            MusicQuality.entries.forEach { quality ->
+        verticalSpacing = 12.dp,
+    ) { dismiss ->
+        val scheme = MaterialTheme.colorScheme
+        FloatingSheetHeader(title = stringResource(R.string.music_quality), onDismiss = dismiss)
+        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+            val entries = MusicQuality.entries
+            entries.forEachIndexed { index, quality ->
                 val selected = quality == current
-                ListItem(
-                    headlineContent = { Text(stringResource(quality.label)) },
-                    trailingContent = if (selected) {
-                        { Icon(XmIcons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }
-                    } else null,
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable(role = Role.RadioButton) {
-                        scope.launch {
-                            sheet.hide()
-                            if (!sheet.isVisible) {
-                                onDismiss()
-                                if (!selected) onSelect(quality)
-                            }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(splicedItemShape(index, entries.size))
+                        .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else sheetRaisedSurfaceColor())
+                        .quietClickable(role = Role.RadioButton) {
+                            dismiss()
+                            if (!selected) onSelect(quality)
                         }
-                    }.padding(horizontal = 8.dp),
-                )
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(quality.label),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                    )
+                    if (selected) {
+                        Icon(XmIcons.Outlined.Check, null, Modifier.size(20.dp), tint = scheme.primary)
+                    }
+                }
             }
         }
-
     }
 }
 
@@ -837,7 +724,6 @@ private fun LyricsPage(
     queue: MusicQueueState,
     music: MusicPlayback,
     onSearch: () -> Unit,
-    onOpenQuality: () -> Unit,
     onOpenQueue: () -> Unit,
 ) {
     val lyric = holder.lyric
@@ -868,11 +754,12 @@ private fun LyricsPage(
                         },
                     )
                     if (lyric.translations.isNotEmpty()) {
-                        FilterChip(
+                        BrowsePillChip(
+                            label = stringResource(R.string.music_lyric_translation),
                             selected = translated,
                             onClick = { translated = !translated },
-                            label = { Text(stringResource(R.string.music_lyric_translation)) },
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = PlayerPagePadding),
+                            role = Role.Switch,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = PlayerPagePadding, bottom = 8.dp),
                         )
                     }
                 }
@@ -882,7 +769,6 @@ private fun LyricsPage(
             state = state,
             queue = queue,
             music = music,
-            onOpenQuality = onOpenQuality,
             onOpenQueue = onOpenQueue,
             modifier = Modifier.padding(
                 start = PlayerPagePadding, end = PlayerPagePadding, bottom = MusicBottomPadding,
@@ -1160,21 +1046,24 @@ private fun LyricSearchSheet(song: MusicItem, deps: MusicPlayerDeps, onChosen: (
             }.awaitAll().flatten()
         }
     }
-    XmSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets.safeDrawing },
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(horizontal = XmLayout.PagePadding)) { SheetHeader(stringResource(R.string.music_lyric_search), song.title) }
-            val found = results
-            when {
-                found == null -> ListSkeleton(Modifier.heightIn(max = 520.dp))
-                found.isEmpty() -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.music_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
-                    items(found) { match ->
+    FloatingSheet(
+        onDismiss = onDismiss,
+        verticalSpacing = 12.dp,
+    ) { dismiss ->
+        FloatingSheetHeader(
+            title = stringResource(R.string.music_lyric_search),
+            supporting = song.title,
+            onDismiss = dismiss,
+        )
+        val found = results
+        when {
+            found == null -> ListSkeleton(Modifier.heightIn(max = 460.dp))
+            found.isEmpty() -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.music_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                    itemsIndexed(found) { index, match ->
                         SongRow(match, onClick = {
                             if (busy) return@SongRow
                             busy = true
@@ -1190,13 +1079,14 @@ private fun LyricSearchSheet(song: MusicItem, deps: MusicPlayerDeps, onChosen: (
                                 if (chosen) onChosen() else scope.launch { lyricSnackbar.showSnackbar(failed) }
                             }
                         })
+                        if (index < found.lastIndex) {
+                            MediaHairlineDivider(startIndent = 72.dp, endIndent = 16.dp)
+                        }
                     }
                 }
             }
-
-            SnackbarHost(lyricSnackbar)
         }
-
+        SnackbarHost(lyricSnackbar)
     }
 }
 
@@ -1327,27 +1217,39 @@ internal val MusicQuality.label: Int
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArtistPicker(artists: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    XmSheet(
-        onDismissRequest = onDismiss,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Text(
-                stringResource(R.string.music_pick_artist),
-                Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 12.dp),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            artists.forEach { name ->
-                ListItem(
-                    headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingContent = { io.github.marckuku.listentime.ui.components.MusicCover(null, Modifier.size(40.dp), CircleShape) },
-                    trailingContent = { Icon(XmIcons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable(role = Role.Button) { onPick(name) },
-                )
+    FloatingSheet(
+        onDismiss = onDismiss,
+        verticalSpacing = 12.dp,
+    ) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.music_pick_artist), onDismiss = dismiss)
+        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+            artists.forEachIndexed { index, name ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(splicedItemShape(index, artists.size))
+                        .background(sheetRaisedSurfaceColor())
+                        .quietClickable(role = Role.Button) {
+                            dismiss()
+                            onPick(name)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    io.github.marckuku.listentime.ui.components.MusicCover(null, Modifier.size(38.dp), CircleShape)
+                    Text(
+                        text = name,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(XmIcons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
-
     }
 }
 
