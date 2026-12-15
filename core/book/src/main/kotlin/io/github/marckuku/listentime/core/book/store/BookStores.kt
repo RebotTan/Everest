@@ -102,6 +102,21 @@ class BookSourceStore(private val rootDir: File) {
         writeLocked(list)
     }
 
+    fun updateDetails(sourceUrl: String, name: String, group: String?, comment: String?) = synchronized(lock) {
+        val list = mutable.value.map {
+            if (it.bookSourceUrl == sourceUrl) {
+                it.copy(
+                    bookSourceName = name,
+                    bookSourceGroup = group?.takeIf(String::isNotBlank),
+                    bookSourceComment = comment?.takeIf(String::isNotBlank),
+                )
+            } else {
+                it
+            }
+        }
+        writeLocked(list)
+    }
+
     fun remove(sourceUrl: String) = synchronized(lock) {
         writeLocked(mutable.value.filterNot { it.bookSourceUrl == sourceUrl })
     }

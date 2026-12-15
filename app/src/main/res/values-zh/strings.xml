@@ -773,6 +773,12 @@
     <string name="book_sources_test_fail">不可用</string>
     <string name="book_sources_delete">删除</string>
     <string name="book_sources_delete_confirm">确定删除「%1$s」？</string>
+    <string name="book_sources_detail_title">书源详情</string>
+    <string name="book_sources_detail_url">书源地址</string>
+    <string name="book_sources_edit_name">名称</string>
+    <string name="book_sources_edit_group">分组</string>
+    <string name="book_sources_edit_comment">备注</string>
+    <string name="book_sources_saved">已保存</string>
     <string name="book_search_hint">搜书名或作者</string>
     <string name="book_search_progress">正在搜索 %1$d/%2$d 个书源…</string>
     <string name="book_search_empty">没有找到相关书籍</string>

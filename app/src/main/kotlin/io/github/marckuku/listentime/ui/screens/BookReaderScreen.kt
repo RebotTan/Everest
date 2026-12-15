@@ -532,6 +532,11 @@ fun BookReaderScreen(
         }
     }
 
+    // Reorder the shelf only once the 3D book-open animation settles, so cards never move mid-flight.
+    LaunchedEffect(openSettled, book.bookUrl) {
+        if (openSettled) bookManager.markBookOpened(book.bookUrl)
+    }
+
     // Defer saving reading progress until the 3D book-open animation completes.
     LaunchedEffect(openSettled, book.bookUrl, chapters.size, chapterIndex) {
         if (!openSettled || isReadingThisBook) return@LaunchedEffect

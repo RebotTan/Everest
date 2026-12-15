@@ -444,19 +444,19 @@ private fun ColorEditor(initial: Color, onApply: (Color) -> Unit) {
     var hue by rememberSaveable(initial) { mutableStateOf(start[0]) }
     var saturation by rememberSaveable(initial) { mutableStateOf(start[1]) }
     var value by rememberSaveable(initial) { mutableStateOf(start[2]) }
-    var hex by rememberSaveable(initial) { mutableStateOf(hexOf(Color.hsv(hue, saturation, value))) }
-    val draft = Color.hsv(hue, saturation, value)
+    var hex by rememberSaveable(initial) { mutableStateOf(hexOf(hsvColor(hue, saturation, value))) }
+    val draft = hsvColor(hue, saturation, value)
     val valid = hexRegex.matches(hex)
     Box(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
             SaturationValuePlane(hue, saturation, value) { x, y ->
                 saturation = x
                 value = y
-                hex = hexOf(Color.hsv(hue, saturation, value))
+                hex = hexOf(hsvColor(hue, saturation, value))
             }
             HueSlider(hue) { picked ->
                 hue = picked
-                hex = hexOf(Color.hsv(hue, saturation, value))
+                hex = hexOf(hsvColor(hue, saturation, value))
             }
             XmTextField(
                 value = hex,
@@ -492,7 +492,7 @@ private fun SaturationValuePlane(hue: Float, saturation: Float, value: Float, on
     Box(
         Modifier.size(160.dp).clip(MaterialTheme.shapes.medium)
             .onSizeChanged { size = it }
-            .pointerInput(Unit) {
+            .pointerInput(hue) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
@@ -601,6 +601,9 @@ private fun parseHex(text: String): Color? {
     val full = if (digits.length == 3) digits.map { "$it$it" }.joinToString("") else digits
     return Color(("FF$full").toLong(16))
 }
+
+private fun hsvColor(hue: Float, saturation: Float, value: Float): Color =
+    Color.hsv(hue.coerceIn(0f, 359.999f), saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f))
 
 private fun androidHsv(color: Color): FloatArray = FloatArray(3).also { AndroidColor.colorToHSV(color.toArgb(), it) }
 

@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -172,7 +174,7 @@ private fun ColumnScope.ChannelPager(
     LaunchedEffect(pager.currentPage, channels) { channels.getOrNull(pager.currentPage)?.let { actions.onLoad(it.pageId, false) } }
     SettlingPager(pager, Modifier.weight(1f), key = { channels[it].pageId }) { index ->
         val channel = channels[index]
-        ChannelPage(channel, pages[channel.pageId], actions)
+        ChannelPage(channel, pages[channel.pageId], actions, recommended = index == 0)
     }
 }
 
@@ -181,6 +183,7 @@ private fun ChannelPage(
     channel: HomeChannel,
     state: ChannelState?,
     actions: DiscoverActions,
+    recommended: Boolean,
 ) {
     Column(Modifier.fillMaxSize()) {
         if (state != null && state.tabs.isNotEmpty()) SubTabs(state.tabs, state.tabId) { actions.onSelectTab(channel.pageId, it) }
@@ -188,7 +191,7 @@ private fun ChannelPage(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 content != null -> PullToRefreshBox(state.loading, { actions.onLoad(channel.pageId, true) }) {
-                    Feed(content, state.ranking, state.rankingFailed, actions, channel.pageId)
+                    Feed(content, state.ranking, state.rankingFailed, actions, channel.pageId, recommended)
                 }
                 state?.errorCode != null -> ErrorState(state.errorCode, { actions.onLoad(channel.pageId, true) })
                 else -> PageSkeleton()
@@ -216,9 +219,9 @@ private fun SubTabs(tabs: List<HomeTab>, selected: Int?, onSelect: (Int) -> Unit
 }
 
 @Composable
-private fun Feed(content: HomeContent, ranking: HotRanking?, rankingFailed: Boolean, actions: DiscoverActions, pageId: Int) {
+private fun Feed(content: HomeContent, ranking: HotRanking?, rankingFailed: Boolean, actions: DiscoverActions, pageId: Int, recommended: Boolean) {
     val sections = content.sections.filter { !it.ranking && it.albums.isNotEmpty() }
-    val featured = sections.firstOrNull()?.takeIf { it.albums.size >= 3 }
+    val featured = if (recommended) sections.firstOrNull() else sections.firstOrNull()?.takeIf { it.albums.size >= 3 }
     val shelves = if (featured != null) sections.drop(1) else sections
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val edgeState = rememberLazyListState()
@@ -227,7 +230,10 @@ private fun Feed(content: HomeContent, ranking: HotRanking?, rankingFailed: Bool
             contentPadding = PaddingValues(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            if (featured != null) item(key = "featured") { Featured(featured, actions.onAllAlbums, actions.onAlbum) }
+            if (featured != null) item(key = "featured") {
+                if (recommended) RecommendedFeatured(featured, actions.onAllAlbums, actions.onAlbum)
+                else Featured(featured, actions.onAllAlbums, actions.onAlbum)
+            }
             if (ranking != null && ranking.section.albums.isNotEmpty()) {
                 item(key = "ranking") { RankingSection(ranking, { actions.onFullRanking(pageId) }, actions.onAlbum) }
             } else if (rankingFailed) {
@@ -259,21 +265,18 @@ private fun SectionHeader(title: String, section: AlbumSection, onAllAlbums: (In
 }
 
 @Composable
-private fun Featured(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (String) -> Unit) {
+private fun RecommendedFeatured(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (String) -> Unit) {
     val albums = section.albums
-    val hero = albums.firstOrNull() ?: return
-    val tiles = albums.drop(1).take(2)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
         SectionHeader(section.title.ifEmpty { stringResource(R.string.discover_section_default) }, section = section, onAllAlbums = onAllAlbums)
-        Column(
-            modifier = Modifier.padding(horizontal = XmLayout.PagePadding),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            FeaturedCard(hero, Modifier.fillMaxWidth().height(176.dp), hero = true) { onAlbum(hero.id) }
-            if (tiles.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    tiles.forEach { album ->
-                        FeaturedCard(album, Modifier.weight(1f).height(112.dp)) { onAlbum(album.id) }
+            items(albums.chunked(2), key = { it.first().id }) { pair ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { album ->
+                        RecommendedCard(album, section.stats[album.id], Modifier.width(110.dp)) { onAlbum(album.id) }
                     }
                 }
             }
@@ -281,36 +284,62 @@ private fun Featured(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum:
     }
 }
 
+/** 推荐 tiles keep one title line so the two-row strip stays compact. */
 @Composable
-private fun FeaturedCard(album: Album, modifier: Modifier = Modifier, hero: Boolean = false, onClick: () -> Unit) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(if (hero) 20.dp else 16.dp))
-            .pressable(onClick = onClick),
-    ) {
-        Cover(album.coverUrl, Modifier.fillMaxSize(), RectangleShape)
-        Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
-                .padding(horizontal = if (hero) 14.dp else 11.dp, vertical = if (hero) 12.dp else 9.dp),
-        ) {
-            Text(
-                album.title,
-                style = if (hero) MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 21.sp)
-                else MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = if (hero) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (album.artist.isNotEmpty()) {
-                Text(
-                    album.artist,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = Color.White.copy(alpha = 0.82f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+private fun RecommendedCard(album: Album, stats: AlbumStats?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.pressable(onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            Cover(album.coverUrl, Modifier.matchParentSize(), shape = RoundedCornerShape(12.dp))
+            stats?.playCount?.let { PlayCountBadge(it, Modifier.align(Alignment.BottomEnd)) }
+        }
+        Text(
+            album.title,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.5.sp),
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            album.artist,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun Featured(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+        SectionHeader(section.title.ifEmpty { stringResource(R.string.discover_section_default) }, section = section, onAllAlbums = onAllAlbums)
+        FeaturedCarousel(section, onAlbum)
+    }
+}
+
+@Composable
+private fun FeaturedCarousel(section: AlbumSection, onAlbum: (String) -> Unit) {
+    val albums = section.albums
+    HorizontalMultiBrowseCarousel(
+        state = rememberCarouselState { albums.size },
+        preferredItemWidth = 240.dp,
+        itemSpacing = 8.dp,
+        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
+        modifier = Modifier.fillMaxWidth().height(200.dp),
+    ) { index ->
+        val album = albums[index]
+        Box(Modifier.fillMaxSize().pressable({ onAlbum(album.id) }).maskClip(MaterialTheme.shapes.extraLarge)) {
+            Cover(album.coverUrl, Modifier.fillMaxSize(), RectangleShape)
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                    .padding(16.dp),
+            ) {
+                Text(album.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (album.artist.isNotEmpty()) {
+                    Text(album.artist, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -318,11 +347,11 @@ private fun FeaturedCard(album: Album, modifier: Modifier = Modifier, hero: Bool
 
 @Composable
 private fun Shelf(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
         SectionHeader(section.title.ifEmpty { stringResource(R.string.discover_section_default) }, section = section, onAllAlbums = onAllAlbums)
         LazyRow(
             contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
         ) {
             items(section.albums, key = { it.id }) { AlbumCard(it, section.stats[it.id]) { onAlbum(it.id) } }
         }

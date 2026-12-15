@@ -122,11 +122,6 @@ fun BookShelfScreen(
                 )
                 BatchButton(batch, ids)
                 if (batch.active) return@Row
-                if (enabledCount > 0) {
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(XmIcons.Outlined.Search, contentDescription = stringResource(R.string.book_go_search))
-                    }
-                }
                 if (books.isNotEmpty()) {
                     IconButton(onClick = { gridMode = !gridMode }) {
                         Icon(
@@ -137,6 +132,11 @@ fun BookShelfScreen(
                 }
                 IconButton(onClick = onOpenSources) {
                     Icon(XmIcons.Outlined.LibraryBooks, contentDescription = stringResource(R.string.book_sources_title))
+                }
+                if (enabledCount > 0) {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(XmIcons.Outlined.Search, contentDescription = stringResource(R.string.book_go_search))
+                    }
                 }
             }
 
@@ -432,8 +432,7 @@ private fun BookshelfItems(
             if (gridMode) {
                 Box(if (batch.active) Modifier.semantics { selected = checked } else Modifier) {
                     ShelfTile(book, activeTask, onClick, onMore)
-                    if (batch.active) Checkbox(checked, null, Modifier.align(Alignment.TopEnd)
-                        .padding(5.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(7.dp)).padding(4.dp))
+                    if (batch.active) Checkbox(checked, null, Modifier.align(Alignment.TopEnd).padding(5.dp))
                 }
             } else {
                 Column(Modifier.fillMaxWidth()) {

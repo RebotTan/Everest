@@ -75,6 +75,20 @@ import kotlinx.coroutines.launch
 private enum class RecentFilter(val kind: ContentKind?) { All(null), Books(ContentKind.Episode), Music(ContentKind.Song), Novels(ContentKind.Narration) }
 
 /**
+ * Keeps the order the page first showed, so starting a row does not move it out from under the finger. A row met for
+ * the first time still comes to the front; the saved history order is only picked up again on the next visit.
+ */
+private class RecentOrder {
+    private val shown = ArrayList<String>()
+
+    fun of(keys: List<String>): List<String> {
+        val fresh = keys.filterNot { it in shown }
+        if (fresh.isNotEmpty()) shown.addAll(0, fresh)
+        return shown.filter { it in keys }
+    }
+}
+
+/**
  * 最近播放: this device's history of both kinds, newest first. Tapping a row plays it from where it stopped; a long
  * press selects, and removed rows come back with 撤销. Back ends selection first.
  */
@@ -96,7 +110,11 @@ fun RecentScreen(
     var selected by remember { mutableStateOf(emptySet<String>()) }
     val removed = stringResource(R.string.history_removed)
     val undo = stringResource(R.string.history_undo)
-    val rows = history.orEmpty().filter { filter.kind == null || it.kind == filter.kind }
+    val order = remember { RecentOrder() }
+    val current = history.orEmpty()
+    val latest = remember(current) { current.associateBy { "${it.kind.key}:${it.albumId}" } }
+    val orderedKeys = remember(current) { order.of(current.map { "${it.kind.key}:${it.albumId}" }) }
+    val rows = orderedKeys.mapNotNull(latest::get).filter { filter.kind == null || it.kind == filter.kind }
     val allSelected = rows.isNotEmpty() && rows.all { it.albumId in selected }
     val endSelection = {
         selecting = false

@@ -225,6 +225,10 @@ class BookManager(rootDir: File) {
         sourceStore.setEnabled(sourceUrl, enabled)
     }
 
+    fun updateSourceDetails(sourceUrl: String, name: String, group: String?, comment: String?) {
+        sourceStore.updateDetails(sourceUrl, name, group, comment)
+    }
+
     suspend fun testSource(source: BookSource, keyword: String? = null): SourceTestResult = withContext(Dispatchers.IO) {
         val query = keyword?.takeIf { it.isNotBlank() }
             ?: source.ruleSearch?.checkKeyWord?.takeIf { it.isNotBlank() }

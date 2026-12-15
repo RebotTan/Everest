@@ -811,6 +811,12 @@
     <string name="book_sources_test_fail">Unavailable</string>
     <string name="book_sources_delete">Delete</string>
     <string name="book_sources_delete_confirm">Remove \"%1$s\"?</string>
+    <string name="book_sources_detail_title">Source details</string>
+    <string name="book_sources_detail_url">Source URL</string>
+    <string name="book_sources_edit_name">Name</string>
+    <string name="book_sources_edit_group">Group</string>
+    <string name="book_sources_edit_comment">Note</string>
+    <string name="book_sources_saved">Saved</string>
     <string name="book_search_hint">Search books or authors</string>
     <string name="book_search_progress">Searching %1$d/%2$d sources…</string>
     <string name="book_search_empty">No books found</string>

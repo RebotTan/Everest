@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +46,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import io.github.marckuku.listentime.ui.components.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -113,6 +112,7 @@ fun BookSourcesScreen(
     var selectedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var testingUrl by remember { mutableStateOf<String?>(null) }
     var deleteCandidate by remember { mutableStateOf<BookSource?>(null) }
+    var editingSource by remember { mutableStateOf<BookSource?>(null) }
 
     val groups = remember(sources) { sources.flatMap { it.groups() }.distinct().sorted() }
     LaunchedEffect(groups) {
@@ -347,6 +347,7 @@ fun BookSourcesScreen(
                                 last = index == filtered.lastIndex,
                                 testing = testingUrl == src.bookSourceUrl,
                                 onToggle = { bookManager.setSourceEnabled(src.bookSourceUrl, it) },
+                                onEdit = { editingSource = src },
                                 onTest = {
                                     results.remove(src.bookSourceUrl)
                                     testingUrl = src.bookSourceUrl
@@ -551,6 +552,83 @@ fun BookSourcesScreen(
             },
         )
     }
+
+    editingSource?.let { source ->
+        BookSourceEditorDialog(
+            source = source,
+            onDismiss = { editingSource = null },
+            onSave = { name, group, comment ->
+                bookManager.updateSourceDetails(source.bookSourceUrl, name, group, comment)
+                editingSource = null
+                scope.launch { snackbar?.showSnackbar(resources.getString(R.string.book_sources_saved)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BookSourceEditorDialog(
+    source: BookSource,
+    onDismiss: () -> Unit,
+    onSave: (name: String, group: String?, comment: String?) -> Unit,
+) {
+    var name by remember(source.bookSourceUrl) { mutableStateOf(source.bookSourceName) }
+    var group by remember(source.bookSourceUrl) { mutableStateOf(source.bookSourceGroup.orEmpty()) }
+    var comment by remember(source.bookSourceUrl) { mutableStateOf(source.bookSourceComment.orEmpty()) }
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.book_sources_detail_title)) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                XmTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = stringResource(R.string.book_sources_edit_name),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = group,
+                    onValueChange = { group = it },
+                    label = stringResource(R.string.book_sources_edit_group),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = comment,
+                    onValueChange = { comment = it },
+                    label = stringResource(R.string.book_sources_edit_comment),
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = source.bookSourceUrl,
+                    onValueChange = {},
+                    label = stringResource(R.string.book_sources_detail_url),
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.book_preset_save),
+                primary = true,
+                enabled = name.isNotBlank(),
+                onClick = {
+                    onSave(name.trim(), group.trim().ifEmpty { null }, comment.trim().ifEmpty { null })
+                },
+            )
+        },
+        dismissButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @Composable
@@ -563,6 +641,7 @@ private fun BookSourceRow(
     last: Boolean,
     testing: Boolean,
     onToggle: (Boolean) -> Unit,
+    onEdit: () -> Unit,
     onTest: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -582,8 +661,8 @@ private fun BookSourceRow(
     val interaction = when {
         !allowSelection && batch.active -> Modifier
         batch.active -> Modifier.batchCheck(checked, toggle)
-        else -> Modifier.semantics { toggleableState = ToggleableState(source.enabled) }
-            .quietClickable(role = Role.Switch, onLongClick = if (allowSelection) toggle else null) { onToggle(!source.enabled) }
+        !allowSelection -> Modifier
+        else -> Modifier.quietClickable(role = Role.Button, onLongClick = toggle) { onEdit() }
     }
     val top = if (first) 20.dp else 4.dp
     val bottom = if (last) 20.dp else 4.dp
@@ -627,7 +706,7 @@ private fun BookSourceRow(
             Checkbox(checked, null, Modifier.padding(12.dp))
             return@Row
         }
-        Switch(checked = source.enabled, onCheckedChange = null)
+        Switch(checked = source.enabled, onCheckedChange = onToggle, enabled = allowSelection)
         Box {
             IconButton(onClick = { menuOpen = true }) {
                 Icon(
@@ -638,10 +717,20 @@ private fun BookSourceRow(
             }
             XmMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 XmMenuItem(
+                    text = stringResource(R.string.book_sources_detail_title),
+                    icon = XmIcons.Outlined.Info,
+                    index = 0,
+                    count = 3,
+                    onClick = {
+                        menuOpen = false
+                        onEdit()
+                    },
+                )
+                XmMenuItem(
                     text = stringResource(R.string.book_sources_test),
                     icon = XmIcons.Outlined.Check,
-                    index = 0,
-                    count = 2,
+                    index = 1,
+                    count = 3,
                     onClick = {
                         menuOpen = false
                         onTest()
@@ -650,8 +739,8 @@ private fun BookSourceRow(
                 XmMenuItem(
                     text = stringResource(R.string.book_sources_delete),
                     icon = XmIcons.Outlined.Delete,
-                    index = 1,
-                    count = 2,
+                    index = 2,
+                    count = 3,
                     onClick = {
                         menuOpen = false
                         onDelete()
