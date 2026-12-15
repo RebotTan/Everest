@@ -37,8 +37,9 @@ import io.github.marckuku.listentime.core.model.Album
 import io.github.marckuku.listentime.core.model.AlbumStats
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
-/** Text-start indent matching [RankRow]'s title column (16dp pad + 24dp rank + 12dp gap + 48dp cover + 12dp gap). */
+/** Text-start indent matching [RankRow]'s title column on full-bleed canvas and inside rounded chart cards. */
 internal val RankRowDividerIndent = 112.dp
+internal val RankRowCardDividerIndent = 104.dp
 
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
@@ -84,33 +85,40 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, actionLabel: Str
     }
 }
 
-/** Play count over a soft shade, for the corner of a cover. */
+/** Play count in a compact translucent corner pill so cover artwork stays bright and legible. */
 @Composable
 fun PlayCountBadge(playCount: Long, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(6.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.56f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Icon(XmIcons.Filled.Headphones, contentDescription = null, Modifier.size(12.dp), tint = Color.White)
-        Text(formatCount(playCount), style = MaterialTheme.typography.labelSmall.tabular(), color = Color.White, maxLines = 1)
+        Icon(XmIcons.Filled.Headphones, contentDescription = null, Modifier.size(10.dp), tint = Color.White)
+        Text(
+            formatCount(playCount),
+            style = MaterialTheme.typography.labelSmall.tabular().copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+            color = Color.White,
+            maxLines = 1,
+        )
     }
 }
 
-/** A cover with its title and anchor beneath, sized for a horizontal shelf or grid. */
+/** A cover with its title and anchor beneath, sized for high-density horizontal shelves and grids. */
 @Composable
-fun AlbumCard(album: Album, stats: AlbumStats?, modifier: Modifier = Modifier.width(124.dp), onClick: () -> Unit = {}) {
-    Column(modifier.pressable(onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun AlbumCard(album: Album, stats: AlbumStats?, modifier: Modifier = Modifier.width(110.dp), onClick: () -> Unit = {}) {
+    Column(modifier.pressable(onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             Cover(album.coverUrl, Modifier.matchParentSize(), shape = RoundedCornerShape(12.dp))
-            stats?.playCount?.let { PlayCountBadge(it, Modifier.align(Alignment.BottomStart).fillMaxWidth()) }
+            stats?.playCount?.let { PlayCountBadge(it, Modifier.align(Alignment.BottomEnd)) }
         }
         // Two title lines and one artist line are always reserved, so cards in a shelf or grid line up whatever their text.
         Text(
             album.title,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.5.sp),
             fontWeight = FontWeight.Medium,
             minLines = 2,
             maxLines = 2,
@@ -118,7 +126,7 @@ fun AlbumCard(album: Album, stats: AlbumStats?, modifier: Modifier = Modifier.wi
         )
         Text(
             album.artist,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             minLines = 1,
             maxLines = 1,
@@ -127,31 +135,43 @@ fun AlbumCard(album: Album, stats: AlbumStats?, modifier: Modifier = Modifier.wi
     }
 }
 
-/** A numbered chart row on a clean neutral canvas. The first three numbers use the accent colour. */
+/** A numbered chart row on a clean neutral canvas or inside a rounded chart card. */
 @Composable
-fun RankRow(position: Int, album: Album, stats: AlbumStats?, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+fun RankRow(
+    position: Int,
+    album: Album,
+    stats: AlbumStats?,
+    modifier: Modifier = Modifier,
+    horizontalPadding: androidx.compose.ui.unit.Dp = XmLayout.PagePadding,
+    onClick: () -> Unit = {},
+) {
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = 60.dp)
             .quietClickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+            .padding(horizontal = horizontalPadding, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val rankColor = when (position) {
+            1 -> Color(0xFFD47B14)
+            2, 3 -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
         Text(
             position.toString(),
-            Modifier.width(24.dp),
-            style = MaterialTheme.typography.titleMedium.tabular(),
+            Modifier.width(22.dp),
+            style = MaterialTheme.typography.titleMedium.tabular().copy(fontSize = 15.sp),
             fontWeight = FontWeight.Bold,
-            color = if (position <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = rankColor,
             textAlign = TextAlign.Center,
         )
-        Cover(album.coverUrl, Modifier.size(48.dp), RoundedCornerShape(10.dp))
+        Cover(album.coverUrl, Modifier.size(46.dp), RoundedCornerShape(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 album.title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp, lineHeight = 19.sp),
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -159,7 +179,7 @@ fun RankRow(position: Int, album: Album, stats: AlbumStats?, modifier: Modifier 
             if (album.artist.isNotEmpty()) {
                 Text(
                     album.artist,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -171,12 +191,12 @@ fun RankRow(position: Int, album: Album, stats: AlbumStats?, modifier: Modifier 
                 Icon(
                     XmIcons.Filled.Headphones,
                     contentDescription = stringResource(R.string.play_count),
-                    Modifier.size(13.dp),
+                    Modifier.size(12.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     formatCount(it),
-                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontSize = 11.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -184,8 +204,8 @@ fun RankRow(position: Int, album: Album, stats: AlbumStats?, modifier: Modifier 
         Icon(
             XmIcons.Outlined.ChevronRight,
             contentDescription = null,
-            Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            Modifier.size(17.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
         )
     }
 }

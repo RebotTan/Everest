@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
@@ -26,8 +27,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
@@ -125,7 +128,14 @@ internal fun DiscoverContent(
                     Modifier.fillMaxWidth().padding(top = 4.dp, end = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ModeSwitch(DiscoverMode.entries, mode, { stringResource(it.label) }, { mode = it }, Modifier.weight(1f))
+                    ModeSwitch(
+                        DiscoverMode.entries,
+                        mode,
+                        { stringResource(it.label) },
+                        { mode = it },
+                        Modifier.weight(1f),
+                        textStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                    )
                     TopGlassIconButton(XmIcons.Outlined.Search, stringResource(R.string.search_submit), actions.onSearch)
                 }
             }
@@ -159,6 +169,7 @@ private fun ColumnScope.ChannelPager(
     val pager = rememberPagerState { channels.size }
     val scope = rememberCoroutineScope()
     ScrollingDetailTabs(pager.currentPage, channels.map { it.title }, { index -> scope.launch { pager.animateScrollToPage(index) } })
+    MediaHairlineDivider(startIndent = 0.dp, endIndent = 0.dp)
     LaunchedEffect(pager.currentPage, channels) { channels.getOrNull(pager.currentPage)?.let { actions.onLoad(it.pageId, false) } }
     SettlingPager(pager, Modifier.weight(1f), key = { channels[it].pageId }) { index ->
         val channel = channels[index]
@@ -190,7 +201,7 @@ private fun ChannelPage(
 @Composable
 private fun SubTabs(tabs: List<HomeTab>, selected: Int?, onSelect: (Int) -> Unit) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(tabs, key = { it.tabId }) { tab ->
@@ -199,6 +210,7 @@ private fun SubTabs(tabs: List<HomeTab>, selected: Int?, onSelect: (Int) -> Unit
                 selected = tab.tabId == selected,
                 onClick = { onSelect(tab.tabId) },
                 role = Role.Tab,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
             )
         }
     }
@@ -259,23 +271,35 @@ private fun FeaturedCarousel(section: AlbumSection, onAlbum: (String) -> Unit) {
     val albums = section.albums
     HorizontalMultiBrowseCarousel(
         state = rememberCarouselState { albums.size },
-        preferredItemWidth = 240.dp,
+        preferredItemWidth = 248.dp,
         itemSpacing = 10.dp,
         contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-        modifier = Modifier.fillMaxWidth().height(176.dp),
+        modifier = Modifier.fillMaxWidth().height(164.dp),
     ) { index ->
         val album = albums[index]
         Box(Modifier.fillMaxSize().maskClip(RoundedCornerShape(18.dp)).pressable(onClick = { onAlbum(album.id) })) {
             Cover(album.coverUrl, Modifier.fillMaxSize(), RectangleShape)
             Column(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Text(album.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    album.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (album.artist.isNotEmpty()) {
-                    Text(album.artist, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        album.artist,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -288,7 +312,7 @@ private fun Shelf(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (S
         SectionHeader(section.title.ifEmpty { stringResource(R.string.discover_section_default) }, section = section, onAllAlbums = onAllAlbums)
         LazyRow(
             contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(section.albums, key = { it.id }) { AlbumCard(it, section.stats[it.id]) { onAlbum(it.id) } }
         }
@@ -297,20 +321,34 @@ private fun Shelf(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (S
 
 @Composable
 private fun RankingSection(ranking: HotRanking, onFullRanking: () -> Unit, onAlbum: (String) -> Unit) {
+    val palette = rememberSettingsSplicedPalette()
     val section = ranking.section
     val topFive = section.albums.take(5)
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(
             if (ranking.wholeSite) stringResource(R.string.discover_ranking_whole)
             else section.title.ifEmpty { stringResource(R.string.discover_ranking_default) },
-            modifier = Modifier.padding(bottom = 4.dp),
             actionLabel = stringResource(R.string.ranking_full),
             onAction = onFullRanking,
         )
-        topFive.forEachIndexed { index, album ->
-            RankRow(index + 1, album, section.stats[album.id]) { onAlbum(album.id) }
-            if (index < topFive.lastIndex) {
-                MediaHairlineDivider(startIndent = RankRowDividerIndent)
+        Column(
+            modifier = Modifier
+                .padding(horizontal = XmLayout.PagePadding)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(palette.cardSurface)
+                .padding(vertical = 4.dp),
+        ) {
+            topFive.forEachIndexed { index, album ->
+                RankRow(
+                    position = index + 1,
+                    album = album,
+                    stats = section.stats[album.id],
+                    horizontalPadding = 12.dp,
+                ) { onAlbum(album.id) }
+                if (index < topFive.lastIndex) {
+                    MediaHairlineDivider(startIndent = RankRowCardDividerIndent, endIndent = 14.dp)
+                }
             }
         }
     }

@@ -1,21 +1,27 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
@@ -64,15 +70,33 @@ internal fun RankingsContent(
             // One row: the category opens a sheet with the others, and the tabs of the chosen category follow it.
             Chips {
                 item(key = "category") {
-                    BrowsePillChip(
-                        label = category.title,
-                        selected = true,
-                        onClick = { choosing = true },
-                        role = Role.Button,
-                        trailingIcon = XmIcons.Filled.ArrowDropDown,
-                        trailingIconModifier = Modifier.graphicsLayer { rotationZ = arrow },
-                        contentPadding = PaddingValues(start = 13.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                    )
+                    val palette = rememberSettingsSplicedPalette()
+                    val scheme = MaterialTheme.colorScheme
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .clip(CircleShape)
+                            .background(palette.softSurface)
+                            .quietClickable(role = Role.Button, onClick = { choosing = true })
+                            .padding(start = 13.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = category.title,
+                            color = scheme.onSurface,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = XmIcons.Filled.ArrowDropDown,
+                            contentDescription = null,
+                            modifier = Modifier.graphicsLayer { rotationZ = arrow }.size(18.dp),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 items(category.tabs, key = { it.rankingId }) {
                     BrowsePillChip(

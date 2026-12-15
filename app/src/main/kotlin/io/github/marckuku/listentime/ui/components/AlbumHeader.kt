@@ -45,14 +45,15 @@ import io.github.marckuku.listentime.core.model.AlbumStats
 import io.github.marckuku.listentime.library.LibraryToggle
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
-private val HeaderCover = 108.dp
+private val HeaderCover = 114.dp
 private val AnchorHeight = 24.dp
 private val TagHeight = 28.dp
 private const val MaxTags = 6
 
 /**
  * The album's head: blurred cover extending behind the status bar, compact cover + title/anchor/stats row,
- * conditional tags, and a balanced primary action row (`Play all` / `Continue` + `Subscribe` when signed in).
+ * and a balanced primary action row (`Play all` / `Continue` + `Subscribe` when signed in).
+ * Tags live at the top of the Introduction tab via [AlbumTagsRow] so episodes sit higher on first glance.
  */
 @Composable
 fun AlbumHero(
@@ -66,14 +67,14 @@ fun AlbumHero(
     onOpenAnchor: (() -> Unit)? = null,
 ) {
     val album = detail.album
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     DetailHero(album.coverUrl, modifier) {
         Column(
             Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(album.coverUrl, Modifier.size(HeaderCover).shadow(elevation = 8.dp, shape = shape), shape)
+                Cover(album.coverUrl, Modifier.size(HeaderCover).shadow(elevation = 10.dp, shape = shape), shape)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -93,9 +94,6 @@ fun AlbumHero(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            if (detail.tags.isNotEmpty()) {
-                Tags(detail.tags.take(MaxTags))
             }
             if (onPlayAll != null || (subscription != null && subscription.signedIn && onToggleSubscribe != null)) {
                 AlbumHeroActions(
@@ -124,7 +122,7 @@ private fun AlbumHeroActions(
     val scheme = MaterialTheme.colorScheme
     val showSubscribe = subscription != null && subscription.signedIn && onToggleSubscribe != null
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 14.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (onPlayAll != null) {
@@ -193,7 +191,7 @@ private fun AlbumHeroActions(
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = fg)
                 } else {
                     Icon(
-                        if (subscribed) XmIcons.Filled.LibraryAddCheck else XmIcons.Outlined.LibraryAdd,
+                        if (subscribed) XmIcons.Filled.CollectionsBookmark else XmIcons.Outlined.CollectionsBookmark,
                         contentDescription = null,
                         Modifier.size(18.dp),
                         tint = iconTint,
@@ -274,18 +272,19 @@ private fun AnchorLine(name: String, avatar: String?, verified: Boolean, onOpen:
     }
 }
 
-/** The tags on one line; a long list scrolls sideways rather than wrapping. */
+/** Album tags on a single horizontal strip, placed at the top of the Introduction tab. */
 @Composable
-private fun Tags(tags: List<String>) {
+internal fun AlbumTagsRow(tags: List<String>, modifier: Modifier = Modifier) {
+    if (tags.isEmpty()) return
     val palette = rememberSettingsSplicedPalette()
     Row(
-        Modifier.fillMaxWidth().height(TagHeight).horizontalScroll(rememberScrollState()),
+        modifier.fillMaxWidth().height(TagHeight).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tags.forEach { tag ->
+        tags.take(MaxTags).forEach { tag ->
             Box(
-                Modifier.clip(CircleShape).background(palette.cardSurface).padding(horizontal = 10.dp, vertical = 4.dp),
+                Modifier.clip(CircleShape).background(palette.cardSurface).padding(horizontal = 11.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

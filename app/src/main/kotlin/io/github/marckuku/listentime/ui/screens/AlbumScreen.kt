@@ -153,6 +153,12 @@ internal fun AlbumScreen(
         val hasHistory = savedRecord != null || activeEpisode != null
         val canPlay = activeEpisode != null || savedRecord != null || state.episodes.isNotEmpty() ||
             (state.episodesLoading && detail.album.trackCount > 0)
+        val tabLabels = listOf(
+            stringResource(R.string.album_tab_introduction),
+            if (detail.album.trackCount > 0) "${stringResource(R.string.album_tab_episodes)} ${detail.album.trackCount}"
+            else stringResource(R.string.album_tab_episodes),
+            stringResource(R.string.album_tab_reviews),
+        )
         DetailPage(
             onBack, detail.album.title,
             header = {
@@ -173,7 +179,7 @@ internal fun AlbumScreen(
                 )
             },
         ) {
-            DetailTabs(pager, AlbumTabs, Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth())
+            PagerTabs(pager, tabLabels, Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth())
             // Picking episodes belongs to the episode list; another tab, or back, ends it.
             LaunchedEffect(pager.currentPage) { if (pager.currentPage != AlbumTab.Episodes) viewModel.stopSelecting() }
             SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
@@ -374,6 +380,12 @@ private fun ColumnScope.SearchResults(state: AlbumState, viewModel: AlbumViewMod
 }
 
 private fun LazyListScope.introduction(state: AlbumState, viewModel: AlbumViewModel, onOpenAlbum: (String) -> Unit) {
+    val tags = state.detail?.tags.orEmpty()
+    if (tags.isNotEmpty()) {
+        item(key = "album-tags") {
+            AlbumTagsRow(tags, Modifier.padding(horizontal = XmLayout.PagePadding, vertical = 10.dp))
+        }
+    }
     val html = state.introduction
     when {
         html != null -> item(key = "introduction") {
@@ -388,11 +400,11 @@ private fun LazyListScope.introduction(state: AlbumState, viewModel: AlbumViewMo
     state.similarErrorCode?.let { code -> item(key = "similar-error") { InlineError(code, viewModel::retrySimilar) } }
     val similar = state.similar ?: return
     if (similar.anchorAlbums.isNotEmpty()) {
-        item(key = "anchor-albums-title") { SectionHeader(stringResource(R.string.album_more_from_anchor), Modifier.padding(top = 8.dp)) }
+        item(key = "anchor-albums-title") { SectionHeader(stringResource(R.string.album_more_from_anchor), Modifier.padding(top = 18.dp, bottom = 10.dp)) }
         item(key = "anchor-albums") { AlbumShelf(similar.anchorAlbums, onOpenAlbum) }
     }
     if (similar.recommendations.isNotEmpty()) {
-        item(key = "recommend-title") { SectionHeader(stringResource(R.string.album_listeners_also), Modifier.padding(top = 8.dp)) }
+        item(key = "recommend-title") { SectionHeader(stringResource(R.string.album_listeners_also), Modifier.padding(top = 20.dp, bottom = 10.dp)) }
         item(key = "recommend") { AlbumShelf(similar.recommendations, onOpenAlbum) }
     }
 }
@@ -401,7 +413,7 @@ private fun LazyListScope.introduction(state: AlbumState, viewModel: AlbumViewMo
 private fun AlbumShelf(albums: List<Album>, onOpenAlbum: (String) -> Unit) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(albums, key = { it.id }) { album -> AlbumCard(album, null) { onOpenAlbum(album.id) } }
     }
@@ -655,10 +667,12 @@ private fun EpisodeRow(
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val scheme = MaterialTheme.colorScheme
+    val indexColor = animateUiColor(if (playing) scheme.primary else scheme.onSurfaceVariant, "epIdxColor")
+    val titleColor = animateUiColor(if (playing) scheme.primary else scheme.onSurface, "epTitleColor")
     Row(
         Modifier.fillMaxWidth()
             .quietClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
-            .padding(start = XmLayout.PagePadding, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = XmLayout.PagePadding, end = 6.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -666,7 +680,7 @@ private fun EpisodeRow(
             Modifier.width(36.dp),
             style = MaterialTheme.typography.labelLarge.tabular(),
             fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (playing) scheme.primary else scheme.onSurfaceVariant,
+            color = indexColor,
             textAlign = TextAlign.Start,
         )
         Spacer(Modifier.width(8.dp))
@@ -674,7 +688,7 @@ private fun EpisodeRow(
             Text(
                 track.title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                color = if (playing) scheme.primary else scheme.onSurface,
+                color = titleColor,
                 fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

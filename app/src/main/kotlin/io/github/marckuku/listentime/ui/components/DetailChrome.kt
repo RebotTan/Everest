@@ -185,17 +185,17 @@ private fun DetailTopBar(
     val showBack by remember { derivedStateOf { currentProgress() < ShowHeaderThreshold } }
     Column(modifier.fillMaxWidth().drawBehind { drawRect(surface, alpha = progress()) }) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
-        Row(Modifier.fillMaxWidth().height(DetailTopBarHeight).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(DetailTopBarHeight).padding(start = 11.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (navigation != null) {
-                Box(Modifier.padding(start = 4.dp)) { navigation() }
+                Box { navigation() }
             } else {
-                Crossfade(showBack, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "detailTopButton") { back ->
-                    IconButton(if (back) onBack else onShowHeader, Modifier.padding(start = 4.dp)) {
-                        if (back) Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
-                        else Icon(XmIcons.Filled.KeyboardArrowUp, stringResource(R.string.detail_show_header))
-                    }
-                }
+                TopGlassIconButton(
+                    icon = if (showBack) XmIcons.Outlined.ArrowBack else XmIcons.Filled.KeyboardArrowUp,
+                    contentDescription = stringResource(if (showBack) R.string.action_back else R.string.detail_show_header),
+                    onClick = if (showBack) onBack else onShowHeader,
+                )
             }
+            Spacer(Modifier.width(6.dp))
             Text(
                 title, Modifier.weight(1f).padding(end = XmLayout.PagePadding).graphicsLayer { alpha = if (pinTitle) 1f else progress() },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
@@ -211,32 +211,61 @@ private fun DetailTopBar(
 internal fun DetailTabs(pager: PagerState, labels: List<Int>, modifier: Modifier = Modifier) =
     PagerTabs(pager, labels.map { stringResource(it) }, modifier)
 
-/** [DetailTabs] for labels that are already text, such as ones carrying a count. */
+/** Left-aligned v4.0 tab strip with smooth pill indicator and zero Material ripple, synced with [pager]. */
 @Composable
 internal fun PagerTabs(pager: PagerState, labels: List<String>, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    Column(modifier) {
-        PrimaryTabRow(
-            pager.currentPage,
-            containerColor = Color.Transparent,
-            divider = { MediaHairlineDivider(startIndent = 0.dp, endIndent = 0.dp) },
+    val animated = rememberAnimationsEnabled()
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth()) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().height(42.dp),
+            contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                labels.forEachIndexed { index, label ->
-                    Tab(
-                        selected = pager.currentPage == index,
-                        onClick = { scope.launch { pager.scrollToPage(index) } },
-                        text = {
-                            Text(
-                                label,
-                                maxLines = 1,
-                                fontWeight = if (pager.currentPage == index) FontWeight.SemiBold else FontWeight.Normal,
-                            )
+            itemsIndexed(labels, key = { index, label -> "$index:$label" }) { index, label ->
+                val active = pager.currentPage == index
+                val color = animateUiColor(
+                    if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                    label = "pagerTabColor",
+                )
+                val indicatorWidth = animateUiDp(if (active) 20.dp else 0.dp, label = "pagerTabIndW")
+                val indicatorColor = animateUiColor(
+                    if (active) scheme.primary else scheme.primary.copy(alpha = 0f),
+                    label = "pagerTabIndColor",
+                )
+                Column(
+                    modifier = Modifier
+                        .height(42.dp)
+                        .quietClickable(role = Role.Tab) {
+                            scope.launch {
+                                if (animated) pager.animateScrollToPage(index) else pager.scrollToPage(index)
+                            }
                         },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Text(
+                        text = label,
+                        color = color,
+                        style = MaterialTheme.typography.titleSmall.tabular().copy(fontSize = 15.sp),
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Box(
+                        Modifier
+                            .width(indicatorWidth)
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(indicatorColor),
                     )
                 }
             }
         }
+        MediaHairlineDivider(startIndent = 0.dp, endIndent = 0.dp)
     }
 }
 

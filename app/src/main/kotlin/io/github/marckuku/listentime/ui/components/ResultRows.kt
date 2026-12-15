@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -31,9 +32,9 @@ import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.util.Locale
 
-private val RowPadding = Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 10.dp)
+private val RowPadding = Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 9.dp)
 
-internal val AlbumRowDividerIndent = 100.dp
+internal val AlbumRowDividerIndent = 92.dp
 internal val RankedAlbumRowDividerIndent = 124.dp
 internal val TrackRowDividerIndent = 84.dp
 internal val AnchorRowDividerIndent = 84.dp
@@ -52,7 +53,7 @@ fun AlbumRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
     ) {
-        Cover(album.coverUrl, Modifier.size(72.dp), shape = RoundedCornerShape(12.dp))
+        Cover(album.coverUrl, Modifier.size(64.dp), shape = RoundedCornerShape(11.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 album.title,
@@ -90,12 +91,17 @@ fun AlbumRow(
 /** The number beside a chart row; the first three use the accent colour. */
 @Composable
 fun RankPosition(position: Int?) {
+    val rankColor = when (position) {
+        1 -> Color(0xFFD47B14)
+        2, 3 -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Text(
         position?.toString().orEmpty(),
         Modifier.width(28.dp),
         style = MaterialTheme.typography.titleMedium.tabular(),
         fontWeight = FontWeight.Bold,
-        color = if (position != null && position <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = rankColor,
         textAlign = TextAlign.Center,
     )
 }
@@ -148,6 +154,10 @@ fun RankedAlbumRow(position: Int?, album: Album, stats: AlbumStats?, modifier: M
 @Composable
 fun TrackRow(track: Track, modifier: Modifier = Modifier, playing: Boolean = false, onClick: (() -> Unit)? = null) {
     val click = if (onClick != null) Modifier.quietClickable(role = Role.Button, onClick = onClick) else Modifier
+    val titleColor = animateUiColor(
+        if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        "trackRowTitle",
+    )
     Row(
         modifier.then(click).then(RowPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -158,7 +168,7 @@ fun TrackRow(track: Track, modifier: Modifier = Modifier, playing: Boolean = fal
             Text(
                 track.title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = titleColor,
                 fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

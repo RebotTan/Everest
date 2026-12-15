@@ -107,30 +107,30 @@ private fun ChannelGrid(group: CategoryGroup, list: ChannelList, onLoadMore: () 
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "featured", span = { GridItemSpan(maxLineSpan) }) {
+                val palette = rememberSettingsSplicedPalette()
                 val scheme = MaterialTheme.colorScheme
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primaryContainer)
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.cardSurface)
                         .pressable(onClick = { onOpen(group, null) }, role = Role.Button)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(XmIcons.Outlined.AutoAwesome, contentDescription = null, Modifier.size(18.dp), tint = scheme.onPrimaryContainer)
-                    Spacer(Modifier.width(8.dp))
+                    SettingsToneBadge(icon = XmIcons.Outlined.AutoAwesome, tone = SettingsTone.Listen)
                     Text(
                         stringResource(R.string.category_featured, group.title),
-                        color = scheme.onPrimaryContainer,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                        modifier = Modifier.weight(1f),
+                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(XmIcons.Outlined.ChevronRight, contentDescription = null, Modifier.size(16.dp), tint = scheme.onPrimaryContainer)
+                    Icon(XmIcons.Outlined.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
                 }
             }
             items(list.items, key = { it.channelId }) { channel -> ChannelCard(channel) { onOpen(group, channel) } }
@@ -147,19 +147,19 @@ private fun ChannelCard(channel: CategoryChannel, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(palette.cardSurface)
             .pressable(onClick = onClick, role = Role.Button)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (channel.coverUrl != null) Cover(channel.coverUrl, Modifier.size(40.dp), RoundedCornerShape(10.dp))
+        if (channel.coverUrl != null) Cover(channel.coverUrl, Modifier.size(36.dp), RoundedCornerShape(9.dp))
         Text(
             channel.title,
             Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
