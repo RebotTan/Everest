@@ -151,7 +151,8 @@ internal fun AlbumScreen(
         }
         val savedRecord = state.savedRecord
         val hasHistory = savedRecord != null || activeEpisode != null
-        val canPlay = activeEpisode != null || savedRecord != null || state.episodes.isNotEmpty()
+        val canPlay = activeEpisode != null || savedRecord != null || state.episodes.isNotEmpty() ||
+            (state.episodesLoading && detail.album.trackCount > 0)
         DetailPage(
             onBack, detail.album.title,
             header = {
@@ -482,6 +483,7 @@ private fun ToolbarRow(ascending: Boolean, total: Int, onOrder: () -> Unit, onSe
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        val sortTint = animateUiColor(if (ascending) scheme.onSurfaceVariant else scheme.primary, "albumSortTint")
         Row(
             modifier = Modifier
                 .heightIn(min = 32.dp)
@@ -496,13 +498,13 @@ private fun ToolbarRow(ascending: Boolean, total: Int, onOrder: () -> Unit, onSe
                 XmIcons.Outlined.Sort,
                 contentDescription = stringResource(if (ascending) R.string.album_order_to_newest else R.string.album_order_to_oldest),
                 modifier = Modifier.size(16.dp),
-                tint = if (ascending) scheme.onSurfaceVariant else scheme.primary,
+                tint = sortTint,
             )
             Text(
                 stringResource(if (ascending) R.string.album_order_short_asc else R.string.album_order_short_desc),
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
                 fontWeight = FontWeight.Medium,
-                color = if (ascending) scheme.onSurfaceVariant else scheme.primary,
+                color = sortTint,
                 maxLines = 1,
             )
         }

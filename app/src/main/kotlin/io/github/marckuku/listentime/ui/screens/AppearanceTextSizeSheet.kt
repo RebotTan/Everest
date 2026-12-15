@@ -57,6 +57,8 @@ import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.HoldStepPill
 import io.github.marckuku.listentime.ui.components.SheetPillAction
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.animateUiDp
 import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
@@ -242,6 +244,9 @@ internal fun AppearanceTextSizeSheet(scale: Float, onScale: (Float) -> Unit, onD
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { preset ->
                             val active = preset == shown
+                            val tileBg = animateUiColor(if (active) scheme.primary else scheme.surfaceContainerHigh, "textSizeBg")
+                            val tileFg = animateUiColor(if (active) scheme.onPrimary else scheme.onSurface, "textSizeFg")
+                            val tileElev = animateUiDp(if (active) 2.dp else 0.dp, "textSizeElev")
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
@@ -256,9 +261,9 @@ internal fun AppearanceTextSizeSheet(scale: Float, onScale: (Float) -> Unit, onD
                                         },
                                     ),
                                 shape = RoundedCornerShape(15.dp),
-                                color = if (active) scheme.primary else scheme.surfaceContainerHigh,
-                                contentColor = if (active) scheme.onPrimary else scheme.onSurface,
-                                shadowElevation = if (active) 2.dp else 0.dp,
+                                color = tileBg,
+                                contentColor = tileFg,
+                                shadowElevation = tileElev,
                             ) {
                                 Row(
                                     Modifier.padding(horizontal = 8.dp, vertical = 10.dp),

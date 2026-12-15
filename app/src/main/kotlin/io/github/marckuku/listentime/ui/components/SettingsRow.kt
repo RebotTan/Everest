@@ -232,18 +232,20 @@ internal fun SettingsToneBadge(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberSettingsSplicedPalette()
+    val bg = animateUiColor(palette.badgeBg(tone), "badgeBg")
+    val fg = animateUiColor(palette.badgeFg(tone), "badgeFg")
     Box(
         modifier = modifier
             .size(36.dp)
             .clip(RoundedCornerShape(11.dp))
-            .background(palette.badgeBg(tone)),
+            .background(bg),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             modifier = Modifier.size(20.dp),
-            tint = palette.badgeFg(tone),
+            tint = fg,
         )
     }
 }
@@ -734,21 +736,23 @@ internal fun SettingsRadioDot(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val borderColor = animateUiColor(if (selected) scheme.primary else scheme.outline, "radioBorder")
+    val dotSize = animateUiDp(if (selected) 9.dp else 0.dp, "radioDot")
     Box(
         modifier = modifier
             .size(18.dp)
             .clip(CircleShape)
             .border(
                 width = 2.dp,
-                color = if (selected) scheme.primary else scheme.outline,
+                color = borderColor,
                 shape = CircleShape,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) {
+        if (dotSize > 0.5.dp) {
             Box(
                 modifier = Modifier
-                    .size(9.dp)
+                    .size(dotSize)
                     .clip(CircleShape)
                     .background(scheme.primary),
             )
@@ -772,11 +776,12 @@ internal fun SettingsChoiceRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSettingsSplicedPalette()
-    val rowBg = if (selected) {
-        scheme.primaryContainer.copy(alpha = 0.55f)
-    } else {
-        palette.cardSurface
-    }
+    val rowBg = animateUiColor(
+        if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else palette.cardSurface,
+        "choiceRowBg",
+    )
+    val iconTint = animateUiColor(if (selected) scheme.primary else scheme.onSurfaceVariant, "choiceIcon")
+    val labelColor = animateUiColor(if (selected) scheme.primary else scheme.onSurface, "choiceLabel")
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -797,7 +802,7 @@ internal fun SettingsChoiceRow(
                 imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(19.dp),
-                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                tint = iconTint,
             )
         }
         Column(
@@ -808,7 +813,7 @@ internal fun SettingsChoiceRow(
                 text = label,
                 fontSize = 14.5.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) scheme.primary else scheme.onSurface,
+                color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = if (tabular) TextStyle(fontFeatureSettings = "tnum") else TextStyle.Default,

@@ -39,8 +39,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +57,9 @@ import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.HoldStepPill
 import io.github.marckuku.listentime.ui.components.SheetPillAction
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.animateUiDp
+import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -292,31 +297,37 @@ internal fun PlayerSpeedSheet(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { preset ->
                                 val active = preset == shown
-                                Surface(
-                                    selected = active,
-                                    onClick = {
-                                        shown = preset
-                                        commit(preset)
-                                    },
-                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                                    shape = RoundedCornerShape(15.dp),
-                                    color = if (active) scheme.primary else scheme.surfaceContainerHigh,
-                                    contentColor = if (active) scheme.onPrimary else scheme.onSurface,
-                                    shadowElevation = if (active) 2.dp else 0.dp,
-                                ) {
-                                    Row(
-                                        Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.player_speed_value, hundredthsLabel(preset)),
-                                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                val tileBg = animateUiColor(if (active) scheme.primary else scheme.surfaceContainerHigh, "speedTileBg")
+                                val tileFg = animateUiColor(if (active) scheme.onPrimary else scheme.onSurface, "speedTileFg")
+                                val tileElev = animateUiDp(if (active) 2.dp else 0.dp, "speedTileElev")
+                                val shape = RoundedCornerShape(15.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .shadow(tileElev, shape)
+                                        .clip(shape)
+                                        .background(tileBg)
+                                        .pressable(
+                                            onClick = {
+                                                shown = preset
+                                                commit(preset)
+                                            },
+                                            role = Role.Button,
                                         )
-                                    }
+                                        .semantics { selected = active }
+                                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        stringResource(R.string.player_speed_value, hundredthsLabel(preset)),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        color = tileFg,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }

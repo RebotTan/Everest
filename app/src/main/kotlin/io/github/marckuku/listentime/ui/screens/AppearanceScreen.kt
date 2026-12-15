@@ -75,6 +75,7 @@ import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -241,13 +242,11 @@ private fun ThemeSampleCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val outerRing = if (selected) {
-                        Modifier
-                            .border(2.5.dp, scheme.primary, RoundedCornerShape(14.dp))
-                            .padding(3.dp)
-                    } else {
-                        Modifier.padding(3.dp)
-                    }
+                    val ringColor = animateUiColor(if (selected) scheme.primary else scheme.primary.copy(alpha = 0f), "themeModeRing")
+                    val labelColor = animateUiColor(if (selected) scheme.primary else scheme.onSurfaceVariant, "themeModeLabel")
+                    val outerRing = Modifier
+                        .border(2.5.dp, ringColor, RoundedCornerShape(14.dp))
+                        .padding(3.dp)
                     Box(modifier = outerRing.fillMaxWidth()) {
                         ThemeMiniScene(option, scheme.primary, Modifier.fillMaxWidth().height(68.dp))
                     }
@@ -255,7 +254,7 @@ private fun ThemeSampleCard(
                         text = stringResource(themeModeHint(option)),
                         fontSize = 12.5.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                        color = labelColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

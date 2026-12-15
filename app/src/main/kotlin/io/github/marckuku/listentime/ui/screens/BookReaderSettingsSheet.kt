@@ -98,6 +98,7 @@ import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.components.quietToggleable
@@ -1412,11 +1413,12 @@ private fun <T> ReaderChoices(
     ) {
         for (option in options) {
             val active = option == selected
-            val foreground = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+            val background = animateUiColor(if (active) colors.primaryContainer else colors.surfaceContainer, "readerOptBg")
+            val foreground = animateUiColor(if (active) colors.onPrimaryContainer else colors.onSurfaceVariant, "readerOptFg")
             Column(
                 modifier = Modifier.weight(1f)
                     .clip(MaterialTheme.shapes.medium)
-                    .background(if (active) colors.primaryContainer else colors.surfaceContainer)
+                    .background(background)
                     .quietSelectable(active, role = Role.RadioButton) { onSelect(option) }
                     .heightIn(min = 48.dp)
                     .padding(vertical = 8.dp, horizontal = 2.dp),

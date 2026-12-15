@@ -44,6 +44,8 @@ import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SettingsToneBadge
 import io.github.marckuku.listentime.ui.components.SheetPillAction
 import io.github.marckuku.listentime.ui.components.XmSwitch
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.animateUiFloat
 import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
@@ -110,10 +112,12 @@ internal fun PlayerVolumeSheet(
             onDismiss = dismiss,
         )
 
+        val mutedAlpha = animateUiFloat(if (muted) MutedAlpha else 1f, "volMutedAlpha")
+        val valueColor = animateUiColor(if (muted) scheme.onSurfaceVariant else scheme.primary, "volValueColor")
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = sheetRaisedSurfaceColor(),
-            modifier = Modifier.fillMaxWidth().alpha(if (muted) MutedAlpha else 1f),
+            modifier = Modifier.fillMaxWidth().alpha(mutedAlpha),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -136,7 +140,7 @@ internal fun PlayerVolumeSheet(
                         text = stringResource(R.string.player_volume_value, shown),
                         style = MaterialTheme.typography.headlineMedium.tabular().copy(fontSize = 32.sp, lineHeight = 38.sp),
                         fontWeight = FontWeight.SemiBold,
-                        color = if (muted) scheme.onSurfaceVariant else scheme.primary,
+                        color = valueColor,
                     )
                     HoldStepPill(
                         enabled = shown < FullVolume,
@@ -161,18 +165,20 @@ internal fun PlayerVolumeSheet(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().alpha(if (muted) MutedAlpha else 1f),
+            modifier = Modifier.fillMaxWidth().alpha(mutedAlpha),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             VolumePresets.forEach { preset ->
                 val active = shown == preset
                 val label = stringResource(R.string.player_volume_value, preset)
+                val tileBg = animateUiColor(if (active) scheme.primaryContainer else sheetRaisedSurfaceColor(), "volTileBg")
+                val tileFg = animateUiColor(if (active) scheme.onPrimaryContainer else scheme.onSurface, "volTileFg")
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 42.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) scheme.primaryContainer else sheetRaisedSurfaceColor())
+                        .background(tileBg)
                         .pressable(
                             onClick = {
                                 shown = preset
@@ -188,7 +194,7 @@ internal fun PlayerVolumeSheet(
                         text = label,
                         style = MaterialTheme.typography.labelLarge.tabular(),
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
+                        color = tileFg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

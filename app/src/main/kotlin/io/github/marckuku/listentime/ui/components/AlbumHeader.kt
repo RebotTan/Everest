@@ -128,17 +128,31 @@ private fun AlbumHeroActions(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (onPlayAll != null) {
-            Button(
-                onClick = onPlayAll,
-                enabled = canPlay,
-                modifier = Modifier.weight(if (showSubscribe) 1.15f else 1f).heightIn(min = 44.dp),
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 16.dp),
+            val playBg = animateUiColor(
+                if (canPlay) scheme.primary else scheme.onSurface.copy(alpha = 0.12f),
+                "albumPlayBg",
+            )
+            val playFg = animateUiColor(
+                if (canPlay) scheme.onPrimary else scheme.onSurface.copy(alpha = 0.38f),
+                "albumPlayFg",
+            )
+            Row(
+                modifier = Modifier
+                    .weight(if (showSubscribe) 1.15f else 1f)
+                    .heightIn(min = 44.dp)
+                    .clip(CircleShape)
+                    .background(playBg)
+                    .pressable(onClick = onPlayAll, enabled = canPlay, role = Role.Button)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
             ) {
-                Icon(XmIcons.Filled.PlayArrow, contentDescription = null, Modifier.size(18.dp))
+                Icon(XmIcons.Filled.PlayArrow, contentDescription = null, Modifier.size(18.dp), tint = playFg)
                 Spacer(Modifier.width(6.dp))
                 Text(
                     stringResource(if (playingHere) R.string.album_continue_play else R.string.album_play_all),
+                    color = playFg,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
@@ -147,16 +161,23 @@ private fun AlbumHeroActions(
         if (showSubscribe) {
             val subscribed = subscription.on == true
             val enabled = !subscription.busy && (subscription.on != null || subscription.failed)
-            val bg = when {
-                !enabled -> palette.cardSurface.copy(alpha = 0.65f)
-                subscribed -> palette.cardSurface
-                else -> scheme.secondaryContainer
-            }
-            val fg = when {
-                !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
-                subscribed -> scheme.onSurfaceVariant
-                else -> scheme.onSecondaryContainer
-            }
+            val bg = animateUiColor(
+                when {
+                    !enabled -> palette.cardSurface.copy(alpha = 0.65f)
+                    subscribed -> palette.cardSurface
+                    else -> scheme.secondaryContainer
+                },
+                "albumSubBg",
+            )
+            val fg = animateUiColor(
+                when {
+                    !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    subscribed -> scheme.onSurfaceVariant
+                    else -> scheme.onSecondaryContainer
+                },
+                "albumSubFg",
+            )
+            val iconTint = animateUiColor(if (subscribed && enabled) scheme.primary else fg, "albumSubIcon")
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -175,7 +196,7 @@ private fun AlbumHeroActions(
                         if (subscribed) XmIcons.Filled.LibraryAddCheck else XmIcons.Outlined.LibraryAdd,
                         contentDescription = null,
                         Modifier.size(18.dp),
-                        tint = if (subscribed && enabled) scheme.primary else fg,
+                        tint = iconTint,
                     )
                 }
                 Spacer(Modifier.width(6.dp))

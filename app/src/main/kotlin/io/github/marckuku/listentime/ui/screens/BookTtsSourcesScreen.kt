@@ -101,6 +101,8 @@ import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.animateUiDp
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.components.quietToggleable
@@ -319,13 +321,16 @@ private fun TtsModeSegmentedSwitch(
     ) {
         tabs.forEach { (type, label) ->
             val active = selected == type
+            val tabBg = animateUiColor(if (active) raised else raised.copy(alpha = 0f), "ttsTabBg")
+            val tabFg = animateUiColor(if (active) scheme.onSurface else scheme.onSurfaceVariant, "ttsTabFg")
+            val tabElev = animateUiDp(if (active) 1.dp else 0.dp, "ttsTabElev")
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 38.dp)
-                    .then(if (active) Modifier.shadow(1.dp, CircleShape) else Modifier)
+                    .shadow(tabElev, CircleShape)
                     .clip(CircleShape)
-                    .background(if (active) raised else Color.Transparent)
+                    .background(tabBg)
                     .quietSelectable(selected = active, role = Role.Tab) { onSelect(type) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
@@ -334,7 +339,7 @@ private fun TtsModeSegmentedSwitch(
                     text = label,
                     fontSize = 13.5.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                    color = tabFg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1275,12 +1280,14 @@ private fun HttpTtsVoiceRow(
                     )
                 }
             }
+            val actionBg = animateUiColor(if (selected) scheme.primaryContainer else palette.softSurface, "ttsActBg")
+            val actionFg = animateUiColor(if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant, "ttsActFg")
             if (onPickSpeaker != null) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(if (selected) scheme.primaryContainer else palette.softSurface)
+                        .background(actionBg)
                         .quietClickable(role = Role.Button, onClick = onPickSpeaker),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1288,7 +1295,7 @@ private fun HttpTtsVoiceRow(
                         imageVector = XmIcons.Outlined.RecordVoiceOver,
                         contentDescription = stringResource(R.string.book_tts_http_pick_speaker),
                         modifier = Modifier.size(18.dp),
-                        tint = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        tint = actionFg,
                     )
                 }
             }
@@ -1297,7 +1304,7 @@ private fun HttpTtsVoiceRow(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(if (selected) scheme.primaryContainer else palette.softSurface)
+                        .background(actionBg)
                         .quietClickable(role = Role.Button, onClick = onConfigure),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1305,7 +1312,7 @@ private fun HttpTtsVoiceRow(
                         imageVector = XmIcons.Outlined.Tune,
                         contentDescription = stringResource(R.string.book_tts_http_config),
                         modifier = Modifier.size(18.dp),
-                        tint = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        tint = actionFg,
                     )
                 }
             }
@@ -1313,7 +1320,7 @@ private fun HttpTtsVoiceRow(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(if (selected) scheme.primaryContainer else palette.softSurface)
+                    .background(actionBg)
                     .quietClickable(enabled = !testingBusy, role = Role.Button, onClick = onPreview),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1641,11 +1648,15 @@ private fun HttpTtsSpeakerPickerDialog(
                                         )
                                     }
                                 }
+                                val previewBg = animateUiColor(
+                                    if (isSelected) scheme.primaryContainer else palette.softSurface,
+                                    "ttsSpeakerPreviewBg",
+                                )
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
                                         .clip(CircleShape)
-                                        .background(if (isSelected) scheme.primaryContainer else palette.softSurface)
+                                        .background(previewBg)
                                         .quietClickable(enabled = testingToneId == null, role = Role.Button) {
                                             scope.launch {
                                                 testingToneId = sp.toneID

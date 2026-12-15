@@ -42,6 +42,7 @@ import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SheetActions
 import io.github.marckuku.listentime.ui.components.SheetPillAction
 import io.github.marckuku.listentime.ui.components.Stepper
+import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.formatDuration
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.components.splicedItemShape
@@ -186,6 +187,9 @@ private fun SkipTimelinePreview(durationMs: Long, introSec: Int, outroSec: Int) 
     val tooLong = (introSec + outroSec) * 1_000L >= durationMs
     val introFrac = if (tooLong) 0f else (introSec / totalSec).coerceIn(0f, 1f)
     val outroFrac = if (tooLong) 0f else (outroSec / totalSec).coerceIn(0f, 1f - introFrac)
+    val introColor = animateUiColor(if (introSec > 0) scheme.primary else scheme.onSurfaceVariant, "skipIntro")
+    val outroColor = animateUiColor(if (outroSec > 0) scheme.primary else scheme.onSurfaceVariant, "skipOutro")
+    val baseBarColor = animateUiColor(if (tooLong) scheme.errorContainer else scheme.primary, "skipBar")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -196,9 +200,8 @@ private fun SkipTimelinePreview(durationMs: Long, introSec: Int, outroSec: Int) 
     ) {
         Canvas(Modifier.fillMaxWidth().height(8.dp)) {
             val r = CornerRadius(size.height / 2f, size.height / 2f)
-            val baseColor = if (tooLong) scheme.errorContainer else scheme.primary
             val skipColor = scheme.outlineVariant.copy(alpha = 0.65f)
-            drawRoundRect(color = baseColor, cornerRadius = r)
+            drawRoundRect(color = baseBarColor, cornerRadius = r)
             if (introFrac > 0f) {
                 val w = (size.width * introFrac).coerceAtLeast(6.dp.toPx())
                 drawRoundRect(color = skipColor, topLeft = Offset.Zero, size = Size(w, size.height), cornerRadius = r)
@@ -212,7 +215,7 @@ private fun SkipTimelinePreview(durationMs: Long, introSec: Int, outroSec: Int) 
             Text(
                 text = formatDuration(introSec.toDouble()),
                 style = MaterialTheme.typography.labelSmall.tabular(),
-                color = if (introSec > 0) scheme.primary else scheme.onSurfaceVariant,
+                color = introColor,
             )
             Text(
                 text = formatDuration(durationMs / 1_000.0),
@@ -222,7 +225,7 @@ private fun SkipTimelinePreview(durationMs: Long, introSec: Int, outroSec: Int) 
             Text(
                 text = formatDuration(outroSec.toDouble()),
                 style = MaterialTheme.typography.labelSmall.tabular(),
-                color = if (outroSec > 0) scheme.primary else scheme.onSurfaceVariant,
+                color = outroColor,
             )
         }
     }

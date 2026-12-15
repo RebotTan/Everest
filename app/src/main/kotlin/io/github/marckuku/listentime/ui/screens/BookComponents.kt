@@ -98,6 +98,7 @@ import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
+import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.quietSelectable
@@ -704,12 +705,13 @@ internal fun <T> BookChoiceTiles(
     ) {
         for (option in options) {
             val active = option == selected
-            val foreground = if (active) colors.onPrimary else colors.onSurface
+            val background = animateUiColor(if (active) colors.primary else colors.surfaceContainerHigh, "bookOptBg")
+            val foreground = animateUiColor(if (active) colors.onPrimary else colors.onSurface, "bookOptFg")
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (active) colors.primary else colors.surfaceContainerHigh)
+                    .background(background)
                     .quietSelectable(active, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
                     .heightIn(min = 48.dp)
                     .padding(vertical = 8.dp, horizontal = 4.dp),

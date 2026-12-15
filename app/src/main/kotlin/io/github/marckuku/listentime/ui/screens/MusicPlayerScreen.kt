@@ -144,6 +144,7 @@ import io.github.marckuku.listentime.ui.components.UnifiedPlayerCover
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmSwap
+import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.formatCount
 import io.github.marckuku.listentime.ui.components.formatDate
 import io.github.marckuku.listentime.ui.components.formatDuration
@@ -612,11 +613,16 @@ private fun MusicQualitySheet(current: MusicQuality?, onSelect: (MusicQuality) -
             val entries = MusicQuality.entries
             entries.forEachIndexed { index, quality ->
                 val selected = quality == current
+                val rowBg = animateUiColor(
+                    if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else sheetRaisedSurfaceColor(),
+                    "qualityRowBg",
+                )
+                val rowFg = animateUiColor(if (selected) scheme.onPrimaryContainer else scheme.onSurface, "qualityRowFg")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(splicedItemShape(index, entries.size))
-                        .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else sheetRaisedSurfaceColor())
+                        .background(rowBg)
                         .quietClickable(role = Role.RadioButton) {
                             dismiss()
                             if (!selected) onSelect(quality)
@@ -629,7 +635,7 @@ private fun MusicQualitySheet(current: MusicQuality?, onSelect: (MusicQuality) -
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                        color = rowFg,
                     )
                     if (selected) {
                         Icon(XmIcons.Outlined.Check, null, Modifier.size(20.dp), tint = scheme.primary)

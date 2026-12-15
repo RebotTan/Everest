@@ -6,7 +6,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -35,10 +37,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,7 +55,10 @@ import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.HoldStepPill
 import io.github.marckuku.listentime.ui.components.SheetPillAction
+import io.github.marckuku.listentime.ui.components.animateUiColor
+import io.github.marckuku.listentime.ui.components.animateUiDp
 import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -205,24 +214,40 @@ internal fun PlayerSleepSheet(
                                     is SleepChoice.Minutes -> stringResource(R.string.player_sleep_minutes, choice.minutes)
                                     SleepChoice.EpisodeEnd -> stringResource(endPreset)
                                 }
-                                Surface(
-                                    selected = active,
-                                    onClick = {
-                                        when (choice) {
-                                            is SleepChoice.Minutes -> runAndDismiss { onMinutes(choice.minutes) }
-                                            SleepChoice.EpisodeEnd -> runAndDismiss(onEpisodeEnd)
+                                val tileBg = animateUiColor(if (active) scheme.primary else scheme.surfaceContainerHigh, "sleepTileBg")
+                                val tileFg = animateUiColor(if (active) scheme.onPrimary else scheme.onSurface, "sleepTileFg")
+                                val unitFg = animateUiColor(
+                                    if (active) scheme.onPrimary.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
+                                    "sleepUnitFg",
+                                )
+                                val endFg = animateUiColor(if (active) scheme.onPrimary else scheme.onSurfaceVariant, "sleepEndFg")
+                                val tileElev = animateUiDp(if (active) 2.dp else 0.dp, "sleepTileElev")
+                                val shape = RoundedCornerShape(16.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 56.dp)
+                                        .shadow(tileElev, shape)
+                                        .clip(shape)
+                                        .background(tileBg)
+                                        .pressable(
+                                            onClick = {
+                                                when (choice) {
+                                                    is SleepChoice.Minutes -> runAndDismiss { onMinutes(choice.minutes) }
+                                                    SleepChoice.EpisodeEnd -> runAndDismiss(onEpisodeEnd)
+                                                }
+                                            },
+                                            role = Role.Button,
+                                            onClickLabel = presetDescription,
+                                        )
+                                        .semantics {
+                                            contentDescription = presetDescription
+                                            selected = active
                                         }
-                                    },
-                                    modifier = Modifier.weight(1f).heightIn(min = 56.dp).semantics {
-                                        contentDescription = presetDescription
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (active) scheme.primary else scheme.surfaceContainerHigh,
-                                    contentColor = if (active) scheme.onPrimary else scheme.onSurface,
-                                    shadowElevation = if (active) 2.dp else 0.dp,
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Column(
-                                        Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center,
                                     ) {
@@ -232,22 +257,23 @@ internal fun PlayerSleepSheet(
                                                     choice.minutes.toString(),
                                                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                                     fontWeight = FontWeight.Bold,
+                                                    color = tileFg,
                                                     maxLines = 1,
                                                 )
                                                 Text(
                                                     stringResource(R.string.player_sleep_unit_minutes),
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (active) scheme.onPrimary.copy(alpha = 0.85f) else scheme.onSurfaceVariant,
+                                                    color = unitFg,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                             SleepChoice.EpisodeEnd -> {
-                                                Icon(XmIcons.Outlined.Bedtime, null, Modifier.size(19.dp))
+                                                Icon(XmIcons.Outlined.Bedtime, null, Modifier.size(19.dp), tint = tileFg)
                                                 Text(
                                                     stringResource(endPreset),
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
+                                                    color = endFg,
                                                     textAlign = TextAlign.Center,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,

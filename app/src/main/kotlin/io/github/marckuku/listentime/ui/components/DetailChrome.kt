@@ -272,6 +272,7 @@ internal fun ScrollingDetailTabs(selected: Int, labels: List<String>, onSelect: 
                 animationSpec = spatial,
                 label = "scrollTabIndicator",
             )
+            val indicatorColor = animateUiColor(if (active) scheme.primary else scheme.primary.copy(alpha = 0f), "scrollTabIndColor")
             Column(
                 modifier = Modifier
                     .height(40.dp)
@@ -293,7 +294,7 @@ internal fun ScrollingDetailTabs(selected: Int, labels: List<String>, onSelect: 
                         .width(indicatorWidth)
                         .height(2.5.dp)
                         .clip(CircleShape)
-                        .background(if (active) scheme.primary else Color.Transparent),
+                        .background(indicatorColor),
                 )
             }
         }

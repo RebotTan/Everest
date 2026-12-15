@@ -40,6 +40,7 @@ import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
@@ -322,6 +323,10 @@ internal fun RuleImportSheet(
             ) {
                 items(current.items, key = { it.id }) { rule ->
                     val checked = rule.id in selected
+                    val rowBg = animateUiColor(
+                        if (checked) scheme.primaryContainer.copy(alpha = 0.45f) else scheme.surfaceContainerHigh,
+                        "ruleRowBg",
+                    )
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -330,7 +335,7 @@ internal fun RuleImportSheet(
                                 selected = if (checked) selected - rule.id else selected + rule.id
                             },
                         shape = RoundedCornerShape(14.dp),
-                        color = if (checked) scheme.primaryContainer.copy(alpha = 0.45f) else scheme.surfaceContainerHigh,
+                        color = rowBg,
                     ) {
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 12.dp, vertical = 8.dp),

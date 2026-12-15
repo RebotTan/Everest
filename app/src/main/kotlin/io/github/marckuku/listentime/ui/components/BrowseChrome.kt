@@ -131,17 +131,8 @@ internal fun BrowsePillChip(
 ) {
     val palette = rememberSettingsSplicedPalette()
     val scheme = MaterialTheme.colorScheme
-    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
-    val bg by animateColorAsState(
-        targetValue = if (selected) scheme.primaryContainer else palette.cardSurface,
-        animationSpec = effects,
-        label = "pillBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-        animationSpec = effects,
-        label = "pillFg",
-    )
+    val bg = animateUiColor(if (selected) scheme.primaryContainer else palette.cardSurface, "pillBg")
+    val fg = animateUiColor(if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant, "pillFg")
     Row(
         modifier = modifier
             .heightIn(min = 32.dp)

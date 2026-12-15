@@ -107,13 +107,21 @@ internal fun <T> SheetPresets(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { option ->
                     val active = option == selected
+                    val bg = animateUiColor(
+                        if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        "presetBg",
+                    )
+                    val fg = animateUiColor(
+                        if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                        "presetFg",
+                    )
                     Surface(
                         selected = active,
                         onClick = { onSelect(option) },
                         modifier = Modifier.weight(1f).heightIn(min = PresetHeight),
                         shape = MaterialTheme.shapes.medium,
-                        color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                        color = bg,
+                        contentColor = fg,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
@@ -234,15 +242,18 @@ internal fun HoldStepPill(
     val interaction = remember { MutableInteractionSource() }
     val handleClick = rememberHoldStepHandler(interaction, enabled, onStep)
     val scheme = MaterialTheme.colorScheme
+    val pillBg = animateUiColor(if (enabled) containerColor else containerColor.copy(alpha = 0.55f), "stepPillBg")
+    val pillFg = animateUiColor(if (enabled) contentColor else contentColor.copy(alpha = 0.38f), "stepPillFg")
+    val pillBorder = animateUiColor(scheme.outlineVariant.copy(alpha = if (enabled) 0.55f else 0.25f), "stepPillBorder")
     Surface(
         onClick = handleClick,
         enabled = enabled,
         interactionSource = interaction,
         shape = shape,
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.55f),
-        contentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.38f),
-        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (enabled) 0.55f else 0.25f)),
-        shadowElevation = if (enabled) 1.dp else 0.dp,
+        color = pillBg,
+        contentColor = pillFg,
+        border = BorderStroke(0.5.dp, pillBorder),
+        shadowElevation = animateUiDp(if (enabled) 1.dp else 0.dp, "stepPillElev"),
         modifier = modifier.semantics {
             role = Role.Button
             contentDescription = description

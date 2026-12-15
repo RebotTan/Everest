@@ -139,10 +139,12 @@ internal fun PlayerGlassIconButton(
     discSize: Dp = 38.dp,
 ) {
     val glass = rememberPlayerGlassStyle()
+    val animatedTint = animateUiColor(tint, "glassIconTint")
+    val animatedAlpha = animateUiFloat(if (enabled) 1f else 0.38f, "glassIconAlpha")
     Box(
         modifier = modifier
             .size(44.dp)
-            .alpha(if (enabled) 1f else 0.38f)
+            .alpha(animatedAlpha)
             .pressable(onClick = onClick, enabled = enabled, role = Role.Button, onClickLabel = contentDescription),
         contentAlignment = Alignment.Center,
     ) {
@@ -160,7 +162,7 @@ internal fun PlayerGlassIconButton(
                 .border(0.6.dp, glass.border, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(iconSize), tint = tint)
+            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(iconSize), tint = animatedTint)
         }
     }
 }
@@ -259,11 +261,9 @@ internal fun RowScope.PlayerDockItem(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val animated = rememberAnimationsEnabled()
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
     val bgTarget = when {
         highlighted && enabled -> scheme.primaryContainer.copy(alpha = 0.86f)
-        else -> Color.Transparent
+        else -> scheme.primaryContainer.copy(alpha = 0f)
     }
     val fgTarget = when {
         !enabled -> scheme.onSurface.copy(alpha = 0.36f)
@@ -271,8 +271,8 @@ internal fun RowScope.PlayerDockItem(
         highlighted -> scheme.onPrimaryContainer
         else -> scheme.onSurface
     }
-    val bg by animateColorAsState(bgTarget, if (animated) effects else snap(), label = "dockBg")
-    val fg by animateColorAsState(fgTarget, if (animated) effects else snap(), label = "dockFg")
+    val bg = animateUiColor(bgTarget, label = "dockBg")
+    val fg = animateUiColor(fgTarget, label = "dockFg")
     Row(
         modifier = modifier
             .weight(1f)
@@ -316,11 +316,14 @@ internal fun RowScope.PlayerQuietAction(
     highlighted: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tint = when {
-        !enabled -> scheme.onSurface.copy(alpha = 0.36f)
-        highlighted -> scheme.primary
-        else -> scheme.onSurfaceVariant
-    }
+    val tint = animateUiColor(
+        when {
+            !enabled -> scheme.onSurface.copy(alpha = 0.36f)
+            highlighted -> scheme.primary
+            else -> scheme.onSurfaceVariant
+        },
+        "quietActionTint",
+    )
     val desc = stringResource(label)
     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
         Box(
@@ -597,7 +600,8 @@ internal fun UnifiedPlayerSeekBar(
         if (barWidth <= 0) 0f else (x / barWidth.toFloat()).coerceIn(0f, 1f)
 
     val scheme = MaterialTheme.colorScheme
-    val activeColor = if (enabled) scheme.primary else scheme.outline.copy(alpha = 0.5f)
+    val activeColor = animateUiColor(if (enabled) scheme.primary else scheme.outline.copy(alpha = 0.5f), "seekActive")
+    val timeColor = animateUiColor(if (dragging != null) scheme.primary else scheme.onSurfaceVariant, "seekTime")
     val inactiveColor = scheme.outlineVariant.copy(alpha = 0.45f)
     val label = stringResource(R.string.player_progress)
     val stateText = "$currentText / $totalText"
@@ -688,7 +692,7 @@ internal fun UnifiedPlayerSeekBar(
                 text = currentText,
                 style = MaterialTheme.typography.labelSmall.tabular().copy(fontSize = 11.5.sp),
                 fontWeight = if (dragging != null) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (dragging != null) scheme.primary else scheme.onSurfaceVariant,
+                color = timeColor,
                 maxLines = 1,
             )
             Text(
