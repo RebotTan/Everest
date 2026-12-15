@@ -1,5 +1,7 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -222,8 +224,10 @@ private fun BookmarkSheetContent(
                 rows == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 rows.isEmpty() -> EmptyBookmarks()
                 else -> Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
+                    val list = rememberLazyListState()
                     LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = listLimit),
+                        Modifier.fillMaxWidth().heightIn(max = listLimit).softScrollEdges(list, overArtwork = true),
+                        state = list,
                         contentPadding = PaddingValues(vertical = 4.dp),
                     ) {
                         itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->

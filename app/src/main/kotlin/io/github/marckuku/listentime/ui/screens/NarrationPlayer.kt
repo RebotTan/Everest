@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -290,7 +291,7 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
         }
     }
     Box(modifier.fillMaxWidth()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().softScrollEdges(list, overArtwork = true), state = list, contentPadding = PaddingValues(vertical = 24.dp)) {
             item {
                 Column(Modifier.padding(bottom = 16.dp)) {
                     Text(state.chapterTitle, style = MaterialTheme.typography.headlineSmall)

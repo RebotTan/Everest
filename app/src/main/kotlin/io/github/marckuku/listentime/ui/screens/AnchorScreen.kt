@@ -274,7 +274,7 @@ private fun <T> AnchorWorks(
                         )
                         CompositionLocalProvider(LocalOverscrollFactory provides null) {
                             LazyColumn(
-                                Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = bottomClearance),
+                                Modifier.fillMaxSize().softScrollEdges(list), list, contentPadding = PaddingValues(bottom = bottomClearance),
                             ) {
                                 val total = state.total
                                 if (showTrackLimit && total != null && (state.reportedTotal ?: 0) > total) {

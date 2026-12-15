@@ -3,6 +3,7 @@
 package io.github.marckuku.listentime.ui.screens
 
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -1209,7 +1210,7 @@ private fun MusicComments(song: MusicItem, lyrics: MusicLyrics, modifier: Modifi
                 Spacer(Modifier.size(12.dp))
                 Text(stringResource(R.string.comment_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy) {
+            else -> LazyColumn(Modifier.fillMaxSize().softScrollEdges(lazy, overArtwork = true), state = lazy) {
                 items(state.items) { comment -> MusicCommentRow(comment, locale) }
                 item(key = "footer") {
                     PagingFooter(state.loading, failure != null, state.next != null, onRetry = { list.loadMore() })

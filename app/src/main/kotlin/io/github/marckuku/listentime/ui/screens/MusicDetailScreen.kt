@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -320,7 +321,7 @@ internal fun <T> ColumnScope.PagedList(
         else -> {
             LoadMoreEffect({ list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }, { list.layoutInfo.totalItemsCount }, list, paged.page,
                 paged.loading, onLoadMore = onLoadMore)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().widthIn(max = XmLayout.ContentWidth), list, PaddingValues(bottom = bottomSpace)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().widthIn(max = XmLayout.ContentWidth).softScrollEdges(list), list, PaddingValues(bottom = bottomSpace)) {
                 content()
                 item(key = "footer") { PagingFooter(paged.loading, paged.failed, !paged.isEnd, onRetry) }
             }

@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.activity.compose.BackHandler
@@ -202,7 +203,7 @@ internal fun LocalSheetScreen(
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             val rows = if (mode == SheetMode.Sorting) reorder.items(songs) else songs
             LazyColumn(
-                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
+                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(list),
                 list,
                 contentPadding = PaddingValues(bottom = bottomClearance),
             ) {

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -291,7 +292,7 @@ fun LibraryScreen(
         val dockHeight = LocalDockHeight.current
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(), list,
+                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(list), list,
                 contentPadding = PaddingValues(top = 4.dp, bottom = dockHeight + if (managing) SelectionToolbarSpace else XmLayout.ItemGap),
             ) {
                 if (recent.isNotEmpty() && !managing) {
@@ -323,7 +324,7 @@ fun LibraryScreen(
                 ToolbarAction(
                     if (starredGroup) R.string.music_unstar else R.string.downloads_delete,
                     if (starredGroup) XmIcons.Filled.Star else XmIcons.Outlined.Delete,
-                    selected.isNotEmpty(),
+                    selected.isNotEmpty(), inlineLabel = true,
                 ) { confirmDelete = true }
             }
         }

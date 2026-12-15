@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -528,7 +529,7 @@ internal fun PlayerLayout(cover: @Composable () -> Unit, controls: @Composable (
         val scroll = rememberScrollState()
         if (maxWidth >= 560.dp && maxWidth > viewport * 1.25f) {
             Row(
-                Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(scroll).heightIn(min = viewport)
+                Modifier.widthIn(max = 900.dp).fillMaxWidth().softScrollEdges(scroll, overArtwork = true).verticalScroll(scroll).heightIn(min = viewport)
                     .padding(start = 28.dp, end = 28.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(32.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -544,7 +545,7 @@ internal fun PlayerLayout(cover: @Composable () -> Unit, controls: @Composable (
                     Box { cover() }
                     Box { controls() }
                 },
-                modifier = Modifier.widthIn(max = PlayerPageWidth).fillMaxWidth().verticalScroll(scroll).padding(horizontal = PlayerPagePadding),
+                modifier = Modifier.widthIn(max = PlayerPageWidth).fillMaxWidth().softScrollEdges(scroll, overArtwork = true).verticalScroll(scroll).padding(horizontal = PlayerPagePadding),
             ) { measurables, constraints ->
                 val controlsPlaceable = measurables[1].measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
                 val gap = CoverGap.roundToPx()

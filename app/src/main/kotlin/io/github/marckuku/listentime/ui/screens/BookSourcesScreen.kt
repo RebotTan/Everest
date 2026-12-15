@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -312,8 +313,10 @@ fun BookSourcesScreen(
                         }
                     }
                     val dockHeight = LocalDockHeight.current
+                    val list = rememberLazyListState()
                     LazyColumn(
-                        modifier = Modifier.weight(1f),
+                        state = list,
+                        modifier = Modifier.weight(1f).softScrollEdges(list),
                         contentPadding = PaddingValues(bottom = dockHeight + if (batch.active) SelectionToolbarSpace else 28.dp),
                     ) {
                         item(key = "summary") {
@@ -366,7 +369,7 @@ fun BookSourcesScreen(
             }
             SelectionToolbar(batch.active) {
                 if (checking != null) {
-                    ToolbarAction(R.string.batch_stop, XmIcons.Outlined.Close, true) { checking?.cancel() }
+                    ToolbarAction(R.string.batch_stop, XmIcons.Outlined.Close, true, inlineLabel = true) { checking?.cancel() }
                 } else {
                     ToolbarAction(R.string.plugin_enable, XmIcons.Outlined.ToggleOn, chosen.any { !it.enabled }) { setEnabled(true) }
                     ToolbarAction(R.string.plugin_disable, XmIcons.Outlined.ToggleOff, chosen.any { it.enabled }) { setEnabled(false) }

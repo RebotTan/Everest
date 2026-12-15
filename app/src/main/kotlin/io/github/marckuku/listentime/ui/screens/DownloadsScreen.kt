@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.compose.material3.Checkbox
@@ -178,7 +179,7 @@ fun DownloadsScreen(
             }
             SelectionToolbar(batch.active) {
                 if (completed) {
-                    ToolbarAction(R.string.downloads_delete, XmIcons.Outlined.Delete, chosen.isNotEmpty()) {
+                    ToolbarAction(R.string.downloads_delete, XmIcons.Outlined.Delete, chosen.isNotEmpty(), inlineLabel = true) {
                         removal = PendingRemoval.Selected(chosen, true)
                     }
                 } else {
@@ -254,7 +255,7 @@ private fun StorageBar(used: Long, free: Long?) {
 
 @Composable
 private fun downloadPadding(batch: BatchSelection<String>) =
-    PaddingValues(bottom = rememberBottomBarClearance(if (batch.active) SelectionToolbarSpace else XmLayout.ItemGap))
+    PaddingValues(top = 4.dp, bottom = rememberBottomBarClearance(if (batch.active) SelectionToolbarSpace else XmLayout.ItemGap))
 
 @Composable
 private fun DonePage(
@@ -279,7 +280,7 @@ private fun DonePage(
     Column(Modifier.fillMaxSize()) {
         if (filter != null) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+                Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding).padding(top = 12.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DoneFilter.entries.forEach { option ->
@@ -307,7 +308,8 @@ private fun AlbumList(
     onDeleteAlbum: (DownloadedAlbum) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = downloadPadding(batch)) {
+    val list = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().softScrollEdges(list), state = list, contentPadding = downloadPadding(batch)) {
         for (album in albums) {
             val open = album.id in expanded
             item(key = "album-${album.id}") {
@@ -330,7 +332,8 @@ private fun AlbumList(
 /** The downloaded songs, newest first, behind 播放全部. */
 @Composable
 private fun SongList(songs: List<DownloadTask>, batch: BatchSelection<String>, nowPlaying: NowPlaying, onPlayAll: () -> Unit, onPlay: (DownloadTask) -> Unit, onDelete: (DownloadTask) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = downloadPadding(batch)) {
+    val list = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().softScrollEdges(list), state = list, contentPadding = downloadPadding(batch)) {
         if (!batch.active) item(key = "play-all") { PlayAllRow(songs.size, onPlayAll) }
         items(songs, key = { "song-${it.trackId}" }) { task ->
             DoneMediaRow(task, batch, task.trackId == nowPlaying.songKey, onPlay = { onPlay(task) }, onDelete = { onDelete(task) })
@@ -435,7 +438,8 @@ private fun ActivePage(active: List<DownloadTask>, viewModel: DownloadsViewModel
         EmptyPage(XmIcons.Outlined.Downloading, R.string.downloads_empty_active)
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = downloadPadding(batch)) {
+    val list = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().softScrollEdges(list), state = list, contentPadding = downloadPadding(batch)) {
         items(active, key = { it.trackId }) { task ->
             ActiveRow(
                 task, batch,

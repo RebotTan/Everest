@@ -1,5 +1,7 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
@@ -168,11 +170,12 @@ fun RecentScreen(
                 }
             }
             Box(Modifier.weight(1f).widthIn(max = XmLayout.ContentWidth).fillMaxWidth()) {
+            val list = rememberLazyListState()
             when {
                 history == null -> ListSkeleton(Modifier.fillMaxSize())
                 rows.isEmpty() -> Note(stringResource(R.string.library_recent_empty))
                 else -> LazyColumn(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().softScrollEdges(list), state = list,
                     contentPadding = PaddingValues(bottom = rememberBottomBarClearance(if (selecting) SelectionToolbarSpace else 0.dp)),
                 ) {
                     items(rows, key = { "${it.kind.key}:${it.albumId}" }) { record ->
@@ -197,7 +200,7 @@ fun RecentScreen(
                 }
             }
             SelectionToolbar(selecting) {
-                ToolbarAction(R.string.history_remove, XmIcons.Outlined.Delete, selected.isNotEmpty(), deleteSelected)
+                ToolbarAction(R.string.history_remove, XmIcons.Outlined.Delete, selected.isNotEmpty(), inlineLabel = true, onClick = deleteSelected)
             }
             }
         }

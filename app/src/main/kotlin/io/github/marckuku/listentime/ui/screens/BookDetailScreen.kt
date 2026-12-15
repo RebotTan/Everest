@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -433,7 +434,7 @@ private fun ColumnScope.BookDetailListPage(list: LazyListState, content: LazyLis
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                modifier = Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
+                modifier = Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(list),
                 state = list,
                 contentPadding = PaddingValues(bottom = XmLayout.SectionGap + dockHeight),
                 content = content,

@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
@@ -257,6 +258,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                 } else {
                     Spacer(Modifier.height(2.dp))
                 }
+                val scroll = rememberScrollState()
                 when {
                     plugins == null -> ListSkeleton(Modifier.weight(1f))
                     list.isEmpty() -> PluginsEmpty(Modifier.weight(1f)) { showInstall = true }
@@ -264,7 +266,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                     else -> Column(
                         Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .softScrollEdges(scroll).verticalScroll(scroll)
                             .padding(horizontal = XmLayout.PagePadding, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(2.5.dp),
                     ) {

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +156,7 @@ internal fun PlayerComments(track: Track, actions: CommentActions?, modifier: Mo
                     Spacer(Modifier.size(12.dp))
                     Text(stringResource(R.string.comment_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                else -> LazyColumn(Modifier.fillMaxSize(), state = lazy) {
+                else -> LazyColumn(Modifier.fillMaxSize().softScrollEdges(lazy, overArtwork = true), state = lazy) {
                     items(state.items, key = { it.id }) { comment ->
                         CommentRow(
                             comment = comment,

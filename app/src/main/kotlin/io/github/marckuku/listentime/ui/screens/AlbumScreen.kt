@@ -208,7 +208,7 @@ private fun ColumnScope.AlbumListPage(list: LazyListState, content: LazyListScop
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
+                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(list),
                 list,
                 contentPadding = PaddingValues(bottom = rememberBottomBarClearance()),
                 content = content,

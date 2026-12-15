@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,7 +71,7 @@ internal fun QueuePanel(
         header()
         Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
             LazyColumn(
-                Modifier.fillMaxWidth().fillMaxHeight(.6f), state = list,
+                Modifier.fillMaxWidth().fillMaxHeight(.6f).softScrollEdges(list, overArtwork = true), state = list,
                 contentPadding = PaddingValues(vertical = 4.dp), content = content,
             )
         }

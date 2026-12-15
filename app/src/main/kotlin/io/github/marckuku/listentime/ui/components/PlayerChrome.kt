@@ -386,7 +386,7 @@ internal fun PlayerStageLayout(
                 Modifier
                     .widthIn(max = 900.dp)
                     .fillMaxWidth()
-                    .verticalScroll(scroll)
+                    .softScrollEdges(scroll, overArtwork = true).verticalScroll(scroll)
                     .heightIn(min = viewport)
                     .padding(start = 28.dp, end = 28.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(32.dp),
@@ -416,7 +416,7 @@ internal fun PlayerStageLayout(
                 modifier = Modifier
                     .widthIn(max = UnifiedPlayerPageWidth)
                     .fillMaxWidth()
-                    .verticalScroll(scroll)
+                    .softScrollEdges(scroll, overArtwork = true).verticalScroll(scroll)
                     .padding(horizontal = UnifiedPlayerPadding),
             ) { measurables, constraints ->
                 val loose = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)

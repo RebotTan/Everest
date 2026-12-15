@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import android.text.format.Formatter
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -233,11 +234,13 @@ internal fun TranscriptPanel(
                 val displayText = remember(officialText, glossaryEntries) {
                     GlossaryCorrector.apply(officialText, glossaryEntries)
                 }
+                val scroll = rememberScrollState()
                 Text(
                     displayText,
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .softScrollEdges(scroll, overArtwork = true)
+                        .verticalScroll(scroll)
                         .padding(start = PlayerPagePadding, end = PlayerPagePadding, top = 8.dp, bottom = 24.dp),
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = TranscriptFontSize,

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.annotation.StringRes
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.mutableStateOf
@@ -292,7 +293,7 @@ private fun <T> AccountCollection(
                 )
             }
             SelectionToolbar(batch.active) {
-                ToolbarAction(action, icon, !busy && !state.loading && chosen.isNotEmpty()) { pending = chosen }
+                ToolbarAction(action, icon, !busy && !state.loading && chosen.isNotEmpty(), inlineLabel = true) { pending = chosen }
             }
         }
     }
@@ -310,11 +311,12 @@ private fun <T> AccountCollection(
 
 @Composable
 private fun BookmarkPage(bookmarks: List<BookmarkEntry>?, onPlay: (BookmarkEntry) -> Unit) {
+    val list = rememberLazyListState()
     val locale = LocalConfiguration.current.locales[0]
     when {
         bookmarks == null -> ListSkeleton(Modifier.fillMaxSize())
         bookmarks.isEmpty() -> Note(stringResource(R.string.listen_empty_bookmarks))
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
+        else -> LazyColumn(Modifier.fillMaxSize().softScrollEdges(list), state = list, contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
             items(bookmarks, key = { "${it.trackId}/${it.createdAtMs}" }) { entry ->
                 ListingRow(
                     cover = entry.source.coverUrl,
@@ -365,7 +367,7 @@ private fun <T> ListingPage(
             !state.loaded && failure == null -> ListSkeleton()
             state.items.isEmpty() && failure != null -> ErrorState(failure, onRefresh)
             state.items.isEmpty() -> Note(stringResource(emptyText))
-            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy, contentPadding = PaddingValues(bottom = if (selecting) LocalDockHeight.current + SelectionToolbarSpace else rememberBottomBarClearance())) {
+            else -> LazyColumn(Modifier.fillMaxSize().softScrollEdges(lazy), state = lazy, contentPadding = PaddingValues(bottom = if (selecting) LocalDockHeight.current + SelectionToolbarSpace else rememberBottomBarClearance())) {
                 items(state.items, key = key) { row(it) }
                 item(key = "footer") { PagingFooter(state.loading, failure != null, state.next != null, onLoadMore) }
             }

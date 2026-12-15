@@ -48,7 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -108,7 +108,13 @@ internal fun DetailPage(
                 DetailTopBarSpace()
             } else {
                 Box(Modifier.collapsing(chrome)) {
-                    Box(Modifier.onSizeChanged { chrome.height = it.height.toFloat() }) { header() }
+                    Box(
+                        Modifier.onSizeChanged { chrome.height = it.height.toFloat() }
+                            .graphicsLayer {
+                                val remaining = size.height + chrome.offset - top - bar
+                                alpha = (remaining / 36.dp.toPx()).coerceIn(0f, 1f)
+                            },
+                    ) { header() }
                 }
             }
             content()
@@ -183,7 +189,12 @@ private fun DetailTopBar(
     val surface = MaterialTheme.colorScheme.surface
     val currentProgress by rememberUpdatedState(progress)
     val showBack by remember { derivedStateOf { currentProgress() < ShowHeaderThreshold } }
-    Column(modifier.fillMaxWidth().drawBehind { drawRect(surface, alpha = progress()) }) {
+    Column(modifier.fillMaxWidth().drawWithCache {
+        val shade = Brush.verticalGradient(
+            0f to surface, 0.55f to surface.copy(alpha = 0.88f), 1f to surface.copy(alpha = 0f),
+        )
+        onDrawBehind { drawRect(shade, alpha = progress()) }
+    }) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         Row(Modifier.fillMaxWidth().height(DetailTopBarHeight).padding(start = 11.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (navigation != null) {
@@ -196,11 +207,13 @@ private fun DetailTopBar(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            Text(
-                title, Modifier.weight(1f).padding(end = XmLayout.PagePadding).graphicsLayer { alpha = if (pinTitle) 1f else progress() },
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Box(Modifier.weight(1f).padding(end = 8.dp).graphicsLayer { alpha = if (pinTitle) 1f else progress() }) {
+                if (title.isNotBlank()) Text(
+                    title, Modifier.frostedDock(24.dp).padding(horizontal = 14.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
             actions()
         }
     }

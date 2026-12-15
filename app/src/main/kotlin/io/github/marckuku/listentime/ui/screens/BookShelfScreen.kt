@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -162,7 +163,7 @@ fun BookShelfScreen(
         }
 
         SelectionToolbar(batch.active) {
-            ToolbarAction(R.string.batch_remove, XmIcons.Outlined.Delete, batch.keys.isNotEmpty()) {
+            ToolbarAction(R.string.batch_remove, XmIcons.Outlined.Delete, batch.keys.isNotEmpty(), inlineLabel = true) {
                 removing = batch.keys
             }
         }
@@ -411,9 +412,11 @@ private fun BookshelfItems(
     onMore: (Book) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val list = rememberLazyGridState()
     LazyVerticalGrid(
+        state = list,
         columns = if (gridMode) GridCells.Adaptive(100.dp) else GridCells.Fixed(1),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().softScrollEdges(list),
         contentPadding = PaddingValues(
             start = XmLayout.PagePadding,
             end = XmLayout.PagePadding,

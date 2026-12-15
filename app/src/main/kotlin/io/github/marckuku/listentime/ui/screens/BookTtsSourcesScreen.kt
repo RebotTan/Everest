@@ -759,8 +759,10 @@ private fun BookTtsManagerBody(
             }
         }
     } else {
+        val managerList = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.fillMaxWidth(),
+            state = managerList,
+            modifier = Modifier.fillMaxWidth().softScrollEdges(managerList),
             contentPadding = PaddingValues(
                 start = XmLayout.PagePadding,
                 end = XmLayout.PagePadding,
