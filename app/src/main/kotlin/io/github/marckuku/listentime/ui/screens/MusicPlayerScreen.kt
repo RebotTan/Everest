@@ -4,10 +4,14 @@ package io.github.marckuku.listentime.ui.screens
 
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -16,7 +20,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -52,7 +55,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +132,7 @@ import io.github.marckuku.listentime.ui.components.InlineError
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
 import io.github.marckuku.listentime.ui.components.LocalSongDownloads
 import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
+import io.github.marckuku.listentime.ui.components.MusicCover
 import io.github.marckuku.listentime.ui.components.PagingFooter
 import io.github.marckuku.listentime.ui.components.PlayerDockItem
 import io.github.marckuku.listentime.ui.components.PlayerGlassDock
@@ -137,9 +140,13 @@ import io.github.marckuku.listentime.ui.components.PlayerGlassIconButton
 import io.github.marckuku.listentime.ui.components.PlayerGlassPill
 import io.github.marckuku.listentime.ui.components.PlayerMetaHeader
 import io.github.marckuku.listentime.ui.components.PlayerStageLayout
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
+import io.github.marckuku.listentime.ui.components.SettingsTone
+import io.github.marckuku.listentime.ui.components.SettingsToneBadge
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.SongRow
 import io.github.marckuku.listentime.ui.components.SongDownloadSheet
+import io.github.marckuku.listentime.ui.components.TopGlassIconButton
 import io.github.marckuku.listentime.ui.components.UnifiedPlayerCover
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
@@ -150,9 +157,11 @@ import io.github.marckuku.listentime.ui.components.formatDate
 import io.github.marckuku.listentime.ui.components.formatDuration
 import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberPlayerGlassStyle
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.components.songDownload
 import io.github.marckuku.listentime.ui.components.splicedItemShape
+import io.github.marckuku.listentime.ui.components.tabular
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.util.Locale
 import kotlin.math.abs
@@ -275,6 +284,13 @@ internal fun MusicPlayerSheet(
                     label = { stringResource(it.label) },
                     onMinimize = { closeThen() },
                     onPage = ::openPage,
+                    trailing = if (currentMusicPage == MusicPage.Lyrics) ({
+                        TopGlassIconButton(
+                            icon = XmIcons.Outlined.Search,
+                            contentDescription = stringResource(R.string.music_lyric_search),
+                            onClick = { showSearch = true },
+                        )
+                    }) else null,
                 )
                 SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
                     when (pages.getOrNull(index)) {
@@ -334,6 +350,7 @@ internal fun MusicPlayerSheet(
                         )
                         MusicPage.Lyrics -> PlayerPageFrame {
                             LyricsPage(
+                                song = song,
                                 holder = lyric,
                                 state = state,
                                 queue = queue,
@@ -725,6 +742,7 @@ private const val InlineTranslationMinPairs = 3
  */
 @Composable
 private fun LyricsPage(
+    song: MusicItem,
     holder: LyricHolder,
     state: MusicPlaybackState,
     queue: MusicQueueState,
@@ -734,19 +752,63 @@ private fun LyricsPage(
 ) {
     val lyric = holder.lyric
     var translated by rememberSaveable { mutableStateOf(true) }
+    val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = PlayerPagePadding, end = PlayerPagePadding, top = 4.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MusicCover(song.artwork, Modifier.size(36.dp), RoundedCornerShape(9.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (song.artist.isNotBlank()) {
+                    Text(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (lyric != null && lyric.translations.isNotEmpty()) {
+                BrowsePillChip(
+                    label = stringResource(R.string.music_lyric_translation),
+                    selected = translated,
+                    onClick = { translated = !translated },
+                    role = Role.Switch,
+                )
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 !holder.loaded -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 lyric == null -> Column(
                     Modifier.align(Alignment.Center).padding(horizontal = PlayerPagePadding),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(XmIcons.Outlined.Lyrics, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(Modifier.size(12.dp))
-                    Text(stringResource(R.string.music_lyric_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.size(16.dp))
-                    FilledTonalButton(onClick = onSearch) { Text(stringResource(R.string.music_lyric_search)) }
+                    SettingsToneBadge(icon = XmIcons.Outlined.Lyrics, tone = SettingsTone.Music, modifier = Modifier.size(48.dp))
+                    Text(
+                        text = stringResource(R.string.music_lyric_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    SettingsPillButton(
+                        label = stringResource(R.string.music_lyric_search),
+                        primary = true,
+                        onClick = onSearch,
+                    )
                 }
                 else -> {
                     LyricLines(
@@ -759,15 +821,6 @@ private fun LyricsPage(
                             if (!music.state.value.wantsToPlay) music.resume()
                         },
                     )
-                    if (lyric.translations.isNotEmpty()) {
-                        BrowsePillChip(
-                            label = stringResource(R.string.music_lyric_translation),
-                            selected = translated,
-                            onClick = { translated = !translated },
-                            role = Role.Switch,
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = PlayerPagePadding, bottom = 8.dp),
-                        )
-                    }
                 }
             }
         }
@@ -777,16 +830,18 @@ private fun LyricsPage(
             music = music,
             onOpenQueue = onOpenQueue,
             modifier = Modifier.padding(
-                start = PlayerPagePadding, end = PlayerPagePadding, bottom = MusicBottomPadding,
+                start = PlayerPagePadding,
+                end = PlayerPagePadding,
+                top = 8.dp,
+                bottom = 18.dp,
             ),
         )
     }
 }
 
 /**
- * Left-aligned lines in one size: the current one bright and a little larger, the rest fading with distance, kept in
- * the middle and fading out at the edges. A drag shows a time line with a play button at the middle; the lyric follows
- * the song again a few seconds after the drag ends.
+ * Left-aligned lines anchored at [LyricAnchor] with generous top/bottom padding so even the opening and closing lines
+ * settle on the anchor. Dragging reveals a hairline scrub guide and static Liquid Glass timestamp capsule.
  */
 @Composable
 private fun LyricLines(
@@ -798,6 +853,7 @@ private fun LyricLines(
 ) {
     val animated = rememberAnimationsEnabled()
     val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    val motion = MaterialTheme.motionScheme
     val current = lyric.indexAt(positionMs)
     val list = rememberLazyListState()
     val dragged by list.interactionSource.collectIsDraggedAsState()
@@ -808,7 +864,6 @@ private fun LyricLines(
             browsing = true
         } else if (browsing) {
             snapshotFlow { list.isScrollInProgress }.first { !it }
-            // Once the lyric stops, the line nearest the pill eases onto it, so the pill sits in that line's middle.
             list.anchor(list.layoutInfo.indexAtAnchor(), if (animated) settleSpec else null)
             delay(LyricFollowDelayMs)
             browsing = false
@@ -825,13 +880,15 @@ private fun LyricLines(
             list.layoutInfo.indexAtAnchor()
         }
     }
+    val glass = rememberPlayerGlassStyle()
+    val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The lyric starts at the top and ends at the bottom; in between, the line being sung settles a third of the
-        // way down.
+        val topSpace = (maxHeight * LyricAnchor - 24.dp).coerceAtLeast(16.dp)
+        val bottomSpace = (maxHeight * (1f - LyricAnchor) - 24.dp).coerceAtLeast(16.dp)
         LazyColumn(
             Modifier.fillMaxSize().lyricFade(),
             state = list,
-            contentPadding = PaddingValues(vertical = maxHeight * LyricFadeEdge),
+            contentPadding = PaddingValues(top = topSpace, bottom = bottomSpace),
         ) {
             itemsIndexed(lyric.lines) { index, line ->
                 LyricRow(
@@ -844,34 +901,75 @@ private fun LyricLines(
                 )
             }
         }
-        if (browsing) {
-            lyric.lines.getOrNull(centred)?.let { line ->
-                // The line in focus brightens and a small pill with its time sits at its end to play from there.
+        val focusLine = lyric.lines.getOrNull(centred)
+        AnimatedVisibility(
+            visible = browsing && focusLine != null,
+            enter = if (animated) fadeIn(motion.fastEffectsSpec()) else fadeIn(snap()),
+            exit = if (animated) fadeOut(motion.fastEffectsSpec()) else fadeOut(snap()),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(y = maxHeight * LyricAnchor - 20.dp)
+                .fillMaxWidth()
+                .height(40.dp),
+        ) {
+            if (focusLine != null) {
                 Row(
-                    Modifier.align(Alignment.TopStart).offset(y = maxHeight * LyricAnchor - 24.dp)
-                        .fillMaxWidth().height(48.dp).padding(start = PlayerPagePadding, end = LyricBandInset + 8.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = PlayerPagePadding, end = PlayerPagePadding - 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Spacer(Modifier.weight(1f))
-                    Surface(
-                        onClick = {
-                            browsing = false
-                            onPlayFrom(line.timeMs)
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) {
-                        Row(
-                            Modifier.heightIn(min = 28.dp).padding(start = 6.dp, end = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(XmIcons.Filled.PlayArrow, stringResource(R.string.music_lyric_play_here), Modifier.size(18.dp))
-                            Text(
-                                formatDuration(line.timeMs / 1000.0), Modifier.padding(start = 2.dp),
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(1.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        scheme.outlineVariant.copy(alpha = 0f),
+                                        scheme.outlineVariant.copy(alpha = 0.45f),
+                                        scheme.outlineVariant.copy(alpha = 0.25f),
+                                    ),
+                                ),
+                            ),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .shadow(
+                                elevation = if (glass.isDark) 6.dp else 4.dp,
+                                shape = CircleShape,
+                                ambientColor = glass.shadowAmbient,
+                                spotColor = glass.shadowSpot,
                             )
-                        }
+                            .clip(CircleShape)
+                            .background(glass.fill)
+                            .border(0.6.dp, glass.border, CircleShape)
+                            .pressable(
+                                onClick = {
+                                    browsing = false
+                                    onPlayFrom(focusLine.timeMs)
+                                },
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.music_lyric_play_here),
+                            )
+                            .padding(start = 8.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            XmIcons.Filled.PlayArrow,
+                            contentDescription = stringResource(R.string.music_lyric_play_here),
+                            modifier = Modifier.size(16.dp),
+                            tint = scheme.primary,
+                        )
+                        Text(
+                            text = formatDuration(focusLine.timeMs / 1000.0),
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
                     }
                 }
             }
@@ -894,9 +992,10 @@ private fun LyricRow(
     val alpha by animateFloatAsState(
         when {
             active -> 1f
-            focused -> 0.8f
-            distance == 1 -> 0.55f
-            else -> 0.38f
+            focused -> 0.9f
+            distance == 1 -> 0.60f
+            distance == 2 -> 0.42f
+            else -> 0.26f
         },
         if (animated) motion.defaultEffectsSpec() else snap(),
         label = "lyricAlpha",
@@ -906,23 +1005,19 @@ private fun LyricRow(
         if (animated) motion.defaultSpatialSpec() else snap(),
         label = "lyricScale",
     )
-    // The line being sung takes the theme colour, so it stands out from the rest at a glance.
-    val base = MaterialTheme.colorScheme.onSurface
+    val scheme = MaterialTheme.colorScheme
     val color by animateColorAsState(
-        if (active) MaterialTheme.colorScheme.primary else base,
+        if (active) scheme.primary else scheme.onSurface,
         if (animated) motion.defaultEffectsSpec() else snap(),
         label = "lyricColor",
     )
-    // While browsing, the line the pill plays from sits on a light band.
-    val band by animateColorAsState(
-        base.copy(alpha = if (focused) FocusedLyricBand else 0f),
-        if (animated) motion.defaultEffectsSpec() else snap(),
-        label = "lyricBand",
-    )
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = LyricBandInset).clip(MaterialTheme.shapes.medium).background(band)
-            .clickable(onClick = onClick)
-            .padding(start = PlayerPagePadding - LyricBandInset, end = PlayerPagePadding + 4.dp, top = 10.dp, bottom = 10.dp)
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = LyricBandInset)
+            .clip(RoundedCornerShape(14.dp))
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .padding(start = PlayerPagePadding - LyricBandInset, end = PlayerPagePadding + 14.dp, top = 11.dp, bottom = 11.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -940,17 +1035,18 @@ private fun LyricRow(
         )
         if (!translation.isNullOrBlank()) {
             Text(
-                translation, Modifier.padding(top = 4.dp),
+                translation,
+                Modifier.padding(top = 5.dp),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = LyricTranslationFontSize, letterSpacing = LyricTranslationLetterSpacing,
                 ),
-                color = color.copy(alpha = 0.8f),
+                color = color.copy(alpha = if (active) 0.85f else 0.72f),
             )
         }
     }
 }
 
-/** The lyric fades out at its top and bottom instead of being cut off. */
+/** The lyric fades out softly at both edges instead of clipping sharply. */
 private fun Modifier.lyricFade(): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
@@ -958,38 +1054,21 @@ private fun Modifier.lyricFade(): Modifier =
             drawRect(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
-                    LyricFadeEdge to Color.Black,
-                    1f - LyricFadeEdge to Color.Black,
+                    LyricFadeTop to Color.Black,
+                    1f - LyricFadeBottom to Color.Black,
                     1f to Color.Transparent,
                 ),
                 blendMode = BlendMode.DstIn,
             )
         }
 
-/** Above the cover at least; part of the spare height is added to it. */
-private val MusicTopGap = 16.dp
-
-/** From the cover to the title, fixed, so the song reads as the cover's caption. */
-private val MusicCoverInfoGap = 24.dp
-
-/** From the line being sung to the actions at least; most of the spare height is added to it. */
-private val MusicMidGap = 4.dp
-
-/** Under the transport, on both 播放 and 歌词, so the controls stay put when the page is swiped. */
-private val MusicBottomPadding = 32.dp
-private val MusicMinCover = 160.dp
-private val MusicMaxCover = 400.dp
-
-/** The gap above the progress bar, so the actions and the seek bar read as two groups. */
-private val SeekGap = 0.dp
-
 /** The gap above the transport; the progress bar already keeps some room under its track. */
 private val TransportGap = 12.dp
 
 private const val ActiveLyricScale = 1.05f
-private const val FocusedLyricBand = 0.08f
 private val LyricBandInset = 12.dp
-private const val LyricFadeEdge = 0.1f
+private const val LyricFadeTop = 0.08f
+private const val LyricFadeBottom = 0.14f
 
 /**
  * The lyric reads as text to sing along to, not as a headline: a little smaller than a title, and spaced out so the
