@@ -440,8 +440,6 @@
     <string name="downloads_empty_done">下载的内容会出现在这里</string>
     <string name="downloads_empty_active">没有正在下载的内容</string>
     <string name="downloads_cancel_all">全部取消</string>
-    <string name="downloads_cancel_all_title">取消全部下载？</string>
-    <string name="downloads_cancel_all_body">未完成的节目及其已下载的部分会被删除，已扣除的听时不会退回。</string>
     <string name="downloads_delete_title">删除这一集？</string>
     <string name="downloads_delete_song_title">删除《%1$s》？</string>
     <string name="downloads_deleted">已删除</string>
@@ -1116,7 +1114,6 @@
     <string name="appearance_section_text">字号</string>
     <string name="appearance_text_size_hint_short">不影响小说正文独立排版</string>
     <string name="backup_section_archive">备份与恢复</string>
-    <string name="downloads_storage_title">离线下载空间</string>
     <string name="downloads_storage_summary">已下载 %1$d 项 · %2$d 项进行中</string>
 
     <string name="purify_title">替换净化</string>
@@ -1195,4 +1192,22 @@
     <string name="purify_preview_off">本书净化已关闭，预览仅展示开启后的效果</string>
     <string name="purify_rule_error">规则执行失败，已保留原文</string>
     <string name="purify_rule_timeout">规则超时，已自动停用</string>
+    <string name="batch_clear_selection">取消全选</string>
+    <string name="batch_delete_downloads">删除选中的 %1$d 个下载文件？</string>
+    <string name="batch_cancel_downloads">取消选中的 %1$d 个下载任务？</string>
+    <string name="batch_cancel_audio_body">未完成的文件会被删除。已扣除的听时不会退回，再次下载可能重新扣除。</string>
+    <string name="batch_cancel_music_body">未完成的文件会被删除。</string>
+    <string name="batch_stop_downloads">取消下载</string>
+    <string name="batch_remove_books">移出选中的 %1$d 本书？</string>
+    <string name="batch_remove_books_body">这些书的阅读进度和缓存章节也会被清除。</string>
+    <string name="batch_delete_sources">删除选中的 %1$d 个书源？</string>
+    <string name="batch_delete_voices">删除选中的 %1$d 个网络音源？</string>
+    <string name="batch_check_progress">正在校验 %1$d / %2$d</string>
+    <string name="batch_check_result">已校验 %2$d 个书源，%1$d 个有结果</string>
+    <string name="batch_names_more">%1$s 等，另有 %2$d 项</string>
+    <string name="batch_remove">移出</string>
+    <string name="batch_copy">复制</string>
+    <string name="batch_stop">停止</string>
+    <string name="batch_account_action">对选中的 %2$d 项%1$s？</string>
+    <string name="batch_account_body">更改会同步到当前账号。全选仅包含已加载的内容。\n\n%1$s</string>
 </resources>

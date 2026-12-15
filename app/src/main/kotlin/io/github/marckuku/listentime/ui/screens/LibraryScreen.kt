@@ -44,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -91,6 +90,7 @@ import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.ModeSwitch
 import io.github.marckuku.listentime.ui.components.MusicCover
 import io.github.marckuku.listentime.ui.components.SheetNameDialog
+import io.github.marckuku.listentime.ui.components.SelectAllButton
 import io.github.marckuku.listentime.ui.components.SelectionToolbar
 import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
 import io.github.marckuku.listentime.ui.components.ToolbarAction
@@ -274,12 +274,7 @@ fun LibraryScreen(
         actions = {
             if (managing) {
                 val all = keys.isNotEmpty() && keys.all { it in selected }
-                IconButton(onClick = { selected = if (all) emptySet() else keys.toSet() }, enabled = keys.isNotEmpty()) {
-                    Icon(
-                        XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all),
-                        tint = if (all) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                    )
-                }
+                SelectAllButton(all, keys.isNotEmpty()) { selected = if (all) emptySet() else keys.toSet() }
             } else {
                 if (sheets.isNotEmpty() || starred.isNotEmpty()) {
                     IconButton(onClick = { managing = true }) {

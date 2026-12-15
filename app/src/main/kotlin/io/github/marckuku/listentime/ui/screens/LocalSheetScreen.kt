@@ -2,6 +2,8 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,8 +23,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -174,7 +174,7 @@ internal fun LocalSheetScreen(
                             val all = songs.isNotEmpty() && selected.size == songs.size
                             TopGlassIconButton(
                                 icon = XmIcons.Outlined.DoneAll,
-                                contentDescription = stringResource(R.string.history_select_all),
+                                contentDescription = stringResource(if (all) R.string.batch_clear_selection else R.string.history_select_all),
                                 onClick = { selected = if (all) emptySet() else songs.mapTo(HashSet()) { it.key } },
                                 tint = if (all) scheme.primary else scheme.onSurface,
                             )

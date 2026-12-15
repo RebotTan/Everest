@@ -469,8 +469,6 @@
     <string name="downloads_empty_done">Downloads appear here</string>
     <string name="downloads_empty_active">Nothing is downloading</string>
     <string name="downloads_cancel_all">Cancel all</string>
-    <string name="downloads_cancel_all_title">Cancel all downloads?</string>
-    <string name="downloads_cancel_all_body">Episodes that haven\'t finished are removed with their partial files. Listening time already charged is not refunded.</string>
     <string name="downloads_delete_title">Delete this episode?</string>
     <string name="downloads_delete_song_title">Delete “%1$s”?</string>
     <string name="downloads_deleted">Deleted</string>
@@ -1154,7 +1152,6 @@
     <string name="appearance_section_text">Text size</string>
     <string name="appearance_text_size_hint_short">Does not change novel reader typography</string>
     <string name="backup_section_archive">Backup &amp; restore</string>
-    <string name="downloads_storage_title">Offline storage</string>
     <string name="downloads_storage_summary">%1$d done · %2$d active</string>
 
     <string name="purify_title">Text cleanup</string>
@@ -1233,4 +1230,22 @@
     <string name="purify_preview_off">Cleanup is off for this book. Preview shows it enabled</string>
     <string name="purify_rule_error">Rule failed. Original text kept</string>
     <string name="purify_rule_timeout">Rule timed out and was disabled</string>
+    <string name="batch_clear_selection">Deselect all</string>
+    <string name="batch_delete_downloads">Delete selected downloads (%1$d)?</string>
+    <string name="batch_cancel_downloads">Cancel selected downloads (%1$d)?</string>
+    <string name="batch_cancel_audio_body">Partial files will be deleted. Listening time already charged will not be refunded. Downloading again may cost listening time.</string>
+    <string name="batch_cancel_music_body">Partial files will be deleted.</string>
+    <string name="batch_stop_downloads">Cancel downloads</string>
+    <string name="batch_remove_books">Remove selected books (%1$d)?</string>
+    <string name="batch_remove_books_body">Reading progress and cached chapters for these books will also be removed.</string>
+    <string name="batch_delete_sources">Delete selected book sources (%1$d)?</string>
+    <string name="batch_delete_voices">Delete selected voices (%1$d)?</string>
+    <string name="batch_check_progress">Checking %1$d of %2$d</string>
+    <string name="batch_check_result">%1$d of %2$d sources returned results</string>
+    <string name="batch_names_more">%1$s and %2$d more</string>
+    <string name="batch_remove">Remove</string>
+    <string name="batch_copy">Copy</string>
+    <string name="batch_stop">Stop</string>
+    <string name="batch_account_action">%1$s (%2$d)?</string>
+    <string name="batch_account_body">Changes sync to this account. Select all includes only loaded items.\n\n%1$s</string>
 </resources>

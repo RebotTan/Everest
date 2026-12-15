@@ -8,13 +8,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibility
+import io.github.marckuku.listentime.ui.components.BatchConfirmation
+import io.github.marckuku.listentime.ui.components.batchNames
+import io.github.marckuku.listentime.ui.components.BatchButton
+import io.github.marckuku.listentime.ui.components.rememberBatchSelection
+import io.github.marckuku.listentime.ui.components.SelectionToolbar
+import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,12 +39,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
@@ -163,8 +161,10 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     var showLink by rememberSaveable { mutableStateOf(false) }
     var showSubscriptions by rememberSaveable { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
-    var selecting by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
+    val platforms = remember(plugins) { plugins.orEmpty().mapTo(linkedSetOf()) { it.platform } }
+    val batch = rememberBatchSelection(platforms)
+    val selecting = batch.active
+    val selected = batch.keys
     var confirmUninstall by remember { mutableStateOf(false) }
     var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
     var variablesFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -180,14 +180,8 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
         sorting -> BarMode.Sorting
         else -> BarMode.Normal
     }
-    val stopSelecting = { selecting = false; selected = emptySet() }
-    BackHandler(enabled = selecting, onBack = stopSelecting)
-    LaunchedEffect(list) {
-        val names = list.mapTo(HashSet()) { it.platform }
-        selected = selected.filterTo(HashSet()) { it in names }
-        if (list.isEmpty()) selecting = false
-    }
-
+    val stopSelecting = batch::close
+    BackHandler(enabled = sorting) { sorting = false }
     val dockHeight = LocalDockHeight.current
     val scheme = MaterialTheme.colorScheme
     Scaffold(
@@ -218,13 +212,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                     XmSwap(mode, contentAlignment = Alignment.CenterEnd) { shown ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             when (shown) {
-                                BarMode.Selecting -> {
-                                    val all = list.isNotEmpty() && selected.size == list.size
-                                    val tint = animateUiColor(if (all) scheme.primary else LocalContentColor.current, "selectAll")
-                                    IconButton(onClick = { selected = if (all) emptySet() else list.mapTo(HashSet()) { it.platform } }) {
-                                        Icon(XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all), tint = tint)
-                                    }
-                                }
+                                BarMode.Selecting -> BatchButton(batch, platforms)
                                 BarMode.Sorting -> SettingsPillButton(
                                     label = stringResource(R.string.plugin_done),
                                     primary = true,
@@ -235,16 +223,14 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                     IconButton(onClick = { showInstall = true }, enabled = !viewModel.busy) {
                                         Icon(XmIcons.Outlined.Add, stringResource(R.string.plugin_install))
                                     }
-                                    IconButton(onClick = viewModel::updateAll, enabled = !viewModel.busy && list.any { it.info.srcUrl != null }) {
-                                        Icon(XmIcons.Outlined.Refresh, stringResource(R.string.plugin_update_all))
-                                    }
+                                    BatchButton(batch, platforms, !viewModel.busy)
                                     Box {
                                         IconButton(onClick = { showMore = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.plugin_more)) }
                                         XmMenu(showMore, onDismissRequest = { showMore = false }) {
                                             XmMenuItem(
-                                                stringResource(R.string.history_select),
-                                                { showMore = false; selecting = true },
-                                                0, 3, enabled = list.isNotEmpty(),
+                                                stringResource(R.string.plugin_update_all),
+                                                { showMore = false; viewModel.updateAll() },
+                                                0, 3, enabled = !viewModel.busy && list.any { it.info.srcUrl != null },
                                             )
                                             XmMenuItem(
                                                 stringResource(R.string.plugin_sort),
@@ -290,8 +276,8 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                     selecting = selecting,
                                     selected = plugin.platform in selected,
                                     onOpen = { menuFor = plugin.platform },
-                                    onSelect = { on -> selected = if (on) selected + plugin.platform else selected - plugin.platform },
-                                    onLongClick = if (sorting || selecting) null else ({ selecting = true; selected = setOf(plugin.platform) }),
+                                    onSelect = { batch.toggle(plugin.platform) },
+                                    onLongClick = if (sorting || selecting) null else ({ batch.toggle(plugin.platform) }),
                                     onToggle = { viewModel.setEnabled(plugin.platform, it) },
                                 )
                             }
@@ -305,25 +291,23 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            val motion = MaterialTheme.motionScheme
-            AnimatedVisibility(
-                visible = selecting,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = dockHeight + FloatingToolbarDefaults.ScreenOffset),
-                enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-                exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
-            ) {
+            SelectionToolbar(selecting) {
                 val chosen = list.filter { it.platform in selected }
-                SelectionToolbar(
-                    canEnable = chosen.any { it.meta.disabled },
-                    canDisable = chosen.any { !it.meta.disabled },
-                    canUpdate = !viewModel.busy && chosen.any { it.info.srcUrl != null },
-                    canUninstall = !viewModel.busy && chosen.isNotEmpty(),
-                    onEnable = { viewModel.setEnabled(selected, true); stopSelecting() },
-                    onDisable = { viewModel.setEnabled(selected, false); stopSelecting() },
-                    onUpdate = { viewModel.update(selected); stopSelecting() },
-                    onUninstall = { confirmUninstall = true },
-                )
+                ToolbarAction(R.string.plugin_enable, XmIcons.Outlined.ToggleOn, chosen.any { it.meta.disabled }) {
+                    viewModel.setEnabled(selected, true)
+                    stopSelecting()
+                }
+                ToolbarAction(R.string.plugin_disable, XmIcons.Outlined.ToggleOff, chosen.any { !it.meta.disabled }) {
+                    viewModel.setEnabled(selected, false)
+                    stopSelecting()
+                }
+                ToolbarAction(R.string.plugin_update, XmIcons.Outlined.Refresh, !viewModel.busy && chosen.any { it.info.srcUrl != null }) {
+                    viewModel.update(selected)
+                    stopSelecting()
+                }
+                ToolbarAction(R.string.plugin_uninstall, XmIcons.Outlined.Delete, !viewModel.busy && chosen.isNotEmpty()) {
+                    confirmUninstall = true
+                }
             }
         }
     }
@@ -395,16 +379,16 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     }
     if (confirmUninstall) {
         val count = selected.size
-        XmAlertDialog(
-            onDismissRequest = { confirmUninstall = false },
-            title = { Text(pluralStringResource(R.plurals.plugin_uninstall_count, count, count)) },
-            confirmButton = {
-                TextButton(onClick = { confirmUninstall = false; viewModel.uninstall(selected); stopSelecting() }) {
-                    Text(stringResource(R.string.plugin_uninstall), color = scheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmUninstall = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
+        BatchConfirmation(
+            pluralStringResource(R.plurals.plugin_uninstall_count, count, count),
+            batchNames(list.map { it.platform }.filter { it in selected }),
+            stringResource(R.string.plugin_uninstall),
+            onDismiss = { confirmUninstall = false },
+        ) {
+            confirmUninstall = false
+            viewModel.uninstall(selected)
+            stopSelecting()
+        }
     }
     if (showSubscriptions) SubscriptionsSheet(
         subscriptions,
@@ -507,29 +491,6 @@ private fun PluginRow(
                 }
             }
         }
-    }
-}
-
-private val SelectionToolbarSpace = 112.dp
-
-/** What can be done to the selected plugins at once, floating above the list. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SelectionToolbar(
-    canEnable: Boolean,
-    canDisable: Boolean,
-    canUpdate: Boolean,
-    canUninstall: Boolean,
-    onEnable: () -> Unit,
-    onDisable: () -> Unit,
-    onUpdate: () -> Unit,
-    onUninstall: () -> Unit,
-) {
-    HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()) {
-        ToolbarAction(R.string.plugin_enable, XmIcons.Outlined.ToggleOn, canEnable, onEnable)
-        ToolbarAction(R.string.plugin_disable, XmIcons.Outlined.ToggleOff, canDisable, onDisable)
-        ToolbarAction(R.string.plugin_update, XmIcons.Outlined.Refresh, canUpdate, onUpdate)
-        ToolbarAction(R.string.plugin_uninstall, XmIcons.Outlined.Delete, canUninstall, onUninstall)
     }
 }
 
@@ -727,7 +688,7 @@ private fun InstallJobSheet(job: InstallJob, onDismiss: () -> Unit) {
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         confirmValueChange = { it != SheetValue.Hidden || !running },
     )
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     val scheme = MaterialTheme.colorScheme
     FloatingSheet(
         onDismiss = onDismiss,

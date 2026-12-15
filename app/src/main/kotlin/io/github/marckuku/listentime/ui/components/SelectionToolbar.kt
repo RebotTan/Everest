@@ -8,7 +8,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -41,13 +45,16 @@ internal val SelectionToolbarSpace = 112.dp
 @Composable
 internal fun BoxScope.SelectionToolbar(visible: Boolean, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit) {
     val motion = MaterialTheme.motionScheme
+    val animated = rememberAnimationsEnabled()
     AnimatedVisibility(
         visible = visible,
         modifier = modifier.align(Alignment.BottomCenter).padding(bottom = LocalDockHeight.current + FloatingToolbarDefaults.ScreenOffset),
-        enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-        exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
+        enter = if (!animated) EnterTransition.None else slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
+        exit = if (!animated) ExitTransition.None else slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
     ) {
-        HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(), content = actions)
+        HorizontalFloatingToolbar(expanded = true, colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), content = actions)
+        }
     }
 }
 
@@ -56,7 +63,7 @@ internal fun BoxScope.SelectionToolbar(visible: Boolean, modifier: Modifier = Mo
 internal fun ToolbarAction(@StringRes label: Int, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.widthIn(min = 64.dp).clip(MaterialTheme.shapes.large)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .quietClickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.38f)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

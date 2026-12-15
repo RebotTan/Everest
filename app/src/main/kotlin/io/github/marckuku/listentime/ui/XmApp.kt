@@ -603,7 +603,7 @@ internal fun XmAppContent(
                     entry<AppRoute.Downloads> {
                         Surface(Modifier.fillMaxSize()) {
                             if (downloads != null) DownloadsScreen(
-                                downloads, ::openAlbum,
+                                downloads, ::openAlbum, nowPlaying = nowPlaying,
                                 onPlay = { albumId, trackId -> playback?.playEpisode(albumId, trackId) },
                                 onPlaySongs = { songs -> musicPlayer?.playback?.playList(songs, 0, source = MusicPlaySource(MusicPlaySource.Type.Download)) },
                                 onBack = { navigator.pop() },

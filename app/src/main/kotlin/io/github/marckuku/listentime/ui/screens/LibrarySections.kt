@@ -1,6 +1,18 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.annotation.StringRes
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.marckuku.listentime.library.ListSection
+import io.github.marckuku.listentime.ui.components.BatchButton
+import io.github.marckuku.listentime.ui.components.BatchConfirmation
+import io.github.marckuku.listentime.ui.components.SelectionToolbar
+import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
+import io.github.marckuku.listentime.ui.components.ToolbarAction
+import io.github.marckuku.listentime.ui.components.batchNames
+import io.github.marckuku.listentime.ui.components.rememberBatchSelection
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -93,9 +105,6 @@ fun LibrarySectionScreen(
     onOpenAnchor: (String) -> Unit,
     onPlay: (String, String, Long) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-    val failed = stringResource(R.string.library_action_failed)
     val openAlbum: (String) -> Unit = { albumId -> if (albumId.isNotEmpty()) onOpenAlbum(albumId) }
     LaunchedEffect(section) {
         when (section) {
@@ -107,19 +116,27 @@ fun LibrarySectionScreen(
             LibrarySection.Anchors -> viewModel.followings.ensureLoaded()
         }
     }
-    // A change to the account. If the server refuses it, the row stays where it was and the snackbar says so.
-    val attempt: (suspend () -> Unit) -> Unit = { change ->
-        scope.launch {
-            try {
-                change()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                snackbar.showSnackbar(failed)
-            }
-        }
+    if (section == LibrarySection.Subscriptions) {
+        AccountCollection(
+            section, viewModel.subscriptions, viewModel::activeIdentity, onBack, openAlbum,
+            R.string.listen_empty_subscriptions, R.string.listen_unsubscribe, XmIcons.Filled.LibraryAddCheck,
+            id = { it.album.id }, title = { it.album.title }, album = { it.album.id },
+            cover = { it.album.coverUrl }, subtitle = { it.latestTitle }, unread = { it.unreadCount.toInt() },
+            remove = viewModel::unsubscribe,
+        )
+        return
     }
-    BrowsePage(stringResource(section.label), onBack, snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) }) {
+    if (section == LibrarySection.Favorites) {
+        AccountCollection(
+            section, viewModel.favorites, viewModel::activeIdentity, onBack, openAlbum,
+            R.string.listen_empty_favorites, R.string.listen_unfavorite, XmIcons.Filled.Favorite,
+            id = { it.id }, title = { it.title }, album = { it.albumId },
+            cover = { it.coverUrl }, subtitle = { it.albumTitle }, unread = { 0 },
+            remove = viewModel::unfavorite,
+        )
+        return
+    }
+    BrowsePage(stringResource(section.label), onBack) {
         when (section) {
             LibrarySection.Cloud -> {
                 val cloud by viewModel.cloudHistory.flow.collectAsStateWithLifecycle()
@@ -166,59 +183,7 @@ fun LibrarySectionScreen(
                     )
                 }
             }
-            LibrarySection.Subscriptions -> {
-                val subscriptions by viewModel.subscriptions.flow.collectAsStateWithLifecycle()
-                ListingPage(
-                    state = subscriptions,
-                    signedOutText = R.string.listen_signed_out,
-                    emptyText = R.string.listen_empty_subscriptions,
-                    onRefresh = { viewModel.subscriptions.refresh() },
-                    onLoadMore = { viewModel.subscriptions.loadMore() },
-                    key = { it.album.id },
-                ) { item ->
-                    val unread = item.unreadCount.toInt()
-                    ListingRow(
-                        cover = item.album.coverUrl,
-                        title = item.album.title,
-                        subtitle = item.latestTitle,
-                        meta = if (unread > 0) pluralStringResource(R.plurals.listen_unplayed, unread, unread) else "",
-                        onOpen = { openAlbum(item.album.id) },
-                        large = true,
-                        roomy = true,
-                        trailing = {
-                            IconButton(onClick = { attempt { viewModel.unsubscribe(item) } }) {
-                                Icon(XmIcons.Filled.LibraryAddCheck, stringResource(R.string.listen_unsubscribe), tint = MaterialTheme.colorScheme.primary)
-                            }
-                        },
-                    )
-                }
-            }
-            LibrarySection.Favorites -> {
-                val favorites by viewModel.favorites.flow.collectAsStateWithLifecycle()
-                ListingPage(
-                    state = favorites,
-                    signedOutText = R.string.listen_signed_out,
-                    emptyText = R.string.listen_empty_favorites,
-                    onRefresh = { viewModel.favorites.refresh() },
-                    onLoadMore = { viewModel.favorites.loadMore() },
-                    key = { it.id },
-                ) { track ->
-                    ListingRow(
-                        cover = track.coverUrl,
-                        title = track.title,
-                        subtitle = track.albumTitle,
-                        meta = "",
-                        onOpen = { openAlbum(track.albumId) },
-                        large = true,
-                        roomy = true,
-                        trailing = {
-                            IconButton(onClick = { attempt { viewModel.unfavorite(track) } }) {
-                                Icon(XmIcons.Filled.Favorite, stringResource(R.string.listen_unfavorite), tint = MaterialTheme.colorScheme.primary)
-                            }
-                        },
-                    )
-                }
-            }
+            LibrarySection.Subscriptions, LibrarySection.Favorites -> Unit
             LibrarySection.Bookmarks -> {
                 val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
                 BookmarkPage(bookmarks, onPlay = { entry -> onPlay(entry.albumId, entry.trackId, entry.positionMs) })
@@ -245,6 +210,100 @@ fun LibrarySectionScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun <T> AccountCollection(
+    section: LibrarySection,
+    listing: ListSection<T>,
+    identity: () -> String?,
+    onBack: () -> Unit,
+    openAlbum: (String) -> Unit,
+    @StringRes emptyText: Int,
+    @StringRes action: Int,
+    icon: ImageVector,
+    id: (T) -> String,
+    title: (T) -> String,
+    album: (T) -> String,
+    cover: (T) -> String?,
+    subtitle: (T) -> String,
+    unread: (T) -> Int,
+    remove: suspend (T) -> Unit,
+) {
+    val state by listing.flow.collectAsStateWithLifecycle()
+    val account = identity()
+    val ids = state.items.mapTo(linkedSetOf(), id)
+    val batch = rememberBatchSelection(ids, account)
+    val chosen = state.items.filter { id(it) in batch.keys }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val failed = stringResource(R.string.library_action_failed)
+    var pending by remember(account) { mutableStateOf<List<T>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun applyChanges(targets: List<T>) {
+        if (busy || account == null) return
+        busy = true
+        scope.launch {
+            try {
+                for (target in targets) {
+                    if (identity() != account) return@launch
+                    remove(target)
+                }
+                batch.close()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Stop at the first refusal. Only confirmed removals have left the list.
+                scope.launch { snackbar.showSnackbar(failed) }
+            } finally {
+                busy = false
+            }
+        }
+    }
+    BrowsePage(
+        title = if (batch.active) stringResource(R.string.history_selected, chosen.size) else stringResource(section.label),
+        onBack = { if (batch.active) batch.close() else onBack() },
+        selecting = batch.active,
+        actions = { if (!busy) BatchButton(batch, ids) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            ListingPage(
+                state, R.string.listen_signed_out, emptyText,
+                onRefresh = { if (!busy) listing.refresh() },
+                onLoadMore = { if (!busy) listing.loadMore() },
+                key = id, selecting = batch.active,
+            ) { item ->
+                val count = unread(item)
+                val toggle = { if (!busy) batch.toggle(id(item)) }
+                ListingRow(
+                    cover = cover(item), title = title(item), subtitle = subtitle(item),
+                    meta = if (count > 0) pluralStringResource(R.plurals.listen_unplayed, count, count) else "",
+                    onOpen = { if (batch.active) toggle() else openAlbum(album(item)) },
+                    onLongClick = toggle, large = true, roomy = true,
+                    trailing = {
+                        if (batch.active) Checkbox(id(item) in batch.keys, onCheckedChange = null)
+                        else IconButton(onClick = { applyChanges(listOf(item)) }, enabled = !busy && !state.loading) {
+                            Icon(icon, stringResource(action), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                )
+            }
+            SelectionToolbar(batch.active) {
+                ToolbarAction(action, icon, !busy && !state.loading && chosen.isNotEmpty()) { pending = chosen }
+            }
+        }
+    }
+    pending?.let { targets ->
+        BatchConfirmation(
+            stringResource(R.string.batch_account_action, stringResource(action), targets.size),
+            stringResource(R.string.batch_account_body, batchNames(targets.map(title))),
+            stringResource(action), onDismiss = { pending = null },
+        ) {
+            pending = null
+            applyChanges(targets)
         }
     }
 }
@@ -287,6 +346,7 @@ private fun <T> ListingPage(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     key: (T) -> Any,
+    selecting: Boolean = false,
     row: @Composable (T) -> Unit,
 ) {
     val lazy = rememberLazyListState()
@@ -305,7 +365,7 @@ private fun <T> ListingPage(
             !state.loaded && failure == null -> ListSkeleton()
             state.items.isEmpty() && failure != null -> ErrorState(failure, onRefresh)
             state.items.isEmpty() -> Note(stringResource(emptyText))
-            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy, contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
+            else -> LazyColumn(Modifier.fillMaxSize(), state = lazy, contentPadding = PaddingValues(bottom = if (selecting) LocalDockHeight.current + SelectionToolbarSpace else rememberBottomBarClearance())) {
                 items(state.items, key = key) { row(it) }
                 item(key = "footer") { PagingFooter(state.loading, failure != null, state.next != null, onLoadMore) }
             }

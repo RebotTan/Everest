@@ -88,9 +88,11 @@ class HttpTtsStore(dir: File) {
         return BookSourceImportResult(added, updated, skipped)
     }
 
-    fun remove(id: Long) {
+    fun remove(id: Long) = removeAll(setOf(id))
+
+    fun removeAll(ids: Set<Long>) {
         synchronized(lock) {
-            val next = _sources.value.filterNot { it.id == id }
+            val next = _sources.value.filterNot { it.id in ids }
             _sources.value = next
             persist(next)
         }

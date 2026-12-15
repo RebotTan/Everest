@@ -2,20 +2,21 @@ package io.github.marckuku.listentime.ui.screens
 
 import android.os.SystemClock
 import android.text.format.Formatter
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import io.github.marckuku.listentime.ui.components.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,12 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FilterChip
-import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
-import io.github.marckuku.listentime.ui.components.LocalDockHeight
-import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
-import io.github.marckuku.listentime.ui.components.XmMenu
-import io.github.marckuku.listentime.ui.components.XmMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,9 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +51,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,16 +67,6 @@ import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.download.DownloadsViewModel
 import io.github.marckuku.listentime.download.downloadErrorMessage
-import io.github.marckuku.listentime.ui.components.BrowsePage
-import io.github.marckuku.listentime.ui.components.Cover
-import io.github.marckuku.listentime.ui.components.MusicCover
-import io.github.marckuku.listentime.ui.components.PagerTabs
-import io.github.marckuku.listentime.ui.components.SettingsTone
-import io.github.marckuku.listentime.ui.components.SettingsToneBadge
-import io.github.marckuku.listentime.ui.components.SettlingPager
-import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
-import io.github.marckuku.listentime.ui.components.formatDuration
-import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -108,7 +90,7 @@ private sealed interface PendingRemoval {
     data class Song(val task: DownloadTask) : PendingRemoval
     /** An unfinished episode that was already charged: cancelling it gives up that listening time. */
     data class Charged(val task: DownloadTask) : PendingRemoval
-    data object Unfinished : PendingRemoval
+    data class Selected(val tasks: List<DownloadTask>, val completed: Boolean) : PendingRemoval
 }
 
 /**
@@ -123,6 +105,7 @@ fun DownloadsScreen(
     onPlay: (albumId: String, trackId: String) -> Unit,
     onPlaySongs: (List<MusicItem>) -> Unit = {},
     onBack: (() -> Unit)? = null,
+    nowPlaying: NowPlaying = NowPlaying(),
 ) {
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val free by viewModel.freeBytes.collectAsStateWithLifecycle()
@@ -143,45 +126,43 @@ fun DownloadsScreen(
     val scope = rememberCoroutineScope()
     val deleted = stringResource(R.string.downloads_deleted)
     val running = active.any { it.state == DownloadState.Queued || it.state == DownloadState.Running }
+    val shown = if (bothKinds) filter else if (songs.isEmpty()) DoneFilter.Books else DoneFilter.Music
+    val completed = pager.currentPage == DoneTab
+    val visible = when {
+        !completed -> active
+        shown == DoneFilter.Music -> songs
+        else -> done.filter { it.kind == ContentKind.Episode }
+    }
+    val ids = visible.mapTo(linkedSetOf()) { it.taskId }
+    val batch = rememberBatchSelection(ids, if (completed) shown else null)
+    val chosen = visible.filter { it.taskId in batch.keys }
     BrowsePage(
-        stringResource(R.string.downloads_title),
+        title = if (batch.active) stringResource(R.string.history_selected, chosen.size) else stringResource(R.string.downloads_title),
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
-        onBack = onBack ?: {},
-        navigation = onBack != null,
+        onBack = { if (batch.active) batch.close() else onBack?.invoke() },
+        navigation = batch.active || onBack != null,
+        selecting = batch.active,
         actions = {
-            if (pager.currentPage == ActiveTab && active.isNotEmpty()) {
+            BatchButton(batch, ids)
+            if (!batch.active && !completed && active.isNotEmpty()) {
                 if (running) {
                     IconButton(onClick = viewModel::pauseAll) { Icon(XmIcons.Outlined.PauseCircle, stringResource(R.string.downloads_pause_all)) }
                 } else {
                     IconButton(onClick = viewModel::resumeAll) { Icon(XmIcons.Outlined.PlayCircle, stringResource(R.string.downloads_resume_all)) }
                 }
-                IconButton(onClick = { removal = PendingRemoval.Unfinished }) {
+                IconButton(onClick = { removal = PendingRemoval.Selected(active, false) }) {
                     Icon(XmIcons.Outlined.Cancel, stringResource(R.string.downloads_cancel_all))
                 }
             }
         },
     ) {
-        Column(Modifier.fillMaxSize()) {
-            val doneCount = albums.sumOf { it.episodes.size } + songs.size
-            StorageBar(
-                used = done.sumOf { it.bytes } + active.sumOf { it.bytes },
-                free = free,
-                doneCount = doneCount,
-                activeCount = active.size,
-            )
-            PagerTabs(
-                pager,
-                listOf(
-                    tabLabel(R.string.downloads_tab_done, doneCount),
-                    tabLabel(R.string.downloads_tab_active, active.size),
-                ),
-            )
-            SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+        StorageBar(done.sumOf { it.bytes }, free)
+        PagerTabs(pager, listOf(tabLabel(R.string.downloads_tab_done, done.size), tabLabel(R.string.downloads_tab_active, active.size)))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            SettlingPager(pager, Modifier.fillMaxSize()) { page ->
                 if (page == DoneTab) {
                     DonePage(
-                        albums = albums, songs = songs,
-                        filter = if (bothKinds) filter else null,
-                        onFilter = { filter = it },
+                        albums, songs, filter.takeIf { bothKinds }, { filter = it }, batch, nowPlaying,
                         onPlay = { onPlay(it.albumId, it.trackId) },
                         onPlayAllSongs = { onPlaySongs(songs.mapNotNull { it.song() }) },
                         onOpenAlbum = onOpenAlbum,
@@ -190,9 +171,33 @@ fun DownloadsScreen(
                         onDeleteSong = { removal = PendingRemoval.Song(it) },
                     )
                 } else {
-                    ActivePage(active, viewModel, onCancel = { task ->
+                    ActivePage(active, viewModel, batch) { task ->
                         if (task.receiptId != null) removal = PendingRemoval.Charged(task) else viewModel.cancel(task.trackId)
-                    })
+                    }
+                }
+            }
+            SelectionToolbar(batch.active) {
+                if (completed) {
+                    ToolbarAction(R.string.downloads_delete, XmIcons.Outlined.Delete, chosen.isNotEmpty()) {
+                        removal = PendingRemoval.Selected(chosen, true)
+                    }
+                } else {
+                    ToolbarAction(R.string.downloads_pause, XmIcons.Outlined.Pause, chosen.any {
+                        it.state == DownloadState.Queued || it.state == DownloadState.Running
+                    }) {
+                        viewModel.pauseSelected(batch.keys)
+                        batch.close()
+                    }
+                    val paused = chosen.any { it.state == DownloadState.Paused }
+                    val failed = chosen.any { it.state == DownloadState.Failed }
+                    ToolbarAction(if (failed && !paused) R.string.downloads_retry else R.string.downloads_resume,
+                        if (failed && !paused) XmIcons.Outlined.Refresh else XmIcons.Outlined.PlayArrow, paused || failed) {
+                        viewModel.resumeSelected(batch.keys)
+                        batch.close()
+                    }
+                    ToolbarAction(R.string.downloads_cancel, XmIcons.Outlined.Close, chosen.isNotEmpty()) {
+                        removal = PendingRemoval.Selected(chosen, false)
+                    }
                 }
             }
         }
@@ -203,11 +208,16 @@ fun DownloadsScreen(
             onConfirm = {
                 removal = null
                 val removed = when (pending) {
+                    is PendingRemoval.Selected -> {
+                        val targets = pending.tasks.mapTo(hashSetOf()) { it.taskId }
+                        if (pending.completed) viewModel.deleteSelected(targets) else viewModel.cancelSelected(targets)
+                        batch.close()
+                        pending.completed
+                    }
                     is PendingRemoval.Episode -> { viewModel.delete(pending.task.trackId); true }
                     is PendingRemoval.Album -> { viewModel.deleteAlbum(pending.album.id); true }
                     is PendingRemoval.Song -> { viewModel.delete(pending.task.trackId); true }
                     is PendingRemoval.Charged -> { viewModel.cancel(pending.task.trackId); false }
-                    PendingRemoval.Unfinished -> { viewModel.cancelAll(); false }
                 }
                 // Every way of removing a download says so, not only the songs.
                 if (removed) scope.launch { snackbar.showSnackbar(deleted, duration = SnackbarDuration.Short) }
@@ -221,111 +231,39 @@ fun DownloadsScreen(
 private fun tabLabel(label: Int, count: Int): String =
     if (count == 0) stringResource(label) else stringResource(R.string.downloads_tab_count, stringResource(label), count)
 
-/** Space the downloads take against what the device has left, styled as a M3 Expressive spliced storage card. */
 @Composable
-private fun StorageBar(used: Long, free: Long?, doneCount: Int, activeCount: Int) {
+private fun StorageBar(used: Long, free: Long?) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val palette = rememberSettingsSplicedPalette()
-    val fraction = if (free == null || used + free <= 0) 0f else (used.toFloat() / (used + free)).coerceIn(0f, 1f)
-    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
-        SplicedSettingsGroup {
-            item { shape ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = shape,
-                    color = palette.cardSurface,
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            SettingsToneBadge(icon = XmIcons.Outlined.Storage, tone = SettingsTone.Listen)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = stringResource(R.string.downloads_storage_title),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = stringResource(R.string.downloads_storage_summary, doneCount, activeCount),
-                                    fontSize = 12.5.sp,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Text(
-                                text = Formatter.formatShortFileSize(context, used),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                style = TextStyle(fontFeatureSettings = "tnum"),
-                                color = scheme.onSurface,
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(start = 48.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.softSurface),
-                            ) {
-                                if (fraction > 0f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .fillMaxWidth(fraction.coerceAtLeast(0.02f))
-                                            .clip(CircleShape)
-                                            .background(scheme.primary),
-                                    )
-                                }
-                            }
-                            if (free != null) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.downloads_storage_used, Formatter.formatShortFileSize(context, used)),
-                                        fontSize = 11.5.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        style = TextStyle(fontFeatureSettings = "tnum"),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.downloads_storage_free, Formatter.formatShortFileSize(context, free)),
-                                        fontSize = 11.5.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        style = TextStyle(fontFeatureSettings = "tnum"),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    Column(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.downloads_storage_used, Formatter.formatShortFileSize(context, used)),
+                Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.tabular())
+            if (free != null) Text(stringResource(R.string.downloads_storage_free, Formatter.formatShortFileSize(context, free)),
+                Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.tabular(),
+                textAlign = TextAlign.End, color = scheme.onSurfaceVariant)
+        }
+        if (free != null && used + free > 0) {
+            LinearProgressIndicator(progress = { used.toFloat() / (used + free) },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                gapSize = 0.dp, drawStopIndicator = {})
         }
     }
 }
 
-/** Albums, each opening in place into its episodes, or the downloaded songs. The chips split the two kinds. */
+@Composable
+private fun downloadPadding(batch: BatchSelection<String>) =
+    PaddingValues(bottom = rememberBottomBarClearance(if (batch.active) SelectionToolbarSpace else XmLayout.ItemGap))
+
 @Composable
 private fun DonePage(
     albums: List<DownloadedAlbum>,
     songs: List<DownloadTask>,
     filter: DoneFilter?,
     onFilter: (DoneFilter) -> Unit,
+    batch: BatchSelection<String>,
+    nowPlaying: NowPlaying,
     onPlay: (DownloadTask) -> Unit,
     onPlayAllSongs: () -> Unit,
     onOpenAlbum: (String) -> Unit,
@@ -345,13 +283,14 @@ private fun DonePage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DoneFilter.entries.forEach { option ->
-                    FilterChip(selected = option == shown, onClick = { onFilter(option) }, label = { Text(stringResource(option.label)) })
+                    BrowsePillChip(stringResource(option.label), option == shown, { onFilter(option) },
+                        Modifier.semantics { selected = option == shown })
                 }
             }
         }
         when (shown) {
-            DoneFilter.Books -> AlbumList(albums, onPlay, onOpenAlbum, onDeleteEpisode, onDeleteAlbum)
-            DoneFilter.Music -> SongList(songs, onPlayAll = onPlayAllSongs, onPlay = onPlay, onDelete = onDeleteSong)
+            DoneFilter.Books -> AlbumList(albums, batch, nowPlaying, onPlay, onOpenAlbum, onDeleteEpisode, onDeleteAlbum)
+            DoneFilter.Music -> SongList(songs, batch, nowPlaying, onPlayAll = onPlayAllSongs, onPlay = onPlay, onDelete = onDeleteSong)
         }
     }
 }
@@ -360,18 +299,20 @@ private fun DonePage(
 @Composable
 private fun AlbumList(
     albums: List<DownloadedAlbum>,
+    batch: BatchSelection<String>,
+    nowPlaying: NowPlaying,
     onPlay: (DownloadTask) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onDeleteEpisode: (DownloadTask) -> Unit,
     onDeleteAlbum: (DownloadedAlbum) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = downloadPadding(batch)) {
         for (album in albums) {
             val open = album.id in expanded
             item(key = "album-${album.id}") {
                 AlbumRow(
-                    album, open,
+                    album, open, batch,
                     onToggle = { expanded = if (open) expanded - album.id else expanded + album.id },
                     onOpenAlbum = { onOpenAlbum(album.id) },
                     onDelete = { onDeleteAlbum(album) },
@@ -379,7 +320,7 @@ private fun AlbumList(
             }
             if (open) {
                 items(album.episodes, key = { "episode-${it.trackId}" }) { task ->
-                    DoneEpisodeRow(task, onPlay = { onPlay(task) }, onDelete = { onDeleteEpisode(task) })
+                    DoneMediaRow(task, batch, task.trackId == nowPlaying.trackId, onPlay = { onPlay(task) }, onDelete = { onDeleteEpisode(task) })
                 }
             }
         }
@@ -388,77 +329,79 @@ private fun AlbumList(
 
 /** The downloaded songs, newest first, behind 播放全部. */
 @Composable
-private fun SongList(songs: List<DownloadTask>, onPlayAll: () -> Unit, onPlay: (DownloadTask) -> Unit, onDelete: (DownloadTask) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
-        item(key = "play-all") { PlayAllRow(songs.size, onPlayAll) }
+private fun SongList(songs: List<DownloadTask>, batch: BatchSelection<String>, nowPlaying: NowPlaying, onPlayAll: () -> Unit, onPlay: (DownloadTask) -> Unit, onDelete: (DownloadTask) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = downloadPadding(batch)) {
+        if (!batch.active) item(key = "play-all") { PlayAllRow(songs.size, onPlayAll) }
         items(songs, key = { "song-${it.trackId}" }) { task ->
-            DoneSongRow(task, onPlay = { onPlay(task) }, onDelete = { onDelete(task) })
+            DoneMediaRow(task, batch, task.trackId == nowPlaying.songKey, onPlay = { onPlay(task) }, onDelete = { onDelete(task) })
         }
     }
 }
 
 @Composable
-private fun PlayAllRow(count: Int, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp).padding(horizontal = XmLayout.PagePadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(XmIcons.Filled.PlayArrow, contentDescription = null, tint = scheme.primary)
-        Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.music_play_all), style = MaterialTheme.typography.titleSmall, color = scheme.primary)
-        Text(
-            pluralStringResource(R.plurals.music_song_count, count, count), Modifier.padding(start = 8.dp),
-            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** A downloaded song: cover, title and artist, its size as quiet meta, and 删除 behind the menu. */
-@Composable
-private fun DoneSongRow(task: DownloadTask, onPlay: () -> Unit, onDelete: () -> Unit) {
-    val context = LocalContext.current
-    val scheme = MaterialTheme.colorScheme
+private fun TaskMenu(label: Int, icon: ImageVector, action: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(R.string.action_play), onClick = onPlay)
-            .padding(start = XmLayout.PagePadding, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MusicCover(task.coverUrl, Modifier.size(CoverSize), MaterialTheme.shapes.small)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(task.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(
-                    task.albumTitle.takeIf { it.isNotBlank() },
-                    Formatter.formatShortFileSize(context, task.bytes),
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+    Box {
+        IconButton(onClick = { menu = true }) {
+            Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.player_more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.player_more), tint = scheme.onSurfaceVariant) }
-            XmMenu(menu, onDismissRequest = { menu = false }) {
-                XmMenuItem(stringResource(R.string.downloads_delete), { menu = false; onDelete() }, 0, 1, XmIcons.Outlined.Delete)
+        XmMenu(menu, onDismissRequest = { menu = false }) {
+            XmMenuItem(stringResource(label), { menu = false; action() }, 0, 1, icon)
+        }
+    }
+}
+
+@Composable
+private fun DoneMediaRow(task: DownloadTask, batch: BatchSelection<String>, playing: Boolean, onPlay: () -> Unit, onDelete: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val checked = task.taskId in batch.keys
+    val toggle = { batch.toggle(task.taskId) }
+    val song = task.kind == ContentKind.Song
+    val click = if (batch.active) Modifier.batchCheck(checked, toggle) else
+        Modifier.quietClickable(role = Role.Button, onClickLabel = stringResource(R.string.action_play), onLongClick = toggle, onClick = onPlay)
+    Column {
+        Row(Modifier.fillMaxWidth().then(click).padding(start = XmLayout.PagePadding, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (song) MusicCover(task.coverUrl, Modifier.size(CoverSize))
+            else Text(task.index?.toString().orEmpty(), Modifier.width(CoverSize), style = MaterialTheme.typography.labelLarge.tabular(),
+                color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(task.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    color = if (playing) scheme.primary else scheme.onSurface,
+                    fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = if (song) 1 else 2, overflow = TextOverflow.Ellipsis)
+                val detail = if (song) task.albumTitle.takeIf { it.isNotBlank() }
+                    else task.durationSeconds.takeIf { it > 0 }?.let { formatDuration(it) }
+                Text(listOfNotNull(detail, Formatter.formatShortFileSize(LocalContext.current, task.bytes)).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall.tabular(), color = scheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (playing) PlayingBars(Modifier.size(PlayingMarkSize))
+            if (batch.active) Checkbox(checked, null, Modifier.padding(12.dp))
+            else TaskMenu(R.string.downloads_delete, XmIcons.Outlined.Delete, onDelete)
         }
+        MediaHairlineDivider(startIndent = XmLayout.PagePadding + CoverSize + 12.dp)
     }
 }
 
 @Composable
-private fun AlbumRow(album: DownloadedAlbum, open: Boolean, onToggle: () -> Unit, onOpenAlbum: () -> Unit, onDelete: () -> Unit) {
+private fun AlbumRow(album: DownloadedAlbum, open: Boolean, batch: BatchSelection<String>, onToggle: () -> Unit, onOpenAlbum: () -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val turn by animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "albumChevron")
+    val turn = animateUiFloat(if (open) 180f else 0f, "albumChevron")
     var menu by remember { mutableStateOf(false) }
+    val ids = remember(album) { album.episodes.mapTo(hashSetOf()) { it.taskId } }
+    val selected = ids.count { it in batch.keys }
+    val toggle = { batch.toggleGroup(ids) }
+    val expandLabel = stringResource(if (open) R.string.downloads_hide_episodes else R.string.downloads_show_episodes)
     Row(
         Modifier.fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = stringResource(if (open) R.string.downloads_hide_episodes else R.string.downloads_show_episodes), onClick = onToggle)
+            .quietClickable(role = Role.Button, onLongClick = if (batch.active) null else toggle,
+                onClick = if (batch.active) toggle else onToggle)
             .padding(start = XmLayout.PagePadding, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(album.coverUrl, Modifier.size(CoverSize), MaterialTheme.shapes.small)
+        Cover(album.coverUrl, Modifier.size(CoverSize), RoundedCornerShape(10.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(album.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val count = album.episodes.size
@@ -467,8 +410,16 @@ private fun AlbumRow(album: DownloadedAlbum, open: Boolean, onToggle: () -> Unit
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
         }
-        Icon(XmIcons.Filled.KeyboardArrowDown, contentDescription = null, Modifier.graphicsLayer { rotationZ = turn }, tint = scheme.onSurfaceVariant)
-        Box {
+        IconButton(onClick = onToggle) {
+            Icon(XmIcons.Filled.KeyboardArrowDown, expandLabel, Modifier.graphicsLayer { rotationZ = turn }, tint = scheme.onSurfaceVariant)
+        }
+        if (batch.active) {
+            TriStateCheckbox(when (selected) {
+                0 -> ToggleableState.Off
+                ids.size -> ToggleableState.On
+                else -> ToggleableState.Indeterminate
+            }, toggle)
+        } else Box {
             IconButton(onClick = { menu = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.player_more), tint = scheme.onSurfaceVariant) }
             XmMenu(menu, onDismissRequest = { menu = false }) {
                 XmMenuItem(stringResource(R.string.downloads_open_album), { menu = false; onOpenAlbum() }, 0, 2, XmIcons.Outlined.Album)
@@ -478,69 +429,45 @@ private fun AlbumRow(album: DownloadedAlbum, open: Boolean, onToggle: () -> Unit
     }
 }
 
-/** An episode under its album, indented to the album title: number, title, length and size, and a delete icon. */
 @Composable
-private fun DoneEpisodeRow(task: DownloadTask, onPlay: () -> Unit, onDelete: () -> Unit) {
-    val context = LocalContext.current
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(R.string.action_play), onClick = onPlay)
-            .padding(start = XmLayout.PagePadding, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            task.index?.toString().orEmpty(), Modifier.width(CoverSize), style = MaterialTheme.typography.labelLarge,
-            color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
-        )
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(task.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(
-                    task.durationSeconds.takeIf { it > 0 }?.let { formatDuration(it) },
-                    Formatter.formatShortFileSize(context, task.bytes),
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
-        }
-        IconButton(onClick = onDelete) { Icon(XmIcons.Outlined.Delete, stringResource(R.string.downloads_delete), tint = scheme.onSurfaceVariant) }
-    }
-}
-
-@Composable
-private fun ActivePage(active: List<DownloadTask>, viewModel: DownloadsViewModel, onCancel: (DownloadTask) -> Unit) {
+private fun ActivePage(active: List<DownloadTask>, viewModel: DownloadsViewModel, batch: BatchSelection<String>, onCancel: (DownloadTask) -> Unit) {
     if (active.isEmpty()) {
         EmptyPage(XmIcons.Outlined.Downloading, R.string.downloads_empty_active)
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = rememberBottomBarClearance())) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = downloadPadding(batch)) {
         items(active, key = { it.trackId }) { task ->
             ActiveRow(
-                task,
+                task, batch,
                 onPause = { viewModel.pause(task.trackId) },
                 onResume = { viewModel.resume(task.trackId) },
                 onCancel = { onCancel(task) },
             )
+            MediaHairlineDivider(startIndent = XmLayout.PagePadding + CoverSize + 12.dp)
         }
     }
 }
 
 /** Cover, title and album, then the bar with how much has arrived and how fast; pause or resume, and remove. */
 @Composable
-private fun ActiveRow(task: DownloadTask, onPause: () -> Unit, onResume: () -> Unit, onCancel: () -> Unit) {
+private fun ActiveRow(task: DownloadTask, batch: BatchSelection<String>, onPause: () -> Unit, onResume: () -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val running = task.state == DownloadState.Running
     val waiting = task.state == DownloadState.Queued
     val total = task.totalBytes?.takeIf { it > 0 }
     val speed = rememberSpeed(task.bytes, running)
+    val checked = task.taskId in batch.keys
+    val toggle = { batch.toggle(task.taskId) }
     Row(
-        Modifier.fillMaxWidth().padding(start = XmLayout.PagePadding, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().then(if (batch.active) Modifier.batchCheck(checked, toggle)
+            else Modifier.quietClickable(onLongClick = toggle, onClick = toggle)).padding(start = XmLayout.PagePadding, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (task.kind == ContentKind.Song) MusicCover(task.coverUrl, Modifier.size(CoverSize), MaterialTheme.shapes.small)
-        else Cover(task.coverUrl, Modifier.size(CoverSize), MaterialTheme.shapes.small)
+        if (task.kind == ContentKind.Song) MusicCover(task.coverUrl, Modifier.size(CoverSize), RoundedCornerShape(10.dp))
+        else Cover(task.coverUrl, Modifier.size(CoverSize), RoundedCornerShape(10.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(task.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(task.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 task.albumTitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -567,9 +494,9 @@ private fun ActiveRow(task: DownloadTask, onPause: () -> Unit, onResume: () -> U
                     } ?: stringResource(R.string.downloads_running)
                 }
                 Text(
-                    status, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    status, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.tabular(),
                     color = if (task.state == DownloadState.Failed) scheme.error else scheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (running && speed != null) {
                     Text(
@@ -584,8 +511,11 @@ private fun ActiveRow(task: DownloadTask, onPause: () -> Unit, onResume: () -> U
             task.state == DownloadState.Failed -> Triple(XmIcons.Outlined.Refresh, R.string.downloads_retry, onResume)
             else -> Triple(XmIcons.Outlined.PlayArrow, R.string.downloads_resume, onResume)
         }
-        IconButton(onClick = action) { Icon(icon, stringResource(label), tint = scheme.onSurfaceVariant) }
-        IconButton(onClick = onCancel) { Icon(XmIcons.Outlined.Close, stringResource(R.string.downloads_cancel), tint = scheme.onSurfaceVariant) }
+        if (batch.active) Checkbox(checked, null, Modifier.padding(12.dp))
+        else {
+            IconButton(onClick = action) { Icon(icon, stringResource(label), tint = scheme.primary) }
+            TaskMenu(R.string.downloads_cancel, XmIcons.Outlined.Close, onCancel)
+        }
     }
 }
 
@@ -613,15 +543,7 @@ private fun rememberSpeed(bytes: Long, running: Boolean): Long? {
 
 @Composable
 private fun EmptyPage(icon: ImageVector, text: Int) {
-    Column(
-        Modifier.fillMaxSize().padding(XmLayout.FormPadding),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, contentDescription = null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.outlineVariant)
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    EmptyState(text = stringResource(text), icon = icon)
 }
 
 /** Removing audio always says how much goes with it; cancelling everything says what is lost. */
@@ -629,6 +551,15 @@ private fun EmptyPage(icon: ImageVector, text: Int) {
 private fun RemovalDialog(removal: PendingRemoval, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val (title, body, action) = when (removal) {
+        is PendingRemoval.Selected -> if (removal.completed) Triple(
+            stringResource(R.string.batch_delete_downloads, removal.tasks.size),
+            stringResource(R.string.downloads_delete_body, Formatter.formatShortFileSize(context, removal.tasks.sumOf { it.bytes })),
+            stringResource(R.string.downloads_delete),
+        ) else Triple(
+            stringResource(R.string.batch_cancel_downloads, removal.tasks.size),
+            stringResource(if (removal.tasks.any { it.kind == ContentKind.Episode }) R.string.batch_cancel_audio_body else R.string.batch_cancel_music_body),
+            stringResource(R.string.batch_stop_downloads),
+        )
         is PendingRemoval.Episode -> Triple(
             stringResource(R.string.downloads_delete_title),
             stringResource(R.string.downloads_delete_body, Formatter.formatShortFileSize(context, removal.task.bytes)),
@@ -649,22 +580,11 @@ private fun RemovalDialog(removal: PendingRemoval, onConfirm: () -> Unit, onDism
             stringResource(R.string.downloads_cancel_charged_body),
             stringResource(R.string.downloads_cancel),
         )
-        PendingRemoval.Unfinished -> Triple(
-            stringResource(R.string.downloads_cancel_all_title),
-            stringResource(R.string.downloads_cancel_all_body),
-            stringResource(R.string.downloads_cancel_all),
-        )
     }
-    XmAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(body) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(action) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
+    BatchConfirmation(title, body, action, onDismiss, onConfirm)
 }
 
 private const val DoneTab = 0
 private const val ActiveTab = 1
-private val CoverSize = 48.dp
+private val CoverSize = 46.dp
 private const val SpeedSampleMs = 1_000L

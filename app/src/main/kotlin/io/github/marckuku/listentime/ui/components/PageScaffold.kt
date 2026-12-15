@@ -43,6 +43,7 @@ fun BrowsePage(
     snackbarHost: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     navigation: Boolean = true,
+    selecting: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
@@ -63,7 +64,8 @@ fun BrowsePage(
                 ) {
                     if (navigation) {
                         IconButton(onClick = onBack) {
-                            Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
+                            Icon(if (selecting) XmIcons.Outlined.Close else XmIcons.Outlined.ArrowBack,
+                                stringResource(if (selecting) R.string.action_cancel else R.string.action_back))
                         }
                     } else {
                         Spacer(Modifier.width(12.dp))

@@ -52,6 +52,9 @@ class LibraryViewModel(
     /** Every bookmark on this device, newest first. Null until [loadBookmarks] has read them. */
     val bookmarks: StateFlow<List<BookmarkEntry>?> = bookmarkState
 
+    internal fun activeIdentity() = (accounts.state.value as? AccountsState.Ready)
+        ?.accounts?.firstOrNull { it.primary && !it.expired }?.identity
+
     private val signedIn: suspend () -> Boolean = { accounts.primaryCredentials() != null }
 
     private val cloudListing = cloud.listing()

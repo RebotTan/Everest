@@ -169,10 +169,14 @@ class BookshelfStore(private val rootDir: File) {
         }
     }
 
-    fun remove(bookUrl: String) = synchronized(lock) {
-        writeLocked(mutable.value.filterNot { it.bookUrl == bookUrl })
-        tocMemory.remove(bookUrl)
-        tocFile(bookUrl).delete()
+    fun remove(bookUrl: String) = removeAll(setOf(bookUrl))
+
+    fun removeAll(urls: Set<String>) = synchronized(lock) {
+        writeLocked(mutable.value.filterNot { it.bookUrl in urls })
+        urls.forEach { url ->
+            tocMemory.remove(url)
+            tocFile(url).delete()
+        }
     }
 
     fun updateProgress(

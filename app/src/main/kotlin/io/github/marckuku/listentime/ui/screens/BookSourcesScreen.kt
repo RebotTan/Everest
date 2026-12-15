@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3Api
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,28 +29,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import io.github.marckuku.listentime.ui.components.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,15 +82,6 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.ui.components.LocalDockHeight
-import io.github.marckuku.listentime.ui.components.EmptyState
-import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.SettingsPillButton
-import io.github.marckuku.listentime.ui.components.XmMenu
-import io.github.marckuku.listentime.ui.components.SettingsPillButton
-import io.github.marckuku.listentime.ui.components.XmMenuItem
-import io.github.marckuku.listentime.ui.components.XmTextField
-import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +128,50 @@ fun BookSourcesScreen(
             groupMatch && textMatch
         }
     }
+    val urls = remember(filtered) { filtered.mapTo(linkedSetOf()) { it.bookSourceUrl } }
+    val batch = rememberBatchSelection(urls, filterQuery to selectedGroup)
+    val chosen = filtered.filter { it.bookSourceUrl in batch.keys }
+    val focus = LocalFocusManager.current
+    var deleting by remember { mutableStateOf<List<BookSource>?>(null) }
+    var checking by remember { mutableStateOf<Job?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
+    var checkTotal by remember { mutableIntStateOf(0) }
+    val results = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(batch.active) {
+        if (batch.active) focus.clearFocus() else checking?.cancel()
+    }
+    fun setEnabled(enabled: Boolean) {
+        val targets = batch.keys
+        batch.close()
+        scope.applyLocalBatch(snackbar, resources.getString(R.string.library_action_failed)) { bookManager.setSourcesEnabled(targets, enabled) }
+    }
+    fun checkChosen() {
+        val targets = chosen
+        checkTotal = targets.size
+        checking = scope.launch {
+            var passed = 0
+            try {
+                for ((index, source) in targets.withIndex()) {
+                    ensureActive()
+                    progress = index + 1
+                    testingUrl = source.bookSourceUrl
+                    val result = bookManager.testSource(source)
+                    ensureActive()
+                    if (result.ok) passed++
+                    results[source.bookSourceUrl] = when {
+                        result.ok -> resources.getString(R.string.book_sources_test_ok, result.hitCount)
+                        result.error == null -> resources.getString(R.string.book_sources_test_empty)
+                        else -> resources.getString(R.string.book_sources_test_fail)
+                    }
+                }
+            } finally {
+                testingUrl = null
+                checking = null
+            }
+            batch.close()
+            snackbar?.showSnackbar(resources.getString(R.string.batch_check_result, passed, targets.size))
+        }
+    }
     val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
 
     fun reportImport(res: BookSourceImportResult) {
@@ -164,14 +206,22 @@ fun BookSourcesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.book_sources_title)) },
+                title = {
+                    Text(when {
+                        checking != null -> stringResource(R.string.batch_check_progress, progress, checkTotal)
+                        batch.active -> stringResource(R.string.history_selected, chosen.size)
+                        else -> stringResource(R.string.book_sources_title)
+                    })
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(XmIcons.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    IconButton(onClick = { if (batch.active) batch.close() else onBack() }) {
+                        Icon(if (batch.active) XmIcons.Outlined.Close else XmIcons.Outlined.ArrowBack,
+                            stringResource(if (batch.active) R.string.action_cancel else R.string.action_back))
                     }
                 },
                 actions = {
-                    if (sources.isNotEmpty()) {
+                    if (checking == null) BatchButton(batch, urls, !importing && testingUrl == null)
+                    if (!batch.active && sources.isNotEmpty()) {
                         IconButton(
                             onClick = {
                                 searching = !searching
@@ -184,7 +234,7 @@ fun BookSourcesScreen(
                             )
                         }
                     }
-                    IconButton(onClick = { showImportSheet = true }, enabled = !importing) {
+                    if (!batch.active) IconButton(onClick = { showImportSheet = true }, enabled = !importing) {
                         Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_import_sources))
                     }
                 },
@@ -208,7 +258,7 @@ fun BookSourcesScreen(
                 }
                 val motion = MaterialTheme.motionScheme
                 AnimatedVisibility(
-                    visible = searching && sources.isNotEmpty(),
+                    visible = searching && !batch.active && sources.isNotEmpty(),
                     enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
                     exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
                 ) {
@@ -236,7 +286,7 @@ fun BookSourcesScreen(
                         modifier = Modifier.weight(1f),
                     )
                 } else {
-                    if (groups.isNotEmpty()) {
+                    if (!batch.active && groups.isNotEmpty()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -264,7 +314,7 @@ fun BookSourcesScreen(
                     val dockHeight = LocalDockHeight.current
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 28.dp + dockHeight),
+                        contentPadding = PaddingValues(bottom = dockHeight + if (batch.active) SelectionToolbarSpace else 28.dp),
                     ) {
                         item(key = "summary") {
                             Text(
@@ -287,11 +337,15 @@ fun BookSourcesScreen(
                         itemsIndexed(filtered, key = { _, src -> src.bookSourceUrl }) { index, src ->
                             BookSourceRow(
                                 source = src,
+                                batch = batch,
+                                allowSelection = !importing && (testingUrl == null || batch.active) && checking == null,
+                                testResult = results[src.bookSourceUrl],
                                 first = index == 0,
                                 last = index == filtered.lastIndex,
                                 testing = testingUrl == src.bookSourceUrl,
                                 onToggle = { bookManager.setSourceEnabled(src.bookSourceUrl, it) },
                                 onTest = {
+                                    results.remove(src.bookSourceUrl)
                                     testingUrl = src.bookSourceUrl
                                     scope.launch {
                                         val res = bookManager.testSource(src)
@@ -310,6 +364,27 @@ fun BookSourcesScreen(
                     }
                 }
             }
+            SelectionToolbar(batch.active) {
+                if (checking != null) {
+                    ToolbarAction(R.string.batch_stop, XmIcons.Outlined.Close, true) { checking?.cancel() }
+                } else {
+                    ToolbarAction(R.string.plugin_enable, XmIcons.Outlined.ToggleOn, chosen.any { !it.enabled }) { setEnabled(true) }
+                    ToolbarAction(R.string.plugin_disable, XmIcons.Outlined.ToggleOff, chosen.any { it.enabled }) { setEnabled(false) }
+                    ToolbarAction(R.string.book_sources_test, XmIcons.Outlined.Check, chosen.isNotEmpty()) { checkChosen() }
+                    ToolbarAction(R.string.book_sources_delete, XmIcons.Outlined.Delete, chosen.isNotEmpty()) { deleting = chosen }
+                }
+            }
+        }
+    }
+
+    deleting?.let { targets ->
+        BatchConfirmation(stringResource(R.string.batch_delete_sources, targets.size),
+            batchNames(targets.map { it.bookSourceName }), stringResource(R.string.book_sources_delete),
+            onDismiss = { deleting = null }) {
+            deleting = null
+            batch.close()
+            targets.forEach { results.remove(it.bookSourceUrl) }
+            scope.applyLocalBatch(snackbar, resources.getString(R.string.library_action_failed)) { bookManager.removeSources(targets.mapTo(hashSetOf()) { it.bookSourceUrl }) }
         }
     }
 
@@ -478,6 +553,9 @@ fun BookSourcesScreen(
 @Composable
 private fun BookSourceRow(
     source: BookSource,
+    batch: BatchSelection<String>,
+    allowSelection: Boolean,
+    testResult: String?,
     first: Boolean,
     last: Boolean,
     testing: Boolean,
@@ -496,6 +574,14 @@ private fun BookSourceRow(
         ).joinToString(" · ")
     }
 
+    val checked = source.bookSourceUrl in batch.keys
+    val toggle = { batch.toggle(source.bookSourceUrl) }
+    val interaction = when {
+        !allowSelection && batch.active -> Modifier
+        batch.active -> Modifier.batchCheck(checked, toggle)
+        else -> Modifier.semantics { toggleableState = ToggleableState(source.enabled) }
+            .quietClickable(role = Role.Switch, onLongClick = if (allowSelection) toggle else null) { onToggle(!source.enabled) }
+    }
     val top = if (first) 20.dp else 4.dp
     val bottom = if (last) 20.dp else 4.dp
     Row(
@@ -504,7 +590,7 @@ private fun BookSourceRow(
             .padding(horizontal = XmLayout.PagePadding, vertical = 1.dp)
             .clip(RoundedCornerShape(top, top, bottom, bottom))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .quietToggleable(source.enabled, role = Role.Switch, onValueChange = onToggle)
+            .then(interaction)
             .heightIn(min = 72.dp)
             .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -519,9 +605,9 @@ private fun BookSourceRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subLine.isNotEmpty()) {
+            if (testResult != null || subLine.isNotEmpty()) {
                 Text(
-                    text = subLine,
+                    text = testResult ?: subLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (source.enabled) 1f else 0.65f),
                     maxLines = 1,
@@ -533,6 +619,10 @@ private fun BookSourceRow(
             Spacer(Modifier.width(8.dp))
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
+        }
+        if (batch.active) {
+            Checkbox(checked, null, Modifier.padding(12.dp))
+            return@Row
         }
         Switch(checked = source.enabled, onCheckedChange = null)
         Box {

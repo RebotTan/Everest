@@ -61,6 +61,7 @@ import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.PlayingBars
 import io.github.marckuku.listentime.ui.components.PlayingMarkSize
+import io.github.marckuku.listentime.ui.components.SelectAllButton
 import io.github.marckuku.listentime.ui.components.SelectionToolbar
 import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
 import io.github.marckuku.listentime.ui.components.ToolbarAction
@@ -134,11 +135,8 @@ fun RecentScreen(
                 },
                 actions = {
                     if (selecting) {
-                        IconButton(onClick = {
+                        SelectAllButton(allSelected) {
                             selected = if (allSelected) emptySet() else rows.mapTo(HashSet()) { it.albumId }
-                        }) {
-                            Icon(XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all),
-                                tint = if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         }
                     } else if (rows.isNotEmpty()) {
                         IconButton(onClick = { selecting = true }) {

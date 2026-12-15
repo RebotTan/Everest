@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3Api
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,13 +35,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.material3.Checkbox
+import io.github.marckuku.listentime.ui.components.*
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,31 +86,6 @@ import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.book.store.SourceStateStore
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.ui.components.LocalDockHeight
-import io.github.marckuku.listentime.ui.components.BrowsePage
-import io.github.marckuku.listentime.ui.components.FloatingSheet
-import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
-import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
-import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
-import io.github.marckuku.listentime.ui.components.SettingsChoiceOption
-import io.github.marckuku.listentime.ui.components.SettingsChoiceRow
-import io.github.marckuku.listentime.ui.components.SettingsPillButton
-import io.github.marckuku.listentime.ui.components.SettingsRadioDot
-import io.github.marckuku.listentime.ui.components.SettingsTone
-import io.github.marckuku.listentime.ui.components.SettingsToneBadge
-import io.github.marckuku.listentime.ui.components.SettlingPager
-import io.github.marckuku.listentime.ui.components.XmMenu
-import io.github.marckuku.listentime.ui.components.XmMenuItem
-import io.github.marckuku.listentime.ui.components.XmSwitch
-import io.github.marckuku.listentime.ui.components.XmTextField
-import io.github.marckuku.listentime.ui.components.animateUiColor
-import io.github.marckuku.listentime.ui.components.animateUiDp
-import io.github.marckuku.listentime.ui.components.quietClickable
-import io.github.marckuku.listentime.ui.components.quietSelectable
-import io.github.marckuku.listentime.ui.components.quietToggleable
-import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
-import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
-import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -133,10 +112,19 @@ internal fun BookTtsSourcesScreen(
     var showOverflow by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
+    val search = rememberSaveable { mutableStateOf("") }
+    val visible = remember(httpSources, search.value) { filterVoices(httpSources, search.value) }
+    val ids = remember(visible) { visible.mapTo(linkedSetOf()) { it.id } }
+    val batch = rememberBatchSelection(ids, search.value)
+    val chosen = visible.filter { it.id in batch.keys }
+    var deleting by remember { mutableStateOf<List<HttpTtsSource>?>(null) }
     BrowsePage(
-        title = stringResource(R.string.book_tts_settings_title),
-        onBack = onBack,
+        title = if (batch.active) stringResource(R.string.history_selected, chosen.size) else stringResource(R.string.book_tts_settings_title),
+        selecting = batch.active,
+        onBack = { if (batch.active) batch.close() else onBack() },
         actions = {
+            BatchButton(batch, ids)
+            if (batch.active) return@BrowsePage
             IconButton(onClick = { showAddSheet = true }) {
                 Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
             }
@@ -176,14 +164,37 @@ internal fun BookTtsSourcesScreen(
             }
         },
     ) {
-        BookTtsManagerBody(
-            bookManager = bookManager,
-            readAloud = readAloud,
-            showAddSheet = showAddSheet,
-            onDismissAddSheet = { showAddSheet = false },
-            onRequestAddSheet = { showAddSheet = true },
-            inSheet = false,
-        )
+        Box(Modifier.fillMaxSize()) {
+            BookTtsManagerBody(
+                bookManager = bookManager,
+                readAloud = readAloud,
+                showAddSheet = showAddSheet,
+                onDismissAddSheet = { showAddSheet = false },
+                onRequestAddSheet = { showAddSheet = true },
+                inSheet = false,
+                batch = batch,
+                search = search,
+            )
+            SelectionToolbar(batch.active) {
+                ToolbarAction(R.string.batch_copy, XmIcons.Outlined.ContentPaste, chosen.isNotEmpty()) {
+                    val cm = context.getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", bookManager.httpTtsStore.exportJson(chosen)))
+                    batch.close()
+                    scope.launch { snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied)) }
+                }
+                ToolbarAction(R.string.book_sources_delete, XmIcons.Outlined.Delete, chosen.isNotEmpty()) { deleting = chosen }
+            }
+        }
+    }
+    deleting?.let { targets ->
+        BatchConfirmation(stringResource(R.string.batch_delete_voices, targets.size), batchNames(targets.map { it.name }),
+            stringResource(R.string.book_sources_delete), onDismiss = { deleting = null }) {
+            deleting = null
+            batch.close()
+            scope.applyLocalBatch(snackbar, resources.getString(R.string.library_action_failed),
+                onSuccess = { readAloud.applySettingsChanged(requeueAudio = true) },
+            ) { bookManager.removeHttpTts(targets.mapTo(hashSetOf()) { it.id }) }
+        }
     }
 
     if (showClearConfirm) {
@@ -346,6 +357,9 @@ private fun TtsModeSegmentedSwitch(
     }
 }
 
+private fun filterVoices(sources: List<HttpTtsSource>, query: String): List<HttpTtsSource> =
+    if (query.isBlank()) sources else sources.filter { it.name.contains(query.trim(), ignoreCase = true) }
+
 @Composable
 private fun BookTtsManagerBody(
     bookManager: BookManager,
@@ -354,6 +368,8 @@ private fun BookTtsManagerBody(
     onDismissAddSheet: () -> Unit,
     onRequestAddSheet: () -> Unit,
     inSheet: Boolean,
+    batch: BatchSelection<Long>? = null,
+    search: MutableState<String>? = null,
 ) {
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
@@ -375,7 +391,8 @@ private fun BookTtsManagerBody(
     var systemVoices by remember { mutableStateOf<List<SystemTtsVoiceInfo>>(emptyList()) }
     var showEnginePicker by remember { mutableStateOf(false) }
     var showVoicePicker by remember { mutableStateOf(false) }
-    var httpSearchQuery by rememberSaveable { mutableStateOf("") }
+    val queryState: MutableState<String> = search ?: rememberSaveable { mutableStateOf("") }
+    var httpSearchQuery by queryState
 
     var showUrlImport by remember { mutableStateOf(false) }
     var showPasteImport by remember { mutableStateOf(false) }
@@ -464,9 +481,7 @@ private fun BookTtsManagerBody(
     }
     val isSystemActive = settings.ttsEngineType == TtsEngineType.System || activeHttpId == null
     val filteredHttpSources = remember(httpSources, httpSearchQuery) {
-        val q = httpSearchQuery.trim()
-        if (q.isEmpty()) httpSources
-        else httpSources.filter { it.name.contains(q, ignoreCase = true) }
+        filterVoices(httpSources, httpSearchQuery)
     }
 
     LaunchedEffect(inSheet) {
@@ -750,10 +765,10 @@ private fun BookTtsManagerBody(
                 start = XmLayout.PagePadding,
                 end = XmLayout.PagePadding,
                 top = 10.dp,
-                bottom = 24.dp + dockHeight,
+                bottom = dockHeight + if (batch?.active == true) SelectionToolbarSpace else 24.dp,
             ),
         ) {
-            item(key = "sys_header") {
+            if (batch?.active != true) item(key = "sys_header") {
                 Text(
                     text = stringResource(R.string.book_tts_engine_system),
                     fontSize = 12.5.sp,
@@ -762,7 +777,7 @@ private fun BookTtsManagerBody(
                     modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 8.dp),
                 )
             }
-            item(key = "sys_group") {
+            if (batch?.active != true) item(key = "sys_group") {
                 systemGroupContent()
             }
 
@@ -779,7 +794,7 @@ private fun BookTtsManagerBody(
                     modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp),
                 )
             }
-            if (showHttpSearch) {
+            if (showHttpSearch && batch?.active != true) {
                 item(key = "http_search") {
                     XmTextField(
                         value = httpSearchQuery,
@@ -816,6 +831,17 @@ private fun BookTtsManagerBody(
                     items = filteredHttpSources,
                     key = { _, item -> item.id },
                 ) { index, source ->
+                    if (batch?.active == true) {
+                        val checked = source.id in batch.keys
+                        Row(Modifier.fillMaxWidth().padding(bottom = 2.5.dp)
+                            .background(cardBg, splicedItemShape(index, filteredHttpSources.size))
+                            .batchCheck(checked) { batch.toggle(source.id) }.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(source.name, Modifier.weight(1f))
+                            Checkbox(checked, null)
+                        }
+                        return@itemsIndexed
+                    }
                     val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
                     val key = "http:${source.id}"
                     val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
