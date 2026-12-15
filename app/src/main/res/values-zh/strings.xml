@@ -1024,6 +1024,21 @@
     <string name="book_tts_summary_http">%1$s · %2$.1f×</string>
     <string name="book_tts_search_voice">搜索发音人</string>
     <string name="book_tts_import">导入</string>
+    <string name="book_tts_http_section_count">HTTP TTS 音色（%1$d）</string>
+    <string name="book_tts_http_search">搜索音色</string>
+    <string name="book_tts_http_search_empty">未找到匹配的音色</string>
+    <string name="book_tts_http_export_all">复制全部配置</string>
+    <string name="book_tts_http_clear_all">清空 HTTP TTS</string>
+    <string name="book_tts_http_clear_confirm">确定清空全部 %1$d 个 HTTP TTS 音色？</string>
+    <string name="book_tts_http_name_label">名称</string>
+    <string name="book_tts_http_url_label">请求规则</string>
+    <string name="book_tts_http_content_type_label">音频类型</string>
+    <string name="book_tts_http_header_label">请求头</string>
+    <string name="book_tts_http_rate_label">并发限速</string>
+    <string name="book_tts_current_http_summary">网络语音 · 共 %1$d 个音色</string>
+    <string name="book_tts_current_system_summary">系统朗读 · 切换引擎或发音人</string>
+    <string name="book_tts_http_copy_config">复制配置</string>
+    <string name="book_tts_http_more">更多操作</string>
 
     <!-- UI v4.0 Settings Hub & Spliced Pages -->
     <string name="settings_content_section">内容设置</string>

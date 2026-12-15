@@ -1061,6 +1061,21 @@
     <string name="book_tts_summary_http">%1$s · %2$.1f×</string>
     <string name="book_tts_search_voice">Search voices</string>
     <string name="book_tts_import">Import</string>
+    <string name="book_tts_http_section_count">HTTP TTS voices (%1$d)</string>
+    <string name="book_tts_http_search">Search voices</string>
+    <string name="book_tts_http_search_empty">No matching voices</string>
+    <string name="book_tts_http_export_all">Copy all configs</string>
+    <string name="book_tts_http_clear_all">Clear all HTTP TTS</string>
+    <string name="book_tts_http_clear_confirm">Remove all %1$d HTTP TTS voices?</string>
+    <string name="book_tts_http_name_label">Name</string>
+    <string name="book_tts_http_url_label">Request rule</string>
+    <string name="book_tts_http_content_type_label">Audio type</string>
+    <string name="book_tts_http_header_label">Headers</string>
+    <string name="book_tts_http_rate_label">Rate limit</string>
+    <string name="book_tts_current_http_summary">Network voice · %1$d available</string>
+    <string name="book_tts_current_system_summary">System voice · Switch engine or voice</string>
+    <string name="book_tts_http_copy_config">Copy config</string>
+    <string name="book_tts_http_more">More options</string>
 
     <!-- UI v4.0 Settings Hub & Spliced Pages -->
     <string name="settings_content_section">Content</string>

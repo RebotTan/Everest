@@ -90,15 +90,76 @@ internal fun NarrationToolSheet(
                     onOpenEngineManager()
                 } else {
                     bookManager.updateReaderSettings { cur ->
+                        val resolvedHttpId = cur.ttsHttpSourceId
+                            ?.takeIf { id -> httpSources.any { it.id == id } }
+                            ?: httpSources.firstOrNull()?.id
                         cur.copy(
                             ttsEngineType = target,
-                            ttsHttpSourceId = cur.ttsHttpSourceId ?: httpSources.firstOrNull()?.id,
+                            ttsHttpSourceId = resolvedHttpId,
                         )
                     }
                     readAloud.applySettingsChanged(requeueAudio = true)
                 }
             },
         )
+
+        val currentVoiceTitle = if (effectiveEngineType == TtsEngineType.Http) {
+            activeHttpSource?.name.orEmpty()
+        } else {
+            settings.ttsSystemVoiceName.ifBlank { stringResource(R.string.book_tts_system_default) }
+        }
+        val currentVoiceSubtitle = if (effectiveEngineType == TtsEngineType.Http) {
+            stringResource(R.string.book_tts_current_http_summary, httpSources.size)
+        } else {
+            stringResource(R.string.book_tts_current_system_summary)
+        }
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surfaceContainerHigh,
+            modifier = Modifier
+                .fillMaxWidth()
+                .quietClickable(role = Role.Button, onClick = onOpenEngineManager),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = XmIcons.Outlined.RecordVoiceOver,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.primary,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = currentVoiceTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = currentVoiceSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = XmIcons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+        }
 
         if (effectiveEngineType == TtsEngineType.System) {
             HorizontalDivider(

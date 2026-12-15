@@ -802,6 +802,11 @@ class BookReadAloudController(
                                 if (previewPlayer === player) previewPlayer = null
                             }
                         }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            player.release()
+                            if (previewPlayer === player) previewPlayer = null
+                        }
                     },
                 )
                 player.setMediaItem(MediaItem.fromUri(Uri.fromFile(outFile)))

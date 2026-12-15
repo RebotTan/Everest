@@ -49,6 +49,7 @@ class HttpTtsStore(dir: File) {
         var skipped = 0
         synchronized(lock) {
             val list = _sources.value.toMutableList()
+            val claimedIndices = HashSet<Int>()
             for (raw in incoming) {
                 val name = raw.name.trim()
                 val url = raw.url.trim()
@@ -57,16 +58,27 @@ class HttpTtsStore(dir: File) {
                     continue
                 }
                 val item = raw.copy(name = name, url = url)
-                val existingIdx = list.indexOfFirst { it.id == item.id || (it.name == item.name && it.url == item.url) }
+                val byId = if (item.id != 0L) {
+                    list.indexOfFirst { it.id == item.id }.takeIf { it >= 0 && it !in claimedIndices } ?: -1
+                } else {
+                    -1
+                }
+                val existingIdx = if (byId >= 0) {
+                    byId
+                } else {
+                    list.indexOfFirst { it.name == item.name && it.url == item.url }
+                }
                 if (existingIdx >= 0) {
                     val keepId = list[existingIdx].id
                     list[existingIdx] = item.copy(id = keepId)
+                    claimedIndices.add(existingIdx)
                     updated++
                 } else {
-                    // Guard against duplicate generated IDs within the same millisecond.
-                    var uniqueId = item.id
-                    while (list.any { it.id == uniqueId }) uniqueId++
+                    // Guard against duplicate or zero IDs inside community packs.
+                    var uniqueId = if (item.id != 0L) item.id else System.currentTimeMillis()
+                    while (uniqueId == 0L || list.any { it.id == uniqueId }) uniqueId++
                     list.add(item.copy(id = uniqueId))
+                    claimedIndices.add(list.lastIndex)
                     added++
                 }
             }
@@ -81,6 +93,13 @@ class HttpTtsStore(dir: File) {
             val next = _sources.value.filterNot { it.id == id }
             _sources.value = next
             persist(next)
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            _sources.value = emptyList()
+            persist(emptyList())
         }
     }
 

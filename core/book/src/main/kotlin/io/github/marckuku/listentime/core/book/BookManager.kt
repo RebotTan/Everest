@@ -189,6 +189,22 @@ class BookManager(rootDir: File) {
         }
     }
 
+    fun clearHttpTts() {
+        val existing = httpTtsStore.sources.value
+        existing.forEach { src ->
+            val key = src.getKey()
+            SourceJsScopeCache.clear(key)
+            BookRateLimiter.clear(key)
+        }
+        httpTtsStore.clear()
+        readerSettingsStore.update { cur ->
+            cur.copy(
+                ttsHttpSourceId = null,
+                ttsEngineType = if (cur.ttsEngineType == TtsEngineType.Http) TtsEngineType.System else cur.ttsEngineType,
+            )
+        }
+    }
+
     fun setSourceEnabled(sourceUrl: String, enabled: Boolean) {
         sourceStore.setEnabled(sourceUrl, enabled)
     }
