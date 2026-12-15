@@ -37,12 +37,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -87,7 +86,6 @@ import io.github.marckuku.listentime.core.model.AlbumDetail
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.download.DownloadRange
-import io.github.marckuku.listentime.library.LibraryToggle
 import io.github.marckuku.listentime.ui.components.rememberShowMessage
 import io.github.marckuku.listentime.ui.components.*
 
@@ -113,6 +111,7 @@ internal fun AlbumScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenAnchor: (String?) -> Unit,
     onPlayEpisode: (AlbumDetail, Track) -> Unit,
+    onPlaySaved: (albumId: String, trackId: String, positionMs: Long) -> Unit = { _, _, _ -> },
     playingTrackId: String? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -151,23 +150,30 @@ internal fun AlbumScreen(
         val activeEpisode = remember(state.episodes, playingTrackId) {
             playingTrackId?.let { id -> state.episodes.firstOrNull { it.id == id } }
         }
-        val playTarget = activeEpisode ?: state.episodes.firstOrNull()
+        val savedRecord = state.savedRecord
+        val hasHistory = savedRecord != null || activeEpisode != null
+        val canPlay = activeEpisode != null || savedRecord != null || state.episodes.isNotEmpty()
         DetailPage(
             onBack, detail.album.title,
             header = {
                 AlbumHero(
                     detail = detail,
-                    playingHere = activeEpisode != null,
-                    canPlay = playTarget != null,
-                    onPlayAll = { playTarget?.let { onPlayEpisode(detail, it) } },
+                    playingHere = hasHistory,
+                    canPlay = canPlay,
+                    onPlayAll = {
+                        when {
+                            activeEpisode != null -> onPlayEpisode(detail, activeEpisode)
+                            savedRecord != null -> onPlaySaved(detail.album.id, savedRecord.trackId, savedRecord.positionMs)
+                            else -> state.episodes.firstOrNull()?.let { onPlayEpisode(detail, it) }
+                        }
+                    },
                     subscription = state.subscription,
                     onToggleSubscribe = viewModel::toggleSubscription,
                     onOpenAnchor = { onOpenAnchor(detail.album.anchorUid) },
                 )
             },
-            actions = { SubscribeAction(state.subscription, viewModel::toggleSubscription) },
         ) {
-            DetailTabs(pager, AlbumTabs)
+            DetailTabs(pager, AlbumTabs, Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth())
             // Picking episodes belongs to the episode list; another tab, or back, ends it.
             LaunchedEffect(pager.currentPage) { if (pager.currentPage != AlbumTab.Episodes) viewModel.stopSelecting() }
             SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
@@ -184,28 +190,6 @@ internal fun AlbumScreen(
     }
     if (state.replyTo != null) RepliesSheet(state, viewModel)
     DownloadPromptHost(prompt)
-}
-
-/**
- * 订阅 at the end of the top bar, with the icons the 订阅 list in 听过 uses: filled in the accent colour when subscribed.
- * Before the account's list has been read it waits disabled; after a failed read a tap reads it again.
- */
-@Composable
-private fun SubscribeAction(state: LibraryToggle, onToggle: () -> Unit) {
-    if (!state.signedIn) return
-    val subscribed = state.on == true
-    IconToggleButton(
-        checked = subscribed,
-        onCheckedChange = { onToggle() },
-        enabled = !state.busy && (state.on != null || state.failed),
-    ) {
-        if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        else Icon(
-            if (subscribed) XmIcons.Filled.LibraryAddCheck else XmIcons.Outlined.LibraryAdd,
-            stringResource(if (subscribed) R.string.listen_unsubscribe else R.string.album_subscribe),
-            tint = if (subscribed) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-        )
-    }
 }
 
 /** An episode that can be picked for download: not in the download list, or failed there. */
@@ -252,7 +236,7 @@ private fun EpisodesPage(
     }
     val pickable = state.episodes.filter { downloads[it.id].pickable() }.mapTo(HashSet()) { it.id }
     val allPicked = pickable.isNotEmpty() && state.selected.containsAll(pickable)
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         // The toolbar sits above the list rather than inside it. A field inside a list is scrolled into view when it takes
         // focus, which would pull the list back to its first row every time search opens.
         EpisodeToolbar(
@@ -346,7 +330,7 @@ private fun ColumnScope.EpisodeList(
                             onResume = { viewModel.resumeDownload(track.id) },
                         )
                         if (index < state.episodes.lastIndex) {
-                            MediaHairlineDivider(startIndent = 64.dp)
+                            MediaHairlineDivider(startIndent = 60.dp)
                         }
                     }
                 }
@@ -464,7 +448,7 @@ private fun EpisodeToolbar(state: AlbumState, total: Int, viewModel: AlbumViewMo
     }
     AnimatedContent(
         targetState = mode,
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp),
+        modifier = Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().background(MaterialTheme.colorScheme.surface),
         transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
         label = "episodeToolbar",
     ) { shown ->
@@ -484,34 +468,73 @@ private fun EpisodeToolbar(state: AlbumState, total: Int, viewModel: AlbumViewMo
 
 @Composable
 private fun ToolbarRow(ascending: Boolean, total: Int, onOrder: () -> Unit, onSearch: () -> Unit, onSelect: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().height(ToolbarHeight), verticalAlignment = Alignment.CenterVertically) {
+    val palette = rememberSettingsSplicedPalette()
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().height(ToolbarHeight).padding(start = XmLayout.PagePadding, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            listOf(
-                stringResource(R.string.album_total, total),
-                stringResource(if (ascending) R.string.album_order_oldest else R.string.album_order_newest),
-            ).joinToString(" · "),
-            Modifier.weight(1f).padding(start = 12.dp),
+            stringResource(R.string.album_total, total),
+            Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium.tabular(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        IconButton(onClick = onOrder) {
-            Icon(XmIcons.Outlined.SwapVert, stringResource(if (ascending) R.string.album_order_to_newest else R.string.album_order_to_oldest))
+        Row(
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .clip(CircleShape)
+                .background(palette.cardSurface)
+                .quietClickable(role = Role.Button, onClick = onOrder)
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                XmIcons.Outlined.Sort,
+                contentDescription = stringResource(if (ascending) R.string.album_order_to_newest else R.string.album_order_to_oldest),
+                modifier = Modifier.size(16.dp).graphicsLayer { scaleY = if (ascending) -1f else 1f },
+                tint = scheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(if (ascending) R.string.album_order_short_asc else R.string.album_order_short_desc),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
-        IconButton(onClick = onSearch) { Icon(XmIcons.Outlined.Search, stringResource(R.string.album_search_hint)) }
-        if (onSelect != null) IconButton(onClick = onSelect) { Icon(XmIcons.Outlined.Download, stringResource(R.string.album_select_download)) }
+        Spacer(Modifier.width(4.dp))
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).quietClickable(role = Role.Button, onClick = onSearch),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(XmIcons.Outlined.Search, stringResource(R.string.album_search_hint), Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+        }
+        if (onSelect != null) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).quietClickable(role = Role.Button, onClick = onSelect),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(XmIcons.Outlined.Download, stringResource(R.string.album_select_download), Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+            }
+        } else {
+            Spacer(Modifier.width(10.dp))
+        }
     }
 }
 
 /** While picking: close, how many are picked, pick by number, pick everything loaded, and download what is picked. */
 @Composable
 private fun SelectionRow(count: Int, selection: EpisodeSelection, onClose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(ToolbarHeight), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(ToolbarHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose) { Icon(XmIcons.Outlined.Close, stringResource(R.string.action_cancel)) }
         Text(
             pluralStringResource(R.plurals.album_selected, count, count), Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall.tabular(), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         IconButton(onClick = selection.onRange) { Icon(XmIcons.Outlined.FormatListNumbered, stringResource(R.string.album_select_range)) }
         IconButton(onClick = selection.onPickAll, enabled = selection.canPickAll) {
@@ -565,8 +588,12 @@ private fun RangeDialog(total: Int, onDismiss: () -> Unit, onConfirm: (List<Int>
 
 @Composable
 private fun SearchRow(query: String, viewModel: AlbumViewModel) {
-    Row(Modifier.fillMaxWidth().height(ToolbarHeight), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().height(ToolbarHeight).padding(start = XmLayout.PagePadding, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         SearchField(query, viewModel::setQuery, viewModel::submitSearch, Modifier.weight(1f))
+        Spacer(Modifier.width(4.dp))
         TextButton(onClick = viewModel::closeSearch) { Text(stringResource(R.string.action_cancel)) }
     }
 }
@@ -630,17 +657,18 @@ private fun EpisodeRow(
     Row(
         Modifier.fillMaxWidth()
             .quietClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
-            .padding(start = XmLayout.PagePadding, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = XmLayout.PagePadding, end = 6.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             track.officialPosition?.toString().orEmpty(),
-            Modifier.width(48.dp),
+            Modifier.width(36.dp),
             style = MaterialTheme.typography.labelLarge.tabular(),
             fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
             color = if (playing) scheme.primary else scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
         )
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 track.title,

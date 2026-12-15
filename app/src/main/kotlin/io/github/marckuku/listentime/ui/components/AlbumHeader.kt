@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,7 +45,7 @@ import io.github.marckuku.listentime.core.model.AlbumStats
 import io.github.marckuku.listentime.library.LibraryToggle
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
-private val HeaderCover = 116.dp
+private val HeaderCover = 108.dp
 private val AnchorHeight = 24.dp
 private val TagHeight = 28.dp
 private const val MaxTags = 6
@@ -52,7 +53,6 @@ private const val MaxTags = 6
 /**
  * The album's head: blurred cover extending behind the status bar, compact cover + title/anchor/stats row,
  * conditional tags, and a balanced primary action row (`Play all` / `Continue` + `Subscribe` when signed in).
- * The top bar retains a mirror of 订阅 so it remains reachable once scrolled away.
  */
 @Composable
 fun AlbumHero(
@@ -66,13 +66,13 @@ fun AlbumHero(
     onOpenAnchor: (() -> Unit)? = null,
 ) {
     val album = detail.album
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     DetailHero(album.coverUrl, modifier) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Cover(album.coverUrl, Modifier.size(HeaderCover).shadow(elevation = 8.dp, shape = shape), shape)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -197,11 +197,11 @@ private fun AlbumHeroActions(
 fun AlbumHeroSkeleton(modifier: Modifier = Modifier) {
     DetailHero(null, modifier) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(HeaderCover).skeleton(RoundedCornerShape(14.dp)))
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(HeaderCover).skeleton(RoundedCornerShape(12.dp)))
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth().height(20.dp).skeleton())

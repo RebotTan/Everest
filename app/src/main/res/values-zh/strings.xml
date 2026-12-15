@@ -176,6 +176,8 @@
     <string name="album_unsubscribed">已取消订阅</string>
     <string name="album_play_all">播放全部</string>
     <string name="album_continue_play">继续播放</string>
+    <string name="album_order_short_asc">正序</string>
+    <string name="album_order_short_desc">倒序</string>
     <string name="anchor_follow">关注</string>
     <string name="anchor_following">已关注</string>
     <string name="history_clear">清空历史</string>

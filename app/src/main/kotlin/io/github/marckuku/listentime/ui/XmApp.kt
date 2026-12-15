@@ -110,7 +110,10 @@ fun XmApp(requestPlayer: Boolean = false, consumeRequest: () -> Unit = {}) {
     // Album and anchor pages live as long as their route is on the stack.
     val routeStores: RouteStores = viewModel()
     val albumPage: @Composable (AppRoute.AlbumPage) -> AlbumViewModel = { route ->
-        viewModel(viewModelStoreOwner = routeStores.owner(route.contentKey), factory = AlbumViewModel.factory(route.albumId, application.album, application.accounts, application.libraryActions, application.downloadActions))
+        viewModel(
+            viewModelStoreOwner = routeStores.owner(route.contentKey),
+            factory = AlbumViewModel.factory(route.albumId, application.album, application.accounts, application.libraryActions, application.downloadActions, application.listens),
+        )
     }
     val anchorPage: @Composable (AppRoute.AnchorPage) -> AnchorViewModel = { route ->
         viewModel(viewModelStoreOwner = routeStores.owner(route.contentKey), factory = AnchorViewModel.factory(route, application.anchor, application.accounts, application.libraryActions))
@@ -479,6 +482,7 @@ internal fun XmAppContent(
                                     vm, { navigator.pop() }, ::openAlbum,
                                     onOpenAnchor = { uid -> openAlbumAnchor(route.albumId, uid) },
                                     onPlayEpisode = { album, track -> playback?.playAlbum(album, track) },
+                                    onPlaySaved = ::playSaved,
                                     playingTrackId = playingTrack.takeIf { playingSong == null },
                                 )
                             }

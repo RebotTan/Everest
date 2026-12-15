@@ -300,10 +300,18 @@ private fun AnchorSearchField(query: String, onQuery: (String) -> Unit, onSubmit
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit(query) }),
             decorationBox = { inner ->
-                if (query.isEmpty()) {
-                    Text(stringResource(R.string.anchor_search_hint), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            stringResource(R.string.anchor_search_hint),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
                 }
-                inner()
             },
         )
         if (query.isNotEmpty()) {

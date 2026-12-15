@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.marckuku.listentime.core.account.AccountRepository
+import io.github.marckuku.listentime.core.media.ListenHistoryStore
+import io.github.marckuku.listentime.core.media.ListenRecord
 import io.github.marckuku.listentime.core.model.AlbumDetail
 import io.github.marckuku.listentime.core.model.AlbumReply
 import io.github.marckuku.listentime.core.model.AlbumReview
@@ -75,6 +77,7 @@ data class AlbumState(
     val repliesErrorCode: String? = null,
     val subscription: LibraryToggle = LibraryToggle(),
     val subscriptionNotice: SubscriptionNotice? = null,
+    val savedRecord: ListenRecord? = null,
 )
 
 /**
@@ -87,6 +90,7 @@ class AlbumViewModel(
     private val accounts: AccountRepository,
     private val library: LibraryActions,
     val downloads: DownloadActions,
+    private val listens: ListenHistoryStore? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(AlbumState())
     val state: StateFlow<AlbumState> = mutable.asStateFlow()
@@ -108,6 +112,13 @@ class AlbumViewModel(
         started = true
         loadHeader()
         loadSubscription()
+        if (listens != null) {
+            viewModelScope.launch {
+                listens.albumRecord(albumId).collect { record ->
+                    mutable.update { it.copy(savedRecord = record) }
+                }
+            }
+        }
     }
 
     fun retryHeader() = loadHeader()
@@ -445,7 +456,14 @@ class AlbumViewModel(
     }
 
     companion object {
-        fun factory(albumId: String, album: XmlyAlbum, accounts: AccountRepository, library: LibraryActions, downloads: DownloadActions): ViewModelProvider.Factory =
-            viewModelFactory { initializer { AlbumViewModel(albumId, album, accounts, library, downloads) } }
+        fun factory(
+            albumId: String,
+            album: XmlyAlbum,
+            accounts: AccountRepository,
+            library: LibraryActions,
+            downloads: DownloadActions,
+            listens: ListenHistoryStore? = null,
+        ): ViewModelProvider.Factory =
+            viewModelFactory { initializer { AlbumViewModel(albumId, album, accounts, library, downloads, listens) } }
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
@@ -121,7 +122,7 @@ internal fun DiscoverContent(
         Box(Modifier.collapsing(chrome)) {
             Column(Modifier.onSizeChanged { chrome.height = it.height.toFloat() }) {
                 Row(
-                    Modifier.fillMaxWidth().padding(end = 6.dp),
+                    Modifier.fillMaxWidth().padding(top = 4.dp, end = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ModeSwitch(DiscoverMode.entries, mode, { stringResource(it.label) }, { mode = it }, Modifier.weight(1f))
@@ -211,8 +212,8 @@ private fun Feed(content: HomeContent, ranking: HotRanking?, rankingFailed: Bool
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = XmLayout.SectionGap),
-            verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap),
+            contentPadding = PaddingValues(top = 6.dp, bottom = XmLayout.SectionGap),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             if (featured != null) item(key = "featured") { Featured(featured, actions.onAllAlbums, actions.onAlbum) }
             if (ranking != null && ranking.section.albums.isNotEmpty()) {
@@ -247,7 +248,7 @@ private fun SectionHeader(title: String, section: AlbumSection, onAllAlbums: (In
 
 @Composable
 private fun Featured(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(section.title.ifEmpty { stringResource(R.string.discover_section_default) }, section = section, onAllAlbums = onAllAlbums)
         FeaturedCarousel(section, onAlbum)
     }
@@ -259,21 +260,21 @@ private fun FeaturedCarousel(section: AlbumSection, onAlbum: (String) -> Unit) {
     HorizontalMultiBrowseCarousel(
         state = rememberCarouselState { albums.size },
         preferredItemWidth = 240.dp,
-        itemSpacing = 8.dp,
+        itemSpacing = 10.dp,
         contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-        modifier = Modifier.fillMaxWidth().height(200.dp),
+        modifier = Modifier.fillMaxWidth().height(176.dp),
     ) { index ->
         val album = albums[index]
-        Box(Modifier.fillMaxSize().pressable({ onAlbum(album.id) }).maskClip(MaterialTheme.shapes.extraLarge)) {
+        Box(Modifier.fillMaxSize().maskClip(RoundedCornerShape(18.dp)).pressable(onClick = { onAlbum(album.id) })) {
             Cover(album.coverUrl, Modifier.fillMaxSize(), RectangleShape)
             Column(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
-                    .padding(16.dp),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 Text(album.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (album.artist.isNotEmpty()) {
-                    Text(album.artist, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f),
+                    Text(album.artist, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -283,7 +284,7 @@ private fun FeaturedCarousel(section: AlbumSection, onAlbum: (String) -> Unit) {
 
 @Composable
 private fun Shelf(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(section.title.ifEmpty { stringResource(R.string.discover_section_default) }, section = section, onAllAlbums = onAllAlbums)
         LazyRow(
             contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),

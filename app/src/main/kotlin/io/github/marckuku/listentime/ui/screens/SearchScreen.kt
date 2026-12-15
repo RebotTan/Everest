@@ -144,7 +144,7 @@ internal fun SearchFieldRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSettingsSplicedPalette()
-    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 11.dp, top = 4.dp, bottom = 4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,

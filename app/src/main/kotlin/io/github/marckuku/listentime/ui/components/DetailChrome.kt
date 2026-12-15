@@ -3,10 +3,14 @@
 package io.github.marckuku.listentime.ui.components
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -16,19 +20,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -37,6 +46,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -47,9 +57,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
@@ -203,29 +215,85 @@ internal fun DetailTabs(pager: PagerState, labels: List<Int>, modifier: Modifier
 @Composable
 internal fun PagerTabs(pager: PagerState, labels: List<String>, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    PrimaryTabRow(pager.currentPage, modifier, containerColor = Color.Transparent, divider = {}) {
-        CompositionLocalProvider(LocalRippleConfiguration provides null) {
-            labels.forEachIndexed { index, label ->
-                Tab(
-                    selected = pager.currentPage == index,
-                    onClick = { scope.launch { pager.scrollToPage(index) } },
-                    text = { Text(label, maxLines = 1) },
-                )
+    Column(modifier) {
+        PrimaryTabRow(
+            pager.currentPage,
+            containerColor = Color.Transparent,
+            divider = { MediaHairlineDivider(startIndent = 0.dp, endIndent = 0.dp) },
+        ) {
+            CompositionLocalProvider(LocalRippleConfiguration provides null) {
+                labels.forEachIndexed { index, label ->
+                    Tab(
+                        selected = pager.currentPage == index,
+                        onClick = { scope.launch { pager.scrollToPage(index) } },
+                        text = {
+                            Text(
+                                label,
+                                maxLines = 1,
+                                fontWeight = if (pager.currentPage == index) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        },
+                    )
+                }
             }
         }
     }
 }
 
-/** The album page's tab style for rows that scroll: a primary indicator, plain labels and no ripple. */
+/**
+ * Scrollable channel/result tabs aligned cleanly to [XmLayout.PagePadding] (no Material 32dp double indent), with
+ * a compact primary pill indicator and auto-scroll to keep the active tab in view.
+ */
 @Composable
 internal fun ScrollingDetailTabs(selected: Int, labels: List<String>, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    PrimaryScrollableTabRow(selected, modifier, containerColor = Color.Transparent, edgePadding = XmLayout.PagePadding, divider = {}) {
-        CompositionLocalProvider(LocalRippleConfiguration provides null) {
-            labels.forEachIndexed { index, label ->
-                Tab(
-                    selected = selected == index,
-                    onClick = { onSelect(index) },
-                    text = { Text(label, maxLines = 1) },
+    val listState = rememberLazyListState()
+    val scheme = MaterialTheme.colorScheme
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
+    LaunchedEffect(selected, labels.size) {
+        if (selected in labels.indices) listState.animateScrollToItem(selected)
+    }
+    LazyRow(
+        modifier = modifier.fillMaxWidth().height(40.dp),
+        state = listState,
+        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        itemsIndexed(labels, key = { index, label -> "$index:$label" }) { index, label ->
+            val active = selected == index
+            val color by animateColorAsState(
+                if (active) scheme.primary else scheme.onSurfaceVariant,
+                animationSpec = effects,
+                label = "scrollTabColor",
+            )
+            val indicatorWidth by animateDpAsState(
+                if (active) 18.dp else 0.dp,
+                animationSpec = spatial,
+                label = "scrollTabIndicator",
+            )
+            Column(
+                modifier = Modifier
+                    .height(40.dp)
+                    .quietClickable(role = Role.Tab, onClick = { onSelect(index) }),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                Text(
+                    text = label,
+                    color = color,
+                    fontSize = 14.5.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier
+                        .width(indicatorWidth)
+                        .height(2.5.dp)
+                        .clip(CircleShape)
+                        .background(if (active) scheme.primary else Color.Transparent),
                 )
             }
         }

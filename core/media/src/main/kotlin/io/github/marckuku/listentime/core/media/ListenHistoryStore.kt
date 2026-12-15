@@ -80,6 +80,10 @@ class ListenHistoryStore internal constructor(
     /** Every album and song, most recently played first. Emits again after each change. */
     fun records(): Flow<List<ListenRecord>> = version.map { read() }
 
+    /** Latest local listen record for audiobook [albumId], if any, regardless of what currently plays. */
+    fun albumRecord(albumId: String): Flow<ListenRecord?> =
+        version.map { readAlbum(albumId) }
+
     /** Called from the playback tick while audible playback reads a position. */
     @MainThread
     fun observe(album: Album, track: Track, positionMs: Long, durationMs: Long) {
@@ -262,6 +266,31 @@ class ListenHistoryStore internal constructor(
             "DELETE FROM $Table WHERE rowid IN (SELECT rowid FROM $Table ORDER BY played_ms ASC " +
                 "LIMIT MAX(0, (SELECT COUNT(*) FROM $Table) - $MaxRecords))",
         )
+    }
+
+    private suspend fun readAlbum(albumId: String): ListenRecord? = withContext(Dispatchers.IO) {
+        database.readableDatabase.rawQuery(
+            "SELECT album, album_title, anchor, cover, track, track_title, duration_ms, position_ms, played_ms, kind, item, " +
+                "source, queue FROM $Table WHERE album = ? AND kind = ? LIMIT 1",
+            arrayOf(albumId, ContentKind.Episode.key),
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null
+            else ListenRecord(
+                albumId = cursor.getString(0),
+                albumTitle = cursor.getString(1),
+                anchor = cursor.getString(2),
+                coverUrl = cursor.getString(3),
+                trackId = cursor.getString(4),
+                trackTitle = cursor.getString(5),
+                durationMs = cursor.getLong(6),
+                positionMs = cursor.getLong(7),
+                playedAtMs = cursor.getLong(8),
+                kind = ContentKind.fromKey(cursor.getString(9)),
+                item = cursor.getString(10),
+                source = MusicPlaySource.fromJson(cursor.getString(11)),
+                queue = cursor.getString(12),
+            )
+        }
     }
 
     private suspend fun read(): List<ListenRecord> = withContext(Dispatchers.IO) {
