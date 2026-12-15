@@ -583,7 +583,7 @@ private fun BookTocPage(
             }
             IconButton(onClick = onToggleOrder) {
                 Icon(
-                    XmIcons.Outlined.SwapVert,
+                    XmIcons.Outlined.Sort,
                     contentDescription = stringResource(R.string.book_toc_reverse),
                     tint = if (reversed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )

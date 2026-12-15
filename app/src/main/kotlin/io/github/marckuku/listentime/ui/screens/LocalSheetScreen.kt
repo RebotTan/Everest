@@ -277,7 +277,7 @@ private fun SheetOverflow(
         XmMenu(open, { open = false }) {
             val count = if (own) 4 else 2
             XmMenuItem(stringResource(R.string.history_select), { open = false; onSelect() }, 0, count, icon = XmIcons.Outlined.Checklist, enabled = canEdit)
-            XmMenuItem(stringResource(R.string.plugin_sort), { open = false; onSort() }, 1, count, icon = XmIcons.Outlined.SwapVert, enabled = canSort)
+            XmMenuItem(stringResource(R.string.plugin_sort), { open = false; onSort() }, 1, count, icon = XmIcons.Outlined.Sort, enabled = canSort)
             if (own) {
                 XmMenuItem(stringResource(R.string.music_sheet_rename), { open = false; onRename() }, 2, count, icon = XmIcons.Outlined.Edit)
                 XmMenuItem(stringResource(R.string.music_sheet_delete), { open = false; onDelete() }, 3, count, icon = XmIcons.Outlined.Delete)

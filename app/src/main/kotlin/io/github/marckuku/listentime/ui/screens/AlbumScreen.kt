@@ -59,7 +59,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -496,14 +495,14 @@ private fun ToolbarRow(ascending: Boolean, total: Int, onOrder: () -> Unit, onSe
             Icon(
                 XmIcons.Outlined.Sort,
                 contentDescription = stringResource(if (ascending) R.string.album_order_to_newest else R.string.album_order_to_oldest),
-                modifier = Modifier.size(16.dp).graphicsLayer { scaleY = if (ascending) -1f else 1f },
-                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+                tint = if (ascending) scheme.onSurfaceVariant else scheme.primary,
             )
             Text(
                 stringResource(if (ascending) R.string.album_order_short_asc else R.string.album_order_short_desc),
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
                 fontWeight = FontWeight.Medium,
-                color = scheme.onSurfaceVariant,
+                color = if (ascending) scheme.onSurfaceVariant else scheme.primary,
                 maxLines = 1,
             )
         }

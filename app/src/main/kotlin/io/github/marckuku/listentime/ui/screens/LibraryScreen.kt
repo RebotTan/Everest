@@ -387,7 +387,7 @@ private fun OverflowMenu(onManageSheets: () -> Unit) {
         io.github.marckuku.listentime.ui.components.XmMenu(open, { open = false }) {
             io.github.marckuku.listentime.ui.components.XmMenuItem(
                 stringResource(R.string.library_manage_sheets), { open = false; onManageSheets() }, 0, 1,
-                icon = XmIcons.Outlined.SwapVert,
+                icon = XmIcons.Outlined.Sort,
             )
         }
     }

@@ -464,7 +464,7 @@ private fun SortList(plugins: List<InstalledPlugin>, onOrder: (List<String>) -> 
                                 }
                             },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(XmIcons.Outlined.SwapVert, stringResource(R.string.plugin_sort)) }
+                        ) { Icon(XmIcons.Outlined.Sort, stringResource(R.string.plugin_sort)) }
                     }
                 }
             }
