@@ -931,6 +931,13 @@
     <string name="book_cache_channel_name">书籍离线缓存</string>
     <string name="book_cache_notif_multi">正在缓存 %1$d 本书</string>
     <string name="book_action_info">详情</string>
+    <string name="book_cover_more">%1$s，更多操作</string>
+    <string name="book_cover_change">更换封面</string>
+    <string name="book_cover_pick">本地选图</string>
+    <string name="book_cover_reset">恢复原封面</string>
+    <string name="book_cover_empty">暂无其他封面</string>
+    <string name="book_cover_error">无法读取图片</string>
+    <string name="book_cover_search">搜索封面</string>
     <string name="book_action_cache">缓存</string>
     <string name="book_action_export">导出</string>
     <string name="book_action_source">换源</string>

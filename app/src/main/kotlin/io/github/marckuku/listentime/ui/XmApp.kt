@@ -51,6 +51,8 @@ import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.model.CategoryChannel
 import io.github.marckuku.listentime.core.media.PlaybackHolder
+import io.github.marckuku.listentime.core.media.PlaybackPhase
+import io.github.marckuku.listentime.ui.components.LocalPlaybackRunning
 import io.github.marckuku.listentime.book.BookReadAloudController
 import io.github.marckuku.listentime.core.model.Playable
 import io.github.marckuku.listentime.core.model.CategoryGroup
@@ -146,9 +148,13 @@ fun XmApp(requestPlayer: Boolean = false, consumeRequest: () -> Unit = {}) {
             application.downloadActions::downloadSong, application.downloadActions::pause, application.downloadActions::resume,
         )
     }
+    val running by remember(application) {
+        application.arbiter.nowPlaying.map { it.phase == PlaybackPhase.Playing }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
     val appSnackbar = remember { SnackbarHostState() }
     val appScope = rememberCoroutineScope()
     CompositionLocalProvider(
+        LocalPlaybackRunning provides running,
         io.github.marckuku.listentime.ui.components.LocalAppSnackbar provides appSnackbar,
         io.github.marckuku.listentime.ui.components.LocalAppSnackbarScope provides appScope,
         io.github.marckuku.listentime.ui.components.LocalMusicLibrary provides application.musicLibrary,

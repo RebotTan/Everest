@@ -155,7 +155,7 @@ object BookExporter {
         onProgress: (Int, Int) -> Unit,
     ): BookExportResult {
         val readableTotal = chapters.count { !it.isVolume }
-        val cover = fetchCoverAsset(book.coverUrl)
+        val cover = fetchCoverAsset(book.displayCoverUrl, chapterCache)
         val bookUid = "urn:uuid:${UUID.randomUUID()}"
         val language = detectLanguageTag(book)
         val exportedEntries = ArrayList<ExportedChapterEntry>(readableTotal.coerceAtLeast(16))
@@ -369,7 +369,13 @@ object BookExporter {
         )
     }
 
-    private fun fetchCoverAsset(coverUrl: String?): CoverAsset? {
+    private fun fetchCoverAsset(coverUrl: String?, cache: ChapterCache): CoverAsset? {
+        coverUrl?.let(cache::localCover)?.let { file ->
+            return runCatching {
+                if (file.length() !in 32L..MaxCoverBytes.toLong()) return null
+                CoverAsset(file.readBytes(), "jpg", "image/jpeg")
+            }.getOrNull()
+        }
         val url = coverUrl?.trim()?.takeIf { BookNetworkUtils.isAbsUrl(it) } ?: return null
         return runCatching {
             val client = BookHttpClient.defaultClient.newBuilder()

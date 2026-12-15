@@ -1103,7 +1103,7 @@ fun BookReaderScreen(
         ) {
             NarrationBubble(
                 readAloudState,
-                book.coverUrl,
+                book.displayCoverUrl,
                 palette,
                 readAloud::togglePlayPause,
                 readAloud::stop,

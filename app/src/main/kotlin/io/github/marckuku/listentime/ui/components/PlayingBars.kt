@@ -8,7 +8,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -18,11 +22,13 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
 
-/** The four bars of a playing mark: thin, rounded, and rising and falling as one wave, as QQ 音乐 shows it. */
+internal val LocalPlaybackRunning = compositionLocalOf { false }
+
 @Composable
 fun PlayingBars(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
     // A still picture where the system has animations turned off, and no transition running behind it.
-    val at = if (rememberAnimationsEnabled()) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val at = if (LocalPlaybackRunning.current && lifecycle == Lifecycle.State.RESUMED && rememberAnimationsEnabled()) {
         val phase by rememberInfiniteTransition(label = "playing").animateFloat(
             initialValue = 0f, targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(durationMillis = 1_100, easing = LinearEasing)),
@@ -33,7 +39,7 @@ fun PlayingBars(modifier: Modifier = Modifier, color: Color = MaterialTheme.colo
         0.35f
     }
     Canvas(modifier) {
-        val bars = 4
+        val bars = 3
         val width = size.width / (bars * 2f - 1f)
         val gap = width
         val low = size.height * 0.22f

@@ -93,7 +93,7 @@ internal fun NarrationPlayer(
         dragHandle = null, contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            book.coverUrl?.let {
+            book.displayCoverUrl?.let {
                 DetailArtworkBackdrop(it, Modifier.fillMaxWidth().height((maxHeight * .68f).coerceAtMost(540.dp)))
             }
             Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
@@ -127,7 +127,7 @@ internal fun NarrationPlayer(
                                         if (animated) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
                                         label = "narrationCover",
                                     )
-                                    BookCover(book.name, book.coverUrl,
+                                    BookCover(book.name, book.displayCoverUrl,
                                         Modifier.fillMaxHeight().aspectRatio(.75f).graphicsLayer {
                                             scaleX = scale
                                             scaleY = scale

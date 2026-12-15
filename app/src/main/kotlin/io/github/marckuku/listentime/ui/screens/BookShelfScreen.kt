@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -85,6 +86,7 @@ fun BookShelfScreen(
 
     var gridMode by rememberSaveable { mutableStateOf(true) }
     var menuBook by remember { mutableStateOf<Book?>(null) }
+    var coverKey by rememberSaveable { mutableStateOf<String?>(null) }
     var switchBook by remember { mutableStateOf<Book?>(null) }
     var cacheBook by remember { mutableStateOf<Book?>(null) }
     var exportBook by remember { mutableStateOf<Book?>(null) }
@@ -195,6 +197,10 @@ fun BookShelfScreen(
                 menuBook = null
                 exportBook = target
             },
+            onChangeCover = {
+                menuBook = null
+                coverKey = target.bookUrl
+            },
             onSwitchSource = {
                 menuBook = null
                 switchBook = target
@@ -208,6 +214,10 @@ fun BookShelfScreen(
             },
             onDismiss = { menuBook = null },
         )
+    }
+
+    books.firstOrNull { it.bookUrl == coverKey }?.let { target ->
+        BookCoverSheet(target, bookManager) { coverKey = null }
     }
 
     switchBook?.let { target ->
@@ -265,13 +275,14 @@ private fun BookShelfActionSheet(
     onCache: () -> Unit,
     onExport: () -> Unit,
     onSwitchSource: () -> Unit,
+    onChangeCover: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val progressPct = progressPercent(book)
 
-    BookPanelSheet(onDismiss = onDismiss) {
+    BookPanelSheet(onDismiss = onDismiss, scrollable = true) {
         // Card 1: Book summary card (tapping opens detail directly).
         BookPanelCard(
             modifier = Modifier.pressable(onClick = onDetail, role = null),
@@ -286,7 +297,7 @@ private fun BookShelfActionSheet(
             ) {
                 BookCover(
                     title = book.name,
-                    coverUrl = book.coverUrl,
+                    coverUrl = book.displayCoverUrl,
                     author = book.author,
                     modifier = Modifier.size(width = 46.dp, height = 64.dp),
                     cornerRadius = 8.dp,
@@ -371,6 +382,17 @@ private fun BookShelfActionSheet(
             ),
         )
 
+        BookPanelCard(Modifier.pressable(onClick = onChangeCover), contentPadding = PaddingValues(0.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(XmIcons.Outlined.Palette, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.book_cover_change), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+
         // Visually separated destructive action.
         BookPanelCard(
             modifier = Modifier.pressable(onClick = onRemove),
@@ -413,9 +435,10 @@ private fun BookshelfItems(
     modifier: Modifier = Modifier,
 ) {
     val list = rememberLazyGridState()
+    val minimumWidth = if (LocalDensity.current.fontScale > 1.3f) 128.dp else 96.dp
     LazyVerticalGrid(
         state = list,
-        columns = if (gridMode) GridCells.Adaptive(100.dp) else GridCells.Fixed(1),
+        columns = if (gridMode) GridCells.Adaptive(minimumWidth) else GridCells.Fixed(1),
         modifier = modifier.fillMaxWidth().softScrollEdges(list),
         contentPadding = PaddingValues(
             start = XmLayout.PagePadding,
@@ -432,7 +455,22 @@ private fun BookshelfItems(
             if (gridMode) {
                 Box(if (batch.active) Modifier.semantics { selected = checked } else Modifier) {
                     ShelfTile(book, activeTask, onClick, onMore)
-                    if (batch.active) Checkbox(checked, null, Modifier.align(Alignment.TopEnd).padding(5.dp))
+                    Box(Modifier.align(Alignment.TopEnd).size(48.dp), contentAlignment = Alignment.Center) {
+                        val badge = Modifier.size(28.dp).background(
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(14.dp),
+                        )
+                        if (batch.active) {
+                            Checkbox(checked, null, badge)
+                        } else {
+                            IconButton(onClick = { onMore(book) }) {
+                                Icon(
+                                    XmIcons.Outlined.MoreHoriz,
+                                    stringResource(R.string.book_cover_more, book.name),
+                                    badge.padding(4.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             } else {
                 Column(Modifier.fillMaxWidth()) {
@@ -473,14 +511,15 @@ private fun ShelfTile(
     ) {
         BookCover(
             title = book.name,
-            coverUrl = book.coverUrl,
+            coverUrl = book.displayCoverUrl,
             author = book.author,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.72f)
+                .aspectRatio(3f / 4f)
                 .onGloballyPositioned { coords -> coverRegistry?.set(book.bookUrl, coords.boundsInRoot()) },
             cornerRadius = 8.dp,
             elevation = 3.dp,
+            fallbackTopPadding = 40.dp,
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -536,7 +575,7 @@ private fun ShelfRow(
     ) {
         BookCover(
             title = book.name,
-            coverUrl = book.coverUrl,
+            coverUrl = book.displayCoverUrl,
             author = book.author,
             modifier = Modifier
                 .size(width = 58.dp, height = 80.dp)
@@ -584,8 +623,8 @@ private fun ShelfRow(
         if (checked != null) Checkbox(checked, null, Modifier.padding(12.dp))
         else IconButton(onClick = { onMore(book) }) {
             Icon(
-                XmIcons.Outlined.MoreVert,
-                contentDescription = stringResource(R.string.action_more),
+                XmIcons.Outlined.MoreHoriz,
+                contentDescription = stringResource(R.string.book_cover_more, book.name),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

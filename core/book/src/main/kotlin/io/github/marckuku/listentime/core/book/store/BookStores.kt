@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.core.book.store
 
+import android.graphics.Bitmap
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookJson
@@ -17,6 +18,11 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+
+internal fun localBookCover(root: File, path: String): File? {
+    val file = File(path)
+    return file.takeIf { it.parentFile == File(root, "covers") && it.extension == "jpg" }
+}
 
 internal fun atomicWrite(target: File, text: String) {
     target.parentFile?.mkdirs()
@@ -163,6 +169,34 @@ class BookshelfStore(private val rootDir: File) {
 
     fun find(bookUrl: String): Book? = mutable.value.firstOrNull { it.bookUrl == bookUrl }
 
+    /** Called on IO with a downsampled image. Publish only after the whole file is written. */
+    fun importCover(bookUrl: String, bitmap: Bitmap): Boolean {
+        val dir = File(rootDir, "covers").apply { mkdirs() }
+        val file = File.createTempFile("cover-", ".jpg", dir)
+        var saved = false
+        try {
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+            saved = setCover(bookUrl, file.absolutePath)
+            return saved
+        } finally {
+            if (!saved) file.delete()
+        }
+    }
+
+    fun setCover(bookUrl: String, cover: String?): Boolean = synchronized(lock) {
+        val old = find(bookUrl) ?: return@synchronized false
+        writeLocked(mutable.value.map { if (it.bookUrl == bookUrl) it.copy(customCoverUrl = cover) else it })
+        discardUnusedCover(old)
+        true
+    }
+
+    private fun discardUnusedCover(book: Book) {
+        val path = book.customCoverUrl ?: return
+        if (mutable.value.none { it.customCoverUrl == path }) {
+            diskWriter.execute { localBookCover(rootDir, path)?.delete() }
+        }
+    }
+
     fun markOpened(bookUrl: String) = synchronized(lock) {
         if (mutable.value.none { it.bookUrl == bookUrl }) return@synchronized
         val now = System.currentTimeMillis()
@@ -176,7 +210,11 @@ class BookshelfStore(private val rootDir: File) {
         val list = mutable.value.toMutableList()
         val idx = list.indexOfFirst { it.bookUrl == snap.bookUrl }
         if (idx >= 0) {
-            list[idx] = snap.copy(lastOpenedAt = maxOf(snap.lastOpenedAt, list[idx].lastOpenedAt))
+            // A metadata request can complete after the user changes or resets the cover.
+            list[idx] = snap.copy(
+                customCoverUrl = list[idx].customCoverUrl,
+                lastOpenedAt = maxOf(snap.lastOpenedAt, list[idx].lastOpenedAt),
+            )
         } else {
             list.add(0, snap)
         }
@@ -185,7 +223,10 @@ class BookshelfStore(private val rootDir: File) {
 
     fun replace(oldBookUrl: String, newBook: Book) = synchronized(lock) {
         val previous = mutable.value.firstOrNull { it.bookUrl == oldBookUrl }
-        val snap = newBook.snapshot().let { it.copy(lastOpenedAt = maxOf(it.lastOpenedAt, previous?.lastOpenedAt ?: 0L)) }
+        val snap = newBook.snapshot().copy(
+            customCoverUrl = if (previous == null) newBook.customCoverUrl else previous.customCoverUrl,
+            lastOpenedAt = maxOf(newBook.lastOpenedAt, previous?.lastOpenedAt ?: 0L),
+        )
         val list = mutable.value.filterNot { it.bookUrl == oldBookUrl || it.bookUrl == snap.bookUrl }.toMutableList()
         list.add(0, snap)
         writeLocked(list)
@@ -198,7 +239,9 @@ class BookshelfStore(private val rootDir: File) {
     fun remove(bookUrl: String) = removeAll(setOf(bookUrl))
 
     fun removeAll(urls: Set<String>) = synchronized(lock) {
+        val removed = mutable.value.filter { it.bookUrl in urls }
         writeLocked(mutable.value.filterNot { it.bookUrl in urls })
+        removed.forEach(::discardUnusedCover)
         urls.forEach { url ->
             tocMemory.remove(url)
             tocFile(url).delete()
@@ -306,6 +349,8 @@ class BookshelfStore(private val rootDir: File) {
  * backed by a small in-memory LRU cache and reactive [version] for live TOC indicators.
  */
 class ChapterCache(private val rootDir: File) {
+    internal fun localCover(path: String) = localBookCover(rootDir, path)
+
     private val chaptersDir = File(rootDir, "chapters")
     private val memLock = Any()
     private val memory = LinkedHashMap<String, String>(24, 0.75f, true)

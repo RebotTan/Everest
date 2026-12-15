@@ -969,6 +969,13 @@
     <string name="book_cache_channel_name">Book caching</string>
     <string name="book_cache_notif_multi">Caching %1$d books</string>
     <string name="book_action_info">Details</string>
+    <string name="book_cover_more">More options for %1$s</string>
+    <string name="book_cover_change">Change cover</string>
+    <string name="book_cover_pick">Choose image</string>
+    <string name="book_cover_reset">Restore original</string>
+    <string name="book_cover_empty">No other covers found</string>
+    <string name="book_cover_error">Could not open image</string>
+    <string name="book_cover_search">Search covers</string>
     <string name="book_action_cache">Cache</string>
     <string name="book_action_export">Export</string>
     <string name="book_action_source">Sources</string>

@@ -241,7 +241,7 @@ class BookReadAloudController(
     }
 
     private fun chapterItem(book: Book, index: Int) =
-        ChapterItem("tts:$bookKey:$index", state.value.processed?.takeIf { it.index == index }?.title ?: currentChapters[index].title, book.name, book.coverUrl)
+        ChapterItem("tts:$bookKey:$index", state.value.processed?.takeIf { it.index == index }?.title ?: currentChapters[index].title, book.name, book.displayCoverUrl)
 
     private fun recordPosition(st: ReadAloudState, position: Long) {
         val book = currentBook ?: return

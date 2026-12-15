@@ -303,7 +303,7 @@ private fun BookDetailHero(
     onToggleShelf: () -> Unit,
     onSwitchSource: () -> Unit,
 ) {
-    DetailHero(book.coverUrl) {
+    DetailHero(book.displayCoverUrl) {
         Column(
             modifier = Modifier
                 .widthIn(max = XmLayout.ContentWidth)
@@ -318,7 +318,7 @@ private fun BookDetailHero(
             ) {
                 BookCover(
                     title = book.name,
-                    coverUrl = book.coverUrl,
+                    coverUrl = book.displayCoverUrl,
                     author = book.author,
                     modifier = Modifier.size(width = 108.dp, height = 150.dp),
                     cornerRadius = 8.dp,

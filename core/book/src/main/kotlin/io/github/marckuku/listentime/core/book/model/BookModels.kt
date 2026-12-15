@@ -401,6 +401,7 @@ data class Book(
     var durChapterTime: Long = 0L,
     var addedAt: Long = System.currentTimeMillis(),
     var lastOpenedAt: Long = 0L,
+    val customCoverUrl: String? = null,
     @SerialName("variable")
     var variableJson: String? = null,
 ) : RuleDataInterface {
@@ -421,6 +422,8 @@ data class Book(
         variableMap.clear()
         variableMap.putAll(parseVariableJson(v))
     }
+
+    val displayCoverUrl: String? get() = customCoverUrl ?: coverUrl
 
     fun snapshot(): Book = copy(variableJson = encodeVariableMap(variableMap))
 }

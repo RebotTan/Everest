@@ -128,6 +128,7 @@ internal fun BookCover(
     cornerRadius: Dp = 10.dp,
     elevation: Dp = 2.dp,
     author: String? = null,
+    fallbackTopPadding: Dp = 8.dp,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val palette = remember(title) {
@@ -183,7 +184,7 @@ internal fun BookCover(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 10.dp, end = 6.dp, top = fallbackTopPadding, bottom = 8.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -915,7 +916,7 @@ internal fun BookReaderOverlayHost(
                 ) {
                     BookCover(
                         title = book.name,
-                        coverUrl = book.coverUrl,
+                        coverUrl = book.displayCoverUrl,
                         author = book.author,
                         cornerRadius = curCorner,
                         elevation = 0.dp,
