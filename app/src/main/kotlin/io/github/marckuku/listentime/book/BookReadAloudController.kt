@@ -717,18 +717,22 @@ class BookReadAloudController(
         val voices = cachedVoices.orEmpty()
         val defaultLang = Locale.getDefault().language
         voices
-            .filter { !it.isNetworkConnectionRequired || it.locale != null }
-            .map { v ->
-                val locale = v.locale
-                val localeDisplay = locale?.getDisplayName(Locale.getDefault()).orEmpty()
-                val shortName = v.name
-                SystemTtsVoiceInfo(
-                    name = shortName,
-                    displayName = if (localeDisplay.isNotBlank()) "$localeDisplay ($shortName)" else shortName,
-                    localeTag = locale?.toLanguageTag().orEmpty(),
-                    isNetwork = v.isNetworkConnectionRequired,
-                )
+            .mapNotNull { v ->
+                runCatching {
+                    val shortName = v.name?.trim().orEmpty()
+                    if (shortName.isEmpty()) return@mapNotNull null
+                    val locale = v.locale
+                    if (v.isNetworkConnectionRequired && locale == null) return@mapNotNull null
+                    val localeDisplay = locale?.getDisplayName(Locale.getDefault()).orEmpty()
+                    SystemTtsVoiceInfo(
+                        name = shortName,
+                        displayName = if (localeDisplay.isNotBlank()) "$localeDisplay ($shortName)" else shortName,
+                        localeTag = locale?.toLanguageTag().orEmpty(),
+                        isNetwork = v.isNetworkConnectionRequired,
+                    )
+                }.getOrNull()
             }
+            .distinctBy { it.name }
             .sortedWith(
                 compareByDescending<SystemTtsVoiceInfo> { it.localeTag.startsWith("zh", ignoreCase = true) }
                     .thenByDescending { it.localeTag.startsWith(defaultLang, ignoreCase = true) }
@@ -1092,7 +1096,9 @@ class BookReadAloudController(
         }
         val text = chunkAt(idx)?.text.orEmpty()
         val job = mainScope.async(Dispatchers.IO) {
-            val cacheKey = sha256("${source.id}|${source.url}|${source.header}|${source.speed}|${if (sourceUsesSpeakSpeed(source)) rate else 1f}|$text")
+            val stateSig = io.github.marckuku.listentime.core.book.store.SourceStateStore.stateSignature(source.getKey())
+            val cacheVer = io.github.marckuku.listentime.core.book.engine.BookMemoryCache.version
+            val cacheKey = sha256("${source.id}|${source.url}|${source.header}|${source.speed}|$stateSig|$cacheVer|${if (sourceUsesSpeakSpeed(source)) rate else 1f}|$text")
             val cachedFile = File(ttsCacheDir, "$cacheKey.audio")
             if (cachedFile.exists() && cachedFile.length() > 0L) {
                 cachedFile.setLastModified(System.currentTimeMillis())

@@ -1039,6 +1039,10 @@
     <string name="book_tts_current_system_summary">系统朗读 · 切换引擎或发音人</string>
     <string name="book_tts_http_copy_config">复制配置</string>
     <string name="book_tts_http_more">更多操作</string>
+    <string name="book_tts_http_config">音色与配置</string>
+    <string name="book_tts_http_config_empty">暂无可配置项</string>
+    <string name="book_tts_http_config_saved">配置已保存</string>
+    <string name="book_tts_http_config_failed">配置执行失败</string>
 
     <!-- UI v4.0 Settings Hub & Spliced Pages -->
     <string name="settings_content_section">内容设置</string>

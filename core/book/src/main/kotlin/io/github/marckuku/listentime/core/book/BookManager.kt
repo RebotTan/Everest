@@ -60,7 +60,11 @@ data class SourceTestResult(
  * High-level coordinator for book sources, bookshelf, search, chapter loading and source switching.
  */
 class BookManager(rootDir: File) {
-    private val bookDir = File(rootDir, "books").apply { mkdirs() }
+    private val bookDir = File(rootDir, "books").apply {
+        mkdirs()
+        io.github.marckuku.listentime.core.book.store.SourceStateStore.init(this)
+        io.github.marckuku.listentime.core.book.engine.BookMemoryCache.init(this)
+    }
     val sourceStore = BookSourceStore(bookDir)
     val shelfStore = BookshelfStore(bookDir)
     val chapterCache = ChapterCache(bookDir)
@@ -177,6 +181,7 @@ class BookManager(rootDir: File) {
         val key = "httpTts:$id"
         SourceJsScopeCache.clear(key)
         BookRateLimiter.clear(key)
+        io.github.marckuku.listentime.core.book.store.SourceStateStore.removeAll(key)
         httpTtsStore.remove(id)
         if (readerSettingsStore.settings.value.ttsHttpSourceId == id) {
             val nextId = httpTtsStore.sources.value.firstOrNull()?.id
@@ -195,6 +200,7 @@ class BookManager(rootDir: File) {
             val key = src.getKey()
             SourceJsScopeCache.clear(key)
             BookRateLimiter.clear(key)
+            io.github.marckuku.listentime.core.book.store.SourceStateStore.removeAll(key)
         }
         httpTtsStore.clear()
         readerSettingsStore.update { cur ->

@@ -110,16 +110,20 @@ class AnalyzeUrl(
     }
 
     private fun resolveSourceHeaders(): Map<String, String> {
-        val raw = source?.header?.trim() ?: return emptyMap()
-        if (raw.isEmpty()) return emptyMap()
-        val evaluated = if (raw.startsWith("@js:", true) || raw.startsWith("<js>", true)) {
-            val js = if (raw.startsWith("@js:", true)) raw.substring(4)
-            else raw.substringAfter("<js>").substringBeforeLast("</js>")
-            evalJS(js)?.toString().orEmpty()
-        } else {
-            raw
+        val out = LinkedHashMap<String, String>()
+        val raw = source?.header?.trim()
+        if (!raw.isNullOrEmpty()) {
+            val evaluated = if (raw.startsWith("@js:", true) || raw.startsWith("<js>", true)) {
+                val js = if (raw.startsWith("@js:", true)) raw.substring(4)
+                else raw.substringAfter("<js>").substringBeforeLast("</js>")
+                evalJS(js)?.toString().orEmpty()
+            } else {
+                raw
+            }
+            out.putAll(parseHeaderJson(evaluated))
         }
-        return parseHeaderJson(evaluated)
+        source?.getLoginHeaderMap()?.let { out.putAll(it) }
+        return out
     }
 
     private fun initUrl() {

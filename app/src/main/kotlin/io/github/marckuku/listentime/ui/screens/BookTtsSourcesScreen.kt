@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +63,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +74,8 @@ import io.github.marckuku.listentime.book.BookReadAloudController
 import io.github.marckuku.listentime.book.SystemTtsEngineInfo
 import io.github.marckuku.listentime.book.SystemTtsVoiceInfo
 import io.github.marckuku.listentime.core.book.BookManager
+import io.github.marckuku.listentime.core.book.engine.HttpTtsLoginUiEngine
+import io.github.marckuku.listentime.core.book.engine.LoginUiRow
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
@@ -90,9 +95,11 @@ import io.github.marckuku.listentime.ui.components.SettingsToneBadge
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
+import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.quietSelectable
+import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
 import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
@@ -364,6 +371,7 @@ private fun BookTtsManagerBody(
     var showUrlImport by remember { mutableStateOf(false) }
     var showPasteImport by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var configuringSource by remember { mutableStateOf<HttpTtsSource?>(null) }
     var creatingNew by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<HttpTtsSource?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -641,6 +649,7 @@ private fun BookTtsManagerBody(
                                                 }
                                             }
                                         },
+                                        onConfigure = if (source.hasLoginConfig()) ({ configuringSource = source }) else null,
                                         onEdit = { editingSource = source },
                                         onCopy = {
                                             val json = bookManager.httpTtsStore.exportJson(listOf(source))
@@ -771,6 +780,7 @@ private fun BookTtsManagerBody(
                                 }
                             }
                         },
+                        onConfigure = if (source.hasLoginConfig()) ({ configuringSource = source }) else null,
                         onEdit = { editingSource = source },
                         onCopy = {
                             val json = bookManager.httpTtsStore.exportJson(listOf(source))
@@ -839,9 +849,9 @@ private fun BookTtsManagerBody(
         )
     }
 
-    // System Voice picker sheet (with XmTextField search)
+    // System Voice picker dialog (unified XmAlertDialog to prevent nested bottom sheet issues)
     if (showVoicePicker) {
-        SystemVoicePickerSheet(
+        SystemVoicePickerDialog(
             voices = systemVoices,
             selectedVoiceName = settings.ttsSystemVoiceName,
             onSelect = { name ->
@@ -852,6 +862,33 @@ private fun BookTtsManagerBody(
                 showVoicePicker = false
             },
             onDismiss = { showVoicePicker = false },
+        )
+    }
+
+    // HTTP TTS loginUi voice & config dialog
+    configuringSource?.let { target ->
+        HttpTtsLoginUiDialog(
+            source = target,
+            onPreview = {
+                val sample = resources.getString(R.string.book_tts_preview_sample)
+                val r = readAloud.previewHttpTts(target, sample)
+                r.onFailure { err ->
+                    val msg = err.message?.takeIf { it.isNotBlank() }
+                        ?: resources.getString(R.string.book_tts_preview_failed)
+                    snackbar?.showSnackbar(msg)
+                }
+            },
+            onConfigChanged = { selectThis ->
+                if (selectThis) {
+                    bookManager.updateReaderSettings {
+                        it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
+                    }
+                }
+                if (selectThis || (bookManager.readerSettings.value.ttsEngineType == TtsEngineType.Http && activeHttpId == target.id)) {
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                }
+            },
+            onDismiss = { configuringSource = null },
         )
     }
 
@@ -1081,6 +1118,7 @@ private fun HttpTtsVoiceRow(
     testingBusy: Boolean,
     onSelect: () -> Unit,
     onPreview: () -> Unit,
+    onConfigure: (() -> Unit)?,
     onEdit: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit,
@@ -1102,9 +1140,10 @@ private fun HttpTtsVoiceRow(
                 .heightIn(min = 54.dp)
                 .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SettingsRadioDot(selected = selected)
+            Spacer(Modifier.width(2.dp))
             Text(
                 text = source.name,
                 modifier = Modifier.weight(1f),
@@ -1115,6 +1154,23 @@ private fun HttpTtsVoiceRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (onConfigure != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) scheme.primaryContainer else palette.softSurface)
+                        .quietClickable(role = Role.Button, onClick = onConfigure),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = XmIcons.Outlined.Tune,
+                        contentDescription = stringResource(R.string.book_tts_http_config),
+                        modifier = Modifier.size(18.dp),
+                        tint = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -1153,12 +1209,26 @@ private fun HttpTtsVoiceRow(
                         tint = scheme.onSurfaceVariant,
                     )
                 }
+                val menuCount = if (onConfigure != null) 4 else 3
+                var menuIdx = 0
                 XmMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    if (onConfigure != null) {
+                        XmMenuItem(
+                            text = stringResource(R.string.book_tts_http_config),
+                            icon = XmIcons.Outlined.Tune,
+                            index = menuIdx++,
+                            count = menuCount,
+                            onClick = {
+                                showMenu = false
+                                onConfigure()
+                            },
+                        )
+                    }
                     XmMenuItem(
                         text = stringResource(R.string.book_tts_http_edit),
                         icon = XmIcons.Outlined.Edit,
-                        index = 0,
-                        count = 3,
+                        index = menuIdx++,
+                        count = menuCount,
                         onClick = {
                             showMenu = false
                             onEdit()
@@ -1167,8 +1237,8 @@ private fun HttpTtsVoiceRow(
                     XmMenuItem(
                         text = stringResource(R.string.book_tts_http_copy_config),
                         icon = XmIcons.Outlined.ContentPaste,
-                        index = 1,
-                        count = 3,
+                        index = menuIdx++,
+                        count = menuCount,
                         onClick = {
                             showMenu = false
                             onCopy()
@@ -1177,8 +1247,8 @@ private fun HttpTtsVoiceRow(
                     XmMenuItem(
                         text = stringResource(R.string.book_sources_delete),
                         icon = XmIcons.Outlined.Delete,
-                        index = 2,
-                        count = 3,
+                        index = menuIdx,
+                        count = menuCount,
                         onClick = {
                             showMenu = false
                             onDelete()
@@ -1198,52 +1268,58 @@ private fun AddHttpTtsActionSheet(
     onPasteImport: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    FloatingSheet(onDismiss = onDismiss) { dismiss ->
-        FloatingSheetHeader(
-            title = stringResource(R.string.book_tts_http_add),
-            onDismiss = dismiss,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                BookActionTile(
-                    icon = XmIcons.Outlined.Edit,
-                    label = stringResource(R.string.book_tts_http_new),
-                    onClick = onNew,
-                    modifier = Modifier.weight(1f),
-                )
-                BookActionTile(
-                    icon = XmIcons.Outlined.FileOpen,
-                    label = stringResource(R.string.book_sources_import_file),
-                    onClick = onFileImport,
-                    modifier = Modifier.weight(1f),
-                )
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.book_tts_http_add)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BookActionTile(
+                        icon = XmIcons.Outlined.Edit,
+                        label = stringResource(R.string.book_tts_http_new),
+                        onClick = onNew,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BookActionTile(
+                        icon = XmIcons.Outlined.FileOpen,
+                        label = stringResource(R.string.book_sources_import_file),
+                        onClick = onFileImport,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BookActionTile(
+                        icon = XmIcons.Outlined.Link,
+                        label = stringResource(R.string.book_sources_import_url),
+                        onClick = onUrlImport,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BookActionTile(
+                        icon = XmIcons.Outlined.ContentPaste,
+                        label = stringResource(R.string.book_sources_import_paste),
+                        onClick = onPasteImport,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                BookActionTile(
-                    icon = XmIcons.Outlined.Link,
-                    label = stringResource(R.string.book_sources_import_url),
-                    onClick = onUrlImport,
-                    modifier = Modifier.weight(1f),
-                )
-                BookActionTile(
-                    icon = XmIcons.Outlined.ContentPaste,
-                    label = stringResource(R.string.book_sources_import_paste),
-                    onClick = onPasteImport,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
 }
 
 @Composable
-private fun SystemVoicePickerSheet(
+private fun SystemVoicePickerDialog(
     voices: List<SystemTtsVoiceInfo>,
     selectedVoiceName: String,
     onSelect: (String) -> Unit,
@@ -1259,56 +1335,433 @@ private fun SystemVoicePickerSheet(
         }
     }
 
-    FloatingSheet(onDismiss = onDismiss) { dismiss ->
-        FloatingSheetHeader(
-            title = stringResource(R.string.book_tts_system_voice),
-            onDismiss = dismiss,
-        )
-        if (voices.size > 6) {
-            XmTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = stringResource(R.string.book_tts_search_voice),
-                leadingIcon = XmIcons.Outlined.Search,
-                imeAction = ImeAction.Search,
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.book_tts_system_voice)) },
+        text = {
+            Column(
                 modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (voices.size > 6) {
+                    XmTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.book_tts_search_voice),
+                        leadingIcon = XmIcons.Outlined.Search,
+                        imeAction = ImeAction.Search,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    if (query.isBlank()) {
+                        item(key = "__default_voice__") {
+                            SettingsChoiceRow(
+                                label = stringResource(R.string.book_tts_system_voice_default),
+                                selected = selectedVoiceName.isBlank(),
+                                onClick = { onSelect("") },
+                            )
+                        }
+                    }
+                    if (filtered.isEmpty()) {
+                        item(key = "__no_voices__") {
+                            Text(
+                                text = stringResource(R.string.book_tts_system_voice_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = filtered,
+                            key = { idx, voice -> "voice:$idx:${voice.name}" },
+                        ) { _, voice ->
+                            SettingsChoiceRow(
+                                label = voice.displayName,
+                                supporting = voice.localeTag.takeIf { it.isNotBlank() },
+                                selected = selectedVoiceName == voice.name,
+                                onClick = { onSelect(voice.name) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
             )
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HttpTtsLoginUiDialog(
+    source: HttpTtsSource,
+    onPreview: suspend () -> Unit,
+    onConfigChanged: (selectThis: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+
+    var loading by remember(source.id) { mutableStateOf(true) }
+    var busy by remember(source.id) { mutableStateOf(false) }
+    var rows by remember(source.id) { mutableStateOf<List<LoginUiRow>>(emptyList()) }
+    var values by remember(source.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var statusMessage by remember(source.id) { mutableStateOf<String?>(null) }
+    var statusError by remember(source.id) { mutableStateOf(false) }
+    var hasDirtyAction by remember(source.id) { mutableStateOf(false) }
+
+    suspend fun reloadForm(keepStatus: Boolean = false) {
+        val res = HttpTtsLoginUiEngine.loadForm(source)
+        res.onSuccess { form ->
+            rows = form.rows
+            values = form.values
+            if (!keepStatus && !form.toastMessage.isNullOrBlank()) {
+                statusMessage = form.toastMessage
+                statusError = false
+            }
+        }.onFailure { err ->
+            statusMessage = err.message?.takeIf { it.isNotBlank() }
+                ?: resources.getString(R.string.book_tts_http_config_failed)
+            statusError = true
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(vertical = 2.dp),
-        ) {
-            if (query.isBlank()) {
-                item(key = "default_voice") {
-                    SettingsChoiceRow(
-                        label = stringResource(R.string.book_tts_system_voice_default),
-                        selected = selectedVoiceName.isBlank(),
-                        onClick = { onSelect("") },
-                    )
+        loading = false
+    }
+
+    LaunchedEffect(source.id) {
+        loading = true
+        reloadForm(keepStatus = false)
+    }
+
+    fun triggerRowAction(row: LoginUiRow, updatedValues: Map<String, String>) {
+        if (busy) return
+        scope.launch {
+            busy = true
+            val outcome = HttpTtsLoginUiEngine.runRowAction(source, row, updatedValues)
+            if (outcome.ok) {
+                hasDirtyAction = true
+                if (!outcome.toastMessage.isNullOrBlank()) {
+                    statusMessage = outcome.toastMessage
+                    statusError = false
                 }
-            }
-            if (filtered.isEmpty()) {
-                item(key = "no_voices") {
-                    Text(
-                        text = stringResource(R.string.book_tts_system_voice_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                reloadForm(keepStatus = !outcome.toastMessage.isNullOrBlank())
+                onConfigChanged(false)
             } else {
-                items(filtered, key = { it.name }) { voice ->
-                    SettingsChoiceRow(
-                        label = voice.displayName,
-                        supporting = voice.localeTag.takeIf { it.isNotBlank() },
-                        selected = selectedVoiceName == voice.name,
-                        onClick = { onSelect(voice.name) },
-                    )
-                }
+                statusMessage = outcome.toastMessage ?: outcome.errorMessage
+                    ?: resources.getString(R.string.book_tts_http_config_failed)
+                statusError = true
             }
+            busy = false
         }
     }
+
+    val groupedBlocks = remember(rows) { groupLoginUiBlocks(rows) }
+
+    XmAlertDialog(
+        onDismissRequest = {
+            if (hasDirtyAction) onConfigChanged(false)
+            onDismiss()
+        },
+        title = { Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (!statusMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (statusError) palette.dangerSoft else scheme.primaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = statusMessage.orEmpty(),
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = if (statusError) scheme.error else scheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                if (loading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    }
+                } else if (rows.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.book_tts_http_config_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        groupedBlocks.forEach { block ->
+                            when (block) {
+                                is LoginUiBlock.ButtonGroup -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        block.items.forEach { (row, weight) ->
+                                            Surface(
+                                                modifier = Modifier
+                                                    .weight(weight)
+                                                    .heightIn(min = 40.dp)
+                                                    .quietClickable(enabled = !busy, role = Role.Button) {
+                                                        triggerRowAction(row, values)
+                                                    },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = palette.cardSurface,
+                                                contentColor = scheme.onSurface,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = row.label,
+                                                        fontSize = 13.sp,
+                                                        lineHeight = 17.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        textAlign = TextAlign.Center,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                is LoginUiBlock.Single -> {
+                                    val row = block.row
+                                    when (row.type) {
+                                        "select" -> {
+                                            val current = values[row.name] ?: row.defaultValue ?: row.chars.firstOrNull().orEmpty()
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = row.label,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = scheme.onSurfaceVariant,
+                                                )
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    row.chars.forEach { option ->
+                                                        val active = current == option
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = if (active) scheme.primary else palette.cardSurface,
+                                                            contentColor = if (active) scheme.onPrimary else scheme.onSurface,
+                                                            modifier = Modifier.quietSelectable(
+                                                                selected = active,
+                                                                enabled = !busy,
+                                                                role = Role.RadioButton,
+                                                            ) {
+                                                                val next = LinkedHashMap(values).apply { put(row.name, option) }
+                                                                values = next
+                                                                hasDirtyAction = true
+                                                                if (!row.action.isNullOrBlank()) {
+                                                                    triggerRowAction(row, next)
+                                                                }
+                                                            },
+                                                        ) {
+                                                            Text(
+                                                                text = option,
+                                                                fontSize = 12.5.sp,
+                                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        "toggle" -> {
+                                            val chars = row.chars.ifEmpty { listOf("false", "true") }
+                                            val current = values[row.name] ?: row.defaultValue ?: chars.first()
+                                            val checked = if (chars.size >= 2) current == chars[1] else current.equals("true", true)
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = palette.cardSurface,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 48.dp)
+                                                        .quietToggleable(
+                                                            value = checked,
+                                                            enabled = !busy,
+                                                            role = Role.Switch,
+                                                        ) { nextChecked ->
+                                                            val nextVal = if (chars.size >= 2) {
+                                                                if (nextChecked) chars[1] else chars[0]
+                                                            } else {
+                                                                nextChecked.toString()
+                                                            }
+                                                            val next = LinkedHashMap(values).apply { put(row.name, nextVal) }
+                                                            values = next
+                                                            hasDirtyAction = true
+                                                            if (!row.action.isNullOrBlank()) {
+                                                                triggerRowAction(row, next)
+                                                            }
+                                                        }
+                                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Text(
+                                                        text = row.label,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    XmSwitch(checked = checked, onCheckedChange = null)
+                                                }
+                                            }
+                                        }
+                                        else -> {
+                                            val current = values[row.name].orEmpty()
+                                            XmTextField(
+                                                value = current,
+                                                onValueChange = { updated ->
+                                                    values = LinkedHashMap(values).apply { put(row.name, updated) }
+                                                },
+                                                label = row.label,
+                                                visualTransformation = if (row.type == "password") {
+                                                    PasswordVisualTransformation()
+                                                } else {
+                                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                                },
+                                                autoCorrect = false,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsPillButton(
+                    label = stringResource(R.string.book_tts_preview),
+                    neutral = true,
+                    enabled = !busy && !loading,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            onPreview()
+                            busy = false
+                        }
+                    },
+                )
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    neutral = true,
+                    onClick = {
+                        if (hasDirtyAction) onConfigChanged(false)
+                        onDismiss()
+                    },
+                )
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.book_preset_save),
+                primary = true,
+                enabled = !busy && !loading,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        val outcome = HttpTtsLoginUiEngine.saveAndLogin(source, values)
+                        busy = false
+                        if (outcome.ok) {
+                            onConfigChanged(true)
+                            onDismiss()
+                        } else {
+                            statusMessage = outcome.toastMessage ?: outcome.errorMessage
+                                ?: resources.getString(R.string.book_tts_http_config_failed)
+                            statusError = true
+                        }
+                    }
+                },
+            )
+        },
+    )
+}
+
+private sealed interface LoginUiBlock {
+    data class Single(val row: LoginUiRow) : LoginUiBlock
+    data class ButtonGroup(val items: List<Pair<LoginUiRow, Float>>) : LoginUiBlock
+}
+
+private fun groupLoginUiBlocks(rows: List<LoginUiRow>): List<LoginUiBlock> {
+    val result = ArrayList<LoginUiBlock>()
+    val pending = ArrayList<Pair<LoginUiRow, Float>>()
+    var rowSum = 0f
+
+    fun flushButtons() {
+        if (pending.isNotEmpty()) {
+            result.add(LoginUiBlock.ButtonGroup(pending.toList()))
+            pending.clear()
+            rowSum = 0f
+        }
+    }
+
+    for (row in rows) {
+        if (row.type == "button") {
+            val pct = row.flexBasisPercent
+            val fraction = when {
+                pct <= 0f -> 0.5f
+                pct >= 0.8f -> 1f
+                else -> pct.coerceIn(0.2f, 1f)
+            }
+            if (pending.isNotEmpty() && rowSum + fraction > 1.05f) {
+                flushButtons()
+            }
+            pending.add(row to fraction)
+            rowSum += fraction
+            if (rowSum >= 0.92f) {
+                flushButtons()
+            }
+        } else {
+            flushButtons()
+            result.add(LoginUiBlock.Single(row))
+        }
+    }
+    flushButtons()
+    return result
 }
 
 @Composable
@@ -1368,11 +1821,20 @@ private fun HttpTtsEditorSheet(
 
     val canSave = name.isNotBlank() && url.isNotBlank()
 
-    FloatingSheet(onDismiss = onDismiss) { dismiss ->
-        FloatingSheetHeader(
-            title = stringResource(if (initial == null) R.string.book_tts_http_new else R.string.book_tts_http_edit),
-            onDismiss = dismiss,
-            action = {
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(if (initial == null) R.string.book_tts_http_new else R.string.book_tts_http_edit),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (onCopyJson != null) {
                     SettingsPillButton(
                         label = stringResource(R.string.book_selection_copy),
@@ -1380,91 +1842,91 @@ private fun HttpTtsEditorSheet(
                         onClick = onCopyJson,
                     )
                 }
-            },
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 420.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            XmTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = stringResource(R.string.book_tts_http_name_label),
-                placeholder = stringResource(R.string.book_tts_http_name_hint),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            XmTextField(
-                value = url,
-                onValueChange = { url = it },
-                label = stringResource(R.string.book_tts_http_url_label),
-                placeholder = stringResource(R.string.book_tts_http_url_hint),
-                minLines = 3,
-                maxLines = 6,
-                autoCorrect = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            XmTextField(
-                value = contentType,
-                onValueChange = { contentType = it },
-                label = stringResource(R.string.book_tts_http_content_type_label),
-                placeholder = stringResource(R.string.book_tts_http_content_type_hint),
-                autoCorrect = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            XmTextField(
-                value = header,
-                onValueChange = { header = it },
-                label = stringResource(R.string.book_tts_http_header_label),
-                placeholder = stringResource(R.string.book_tts_http_header_hint),
-                minLines = 2,
-                maxLines = 4,
-                autoCorrect = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            XmTextField(
-                value = concurrentRate,
-                onValueChange = { concurrentRate = it },
-                label = stringResource(R.string.book_tts_http_rate_label),
-                placeholder = stringResource(R.string.book_tts_http_rate_hint),
-                autoCorrect = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SettingsPillButton(
-                label = stringResource(R.string.book_tts_preview),
-                neutral = true,
-                enabled = url.isNotBlank() && !testing,
-                onClick = {
-                    scope.launch {
-                        testing = true
-                        onPreview(buildSource())
-                        testing = false
-                    }
-                },
-            )
-            Spacer(Modifier.weight(1f))
-            SettingsPillButton(
-                label = stringResource(R.string.action_cancel),
-                neutral = true,
-                onClick = dismiss,
-            )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                XmTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = stringResource(R.string.book_tts_http_name_label),
+                    placeholder = stringResource(R.string.book_tts_http_name_hint),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = stringResource(R.string.book_tts_http_url_label),
+                    placeholder = stringResource(R.string.book_tts_http_url_hint),
+                    minLines = 3,
+                    maxLines = 6,
+                    autoCorrect = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = contentType,
+                    onValueChange = { contentType = it },
+                    label = stringResource(R.string.book_tts_http_content_type_label),
+                    placeholder = stringResource(R.string.book_tts_http_content_type_hint),
+                    autoCorrect = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = header,
+                    onValueChange = { header = it },
+                    label = stringResource(R.string.book_tts_http_header_label),
+                    placeholder = stringResource(R.string.book_tts_http_header_hint),
+                    minLines = 2,
+                    maxLines = 4,
+                    autoCorrect = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                XmTextField(
+                    value = concurrentRate,
+                    onValueChange = { concurrentRate = it },
+                    label = stringResource(R.string.book_tts_http_rate_label),
+                    placeholder = stringResource(R.string.book_tts_http_rate_hint),
+                    autoCorrect = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsPillButton(
+                    label = stringResource(R.string.book_tts_preview),
+                    neutral = true,
+                    enabled = url.isNotBlank() && !testing,
+                    onClick = {
+                        scope.launch {
+                            testing = true
+                            onPreview(buildSource())
+                            testing = false
+                        }
+                    },
+                )
+                SettingsPillButton(
+                    label = stringResource(R.string.action_cancel),
+                    neutral = true,
+                    onClick = onDismiss,
+                )
+            }
+        },
+        confirmButton = {
             SettingsPillButton(
                 label = stringResource(R.string.book_preset_save),
                 primary = true,
                 enabled = canSave,
                 onClick = { onSave(buildSource()) },
             )
-        }
-    }
+        },
+    )
 }
 
 @Composable

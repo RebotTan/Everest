@@ -1,14 +1,13 @@
 package io.github.marckuku.listentime.core.book.model
 
+import io.github.marckuku.listentime.core.book.store.SourceStateStore
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
-import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 enum class TtsEngineType { System, Http }
@@ -16,7 +15,7 @@ enum class TtsEngineType { System, Http }
 /**
  * Legado-compatible HTTP TTS source definition (`httpTTS.json`).
  * Supports Legado URL rules with `{{speakText}}`, `{{speakSpeed}}`, `<js>...</js>`, `@js:...`,
- * and `,{"method":"POST","body":...,"headers":...}`.
+ * `loginUi` / `loginUrl` voice configuration, and `,{"method":"POST","body":...,"headers":...}`.
  */
 @Serializable
 data class HttpTtsSource(
@@ -25,8 +24,8 @@ data class HttpTtsSource(
     val url: String = "",
     val contentType: String? = null,
     override val concurrentRate: String? = "0",
-    val loginUrl: String? = null,
-    val loginUi: String? = null,
+    override val loginUrl: String? = null,
+    override val loginUi: String? = null,
     override val header: String? = null,
     override val jsLib: String? = null,
     override val enabledCookieJar: Boolean? = false,
@@ -36,27 +35,23 @@ data class HttpTtsSource(
     val lastUpdateTime: Long = System.currentTimeMillis(),
 ) : BaseBookSource {
 
-    @Transient
-    private var runtimeVariable: String? = null
-
-    @Transient
-    private val runtimeKv = ConcurrentHashMap<String, String>()
-
     override fun getTag(): String = name
     override fun getKey(): String = "httpTts:$id"
 
-    override fun getVariable(): String = runtimeVariable.orEmpty()
+    override fun getVariable(): String = SourceStateStore.getVariable(getKey())
 
     override fun setVariable(variable: String?) {
-        runtimeVariable = variable
+        SourceStateStore.setVariable(getKey(), variable)
     }
 
     override fun put(key: String, value: String): String {
-        runtimeKv[key] = value
+        SourceStateStore.putKv(getKey(), key, value)
         return value
     }
 
-    override fun get(key: String): String = runtimeKv[key] ?: ""
+    override fun get(key: String): String = SourceStateStore.getKv(getKey(), key)
+
+    fun hasLoginConfig(): Boolean = !loginUi.isNullOrBlank() || !getLoginJs().isNullOrBlank()
 
     companion object {
         /** Parses either a single Legado HttpTTS JSON object or a JSON array. */
