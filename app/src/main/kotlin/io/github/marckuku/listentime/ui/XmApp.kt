@@ -236,6 +236,8 @@ internal fun XmAppContent(
     val security = rememberSensitiveWindow()
     val suite = rememberNavigationSuiteScaffoldState()
     val navigationType = NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
+    val bottomBar = navigationType == NavigationSuiteType.ShortNavigationBarCompact ||
+        navigationType == NavigationSuiteType.ShortNavigationBarMedium
     val accountState = accounts?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
     val hotWords = search?.state?.collectAsStateWithLifecycle()?.value?.hotWords.orEmpty()
     // What the mini player shows, which is also what the player opens on and what the system session is keyed on. Lists
@@ -405,8 +407,7 @@ internal fun XmAppContent(
     Box(Modifier.fillMaxSize()) {
     NavigationSuiteScaffold(
         state = suite,
-        navigationSuiteType = navigationType,
-        navigationSuiteColors = NavigationSuiteDefaults.colors(shortNavigationBarContainerColor = MaterialTheme.colorScheme.surface),
+        navigationSuiteType = if (bottomBar) NavigationSuiteType.None else navigationType,
         navigationItems = {
             CompositionLocalProvider(LocalRippleConfiguration provides null) {
                 tabOrder.forEach { destination ->
@@ -422,7 +423,10 @@ internal fun XmAppContent(
         },
     ) {
         // One player on every page, outside every entry transition. IME insets move it above the keyboard.
-        Column(Modifier.fillMaxSize().imePadding()) {
+        Column(
+            Modifier.fillMaxSize().imePadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+        ) {
             Box(Modifier.weight(1f)) {
             NavDisplay(
                 backStack = pages,
@@ -748,7 +752,13 @@ internal fun XmAppContent(
             var miniQueue by androidx.compose.runtime.saveable.rememberSaveable {
                 androidx.compose.runtime.mutableStateOf<PlaybackHolder?>(null)
             }
-            MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.holder })
+            val hasItem = holding?.active == true
+            if (hasItem) {
+                MiniPlayer(arbiter, onOpen = ::openPlayer, onQueue = { miniQueue = holding?.holder })
+            }
+            if (bottomBar) {
+                BottomNavigation(tabOrder, selected, onSelect, visible = isHome, hasItem = hasItem)
+            }
             if (importing && musicPlayer != null) {
                 ImportSheetSheet(
                     plugins = installedPlugins, library = musicPlayer.library,

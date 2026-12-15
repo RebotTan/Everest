@@ -220,27 +220,32 @@ internal fun PlayerGlassPill(
     }
 }
 
+/** Shared static surface for the player controls, mini player and compact navigation. */
+@Composable
+internal fun Modifier.glassDock(radius: Dp): Modifier {
+    val glass = rememberPlayerGlassStyle()
+    val shape = RoundedCornerShape(radius)
+    return shadow(
+        elevation = if (glass.isDark) 10.dp else 8.dp,
+        shape = shape,
+        ambientColor = glass.shadowAmbient,
+        spotColor = glass.shadowSpot,
+    ).clip(shape)
+        .background(glass.fill)
+        .border(0.6.dp, glass.border, shape)
+}
+
 /** Floating static Liquid Glass bottom tool island shared across all three fullscreen players. */
 @Composable
 internal fun PlayerGlassDock(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val glass = rememberPlayerGlassStyle()
-    val shape = RoundedCornerShape(26.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
-            .shadow(
-                elevation = if (glass.isDark) 10.dp else 8.dp,
-                shape = shape,
-                ambientColor = glass.shadowAmbient,
-                spotColor = glass.shadowSpot,
-            )
-            .clip(shape)
-            .background(glass.fill)
-            .border(0.6.dp, glass.border, shape)
+            .glassDock(26.dp)
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
