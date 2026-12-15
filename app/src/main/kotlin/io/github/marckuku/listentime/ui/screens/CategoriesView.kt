@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -101,7 +100,7 @@ private fun ChannelGrid(group: CategoryGroup, list: ChannelList, onLoadMore: () 
         onLoadMore = onLoadMore)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
-            GridCells.Adaptive(150.dp), Modifier.widthIn(max = 960.dp).fillMaxSize(), grid,
+            GridCells.Adaptive(150.dp), Modifier.widthIn(max = 960.dp).fillMaxSize().softScrollEdges(grid), grid,
             contentPadding = PaddingValues(
                 start = XmLayout.PagePadding, end = XmLayout.PagePadding, top = XmLayout.PagePadding,
                 bottom = LocalDockHeight.current + XmLayout.ItemGap,

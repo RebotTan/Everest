@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -222,8 +223,9 @@ private fun Feed(content: HomeContent, ranking: HotRanking?, rankingFailed: Bool
     val featured = sections.firstOrNull()?.takeIf { it.albums.size >= 3 }
     val shelves = if (featured != null) sections.drop(1) else sections
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val edgeState = rememberLazyListState()
         LazyColumn(
-            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
+            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(edgeState), state = edgeState,
             contentPadding = PaddingValues(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {

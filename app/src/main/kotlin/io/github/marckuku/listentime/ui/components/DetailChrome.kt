@@ -32,8 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -219,6 +217,43 @@ private fun DetailTopBar(
     }
 }
 
+private val TabStripHeight = 42.dp
+private val TabStripSpacing = 20.dp
+private val TabIndicatorWidth = 20.dp
+private val TabIndicatorHeight = 2.5.dp
+private val TabLabelSize = 15.sp
+
+/** One tab label with the shared active colour, indicator width and baseline spacing. */
+@Composable
+private fun TabStripLabel(label: String, active: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val color = animateUiColor(if (active) scheme.primary else scheme.onSurfaceVariant, "tabStripColor")
+    val indicatorWidth = animateUiDp(if (active) TabIndicatorWidth else 0.dp, "tabStripIndicator")
+    val indicatorColor = animateUiColor(if (active) scheme.primary else scheme.primary.copy(alpha = 0f), "tabStripIndicatorColor")
+    Column(
+        modifier = Modifier.height(TabStripHeight).quietClickable(role = Role.Tab, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Text(
+            text = label,
+            color = color,
+            style = MaterialTheme.typography.titleSmall.tabular().copy(fontSize = TabLabelSize),
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(7.dp))
+        Box(
+            Modifier
+                .width(indicatorWidth)
+                .height(TabIndicatorHeight)
+                .clip(CircleShape)
+                .background(indicatorColor),
+        )
+    }
+}
+
 /** A tap switches pages immediately; the Material indicator still animates and the pager can still be swiped. */
 @Composable
 internal fun DetailTabs(pager: PagerState, labels: List<Int>, modifier: Modifier = Modifier) =
@@ -229,52 +264,23 @@ internal fun DetailTabs(pager: PagerState, labels: List<Int>, modifier: Modifier
 internal fun PagerTabs(pager: PagerState, labels: List<String>, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val animated = rememberAnimationsEnabled()
-    val scheme = MaterialTheme.colorScheme
+    val listState = rememberLazyListState()
+    LaunchedEffect(pager.currentPage, labels.size) {
+        if (pager.currentPage in labels.indices) listState.animateScrollToItem(pager.currentPage)
+    }
     Column(modifier.fillMaxWidth()) {
         LazyRow(
-            modifier = Modifier.fillMaxWidth().height(42.dp),
+            modifier = Modifier.fillMaxWidth().height(TabStripHeight),
+            state = listState,
             contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(TabStripSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             itemsIndexed(labels, key = { index, label -> "$index:$label" }) { index, label ->
-                val active = pager.currentPage == index
-                val color = animateUiColor(
-                    if (active) scheme.onSurface else scheme.onSurfaceVariant,
-                    label = "pagerTabColor",
-                )
-                val indicatorWidth = animateUiDp(if (active) 20.dp else 0.dp, label = "pagerTabIndW")
-                val indicatorColor = animateUiColor(
-                    if (active) scheme.primary else scheme.primary.copy(alpha = 0f),
-                    label = "pagerTabIndColor",
-                )
-                Column(
-                    modifier = Modifier
-                        .height(42.dp)
-                        .quietClickable(role = Role.Tab) {
-                            scope.launch {
-                                if (animated) pager.animateScrollToPage(index) else pager.scrollToPage(index)
-                            }
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
-                ) {
-                    Text(
-                        text = label,
-                        color = color,
-                        style = MaterialTheme.typography.titleSmall.tabular().copy(fontSize = 15.sp),
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(7.dp))
-                    Box(
-                        Modifier
-                            .width(indicatorWidth)
-                            .height(2.5.dp)
-                            .clip(CircleShape)
-                            .background(indicatorColor),
-                    )
+                TabStripLabel(label, pager.currentPage == index) {
+                    scope.launch {
+                        if (animated) pager.animateScrollToPage(index) else pager.scrollToPage(index)
+                    }
                 }
             }
         }
@@ -283,62 +289,24 @@ internal fun PagerTabs(pager: PagerState, labels: List<String>, modifier: Modifi
 }
 
 /**
- * Scrollable channel/result tabs aligned cleanly to [XmLayout.PagePadding] (no Material 32dp double indent), with
- * a compact primary pill indicator and auto-scroll to keep the active tab in view.
+ * Scrollable channel/result tabs sharing [TabStripLabel]'s metrics with the pager tabs, with auto-scroll to keep the
+ * active tab in view.
  */
 @Composable
 internal fun ScrollingDetailTabs(selected: Int, labels: List<String>, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
-    val scheme = MaterialTheme.colorScheme
-    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
-    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
     LaunchedEffect(selected, labels.size) {
         if (selected in labels.indices) listState.animateScrollToItem(selected)
     }
     LazyRow(
-        modifier = modifier.fillMaxWidth().height(40.dp),
+        modifier = modifier.fillMaxWidth().height(TabStripHeight),
         state = listState,
         contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(TabStripSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(labels, key = { index, label -> "$index:$label" }) { index, label ->
-            val active = selected == index
-            val color by animateColorAsState(
-                if (active) scheme.primary else scheme.onSurfaceVariant,
-                animationSpec = effects,
-                label = "scrollTabColor",
-            )
-            val indicatorWidth by animateDpAsState(
-                if (active) 18.dp else 0.dp,
-                animationSpec = spatial,
-                label = "scrollTabIndicator",
-            )
-            val indicatorColor = animateUiColor(if (active) scheme.primary else scheme.primary.copy(alpha = 0f), "scrollTabIndColor")
-            Column(
-                modifier = Modifier
-                    .height(40.dp)
-                    .quietClickable(role = Role.Tab, onClick = { onSelect(index) }),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Bottom,
-            ) {
-                Text(
-                    text = label,
-                    color = color,
-                    fontSize = 14.5.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    Modifier
-                        .width(indicatorWidth)
-                        .height(2.5.dp)
-                        .clip(CircleShape)
-                        .background(indicatorColor),
-                )
-            }
+            TabStripLabel(label, selected == index) { onSelect(index) }
         }
     }
 }

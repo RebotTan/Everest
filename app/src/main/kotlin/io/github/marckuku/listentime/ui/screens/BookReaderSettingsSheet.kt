@@ -2,6 +2,8 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softPanelEdges
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
@@ -262,7 +264,7 @@ internal fun BookReaderSettingsSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 460.dp)
-                            .verticalScroll(scrollState)
+                            .softPanelEdges(scrollState).verticalScroll(scrollState)
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -928,7 +930,7 @@ private fun ThemePresetEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState()),
+                .softVerticalScroll(panel = true),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Live typography preview card
@@ -1106,10 +1108,11 @@ private fun ThemePresetManageSheet(
                 }
             },
         )
+        val edgeState = rememberLazyListState()
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 420.dp),
+                .heightIn(max = 420.dp).softPanelEdges(edgeState), state = edgeState,
             contentPadding = PaddingValues(vertical = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.frostedDock
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import android.text.format.Formatter
 import androidx.compose.animation.AnimatedVisibility
@@ -33,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -457,8 +457,7 @@ private fun GeneratedTranscriptContent(
                 }
             } else {
                 // Keep Running and Ready in the exact same composition slot so LazyListState and scroll position are
-                // preserved across recognition completion and resume transitions. The status pill floats above the top
-                // fade so hiding it on completion causes zero layout shift.
+                // preserved across recognition completion and resume transitions. Keep the status pill below the last readable line.
                 Box(Modifier.fillMaxSize()) {
                     if (correctedCues.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -472,7 +471,7 @@ private fun GeneratedTranscriptContent(
                             pauseAutoFollow = pauseAutoFollow,
                             onSeek = onSeek,
                             onLongPressCue = onLongPressCue,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().padding(bottom = if (isRunning) 68.dp else 0.dp),
                         )
                     }
                     TranscriptStatusOverlay(
@@ -505,11 +504,7 @@ private fun TranscriptStatusOverlay(
         exit = fadeOut(if (animated) effects else snap()),
         modifier = modifier,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-            tonalElevation = 2.dp,
-        ) {
+        Box(Modifier.frostedDock(28.dp)) {
             Row(
                 Modifier
                     .heightIn(min = 34.dp)

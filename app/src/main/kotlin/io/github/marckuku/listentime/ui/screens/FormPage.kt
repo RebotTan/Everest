@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -14,9 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,7 +62,7 @@ internal fun FormPage(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = XmLayout.FormWidth).fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.widthIn(max = XmLayout.FormWidth).fillMaxWidth().softVerticalScroll()
                     .padding(bottom = LocalDockHeight.current)
                     .padding(horizontal = XmLayout.FormPadding, vertical = XmLayout.PagePadding),
                 verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap + 4.dp),

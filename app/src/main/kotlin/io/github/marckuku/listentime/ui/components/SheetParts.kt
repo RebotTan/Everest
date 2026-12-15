@@ -18,9 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -300,7 +298,7 @@ internal fun FloatingSheet(
     ) {
         CompositionLocalProvider(LocalFloatingSheetDismiss provides dismissWithAnimation) {
             val baseModifier = Modifier.fillMaxWidth().let {
-                if (scrollable) it.verticalScroll(rememberScrollState()) else it
+                if (scrollable) it.softVerticalScroll(panel = true) else it
             }
             Column(
                 modifier = baseModifier.padding(contentPadding),

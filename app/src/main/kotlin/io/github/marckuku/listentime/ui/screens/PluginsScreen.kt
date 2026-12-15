@@ -2,6 +2,9 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softPanelEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -521,7 +524,7 @@ private fun SortList(plugins: List<InstalledPlugin>, dockHeight: androidx.compos
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .softVerticalScroll()
             .padding(horizontal = XmLayout.PagePadding, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.5.dp),
     ) {
@@ -726,7 +729,8 @@ private fun InstallJobSheet(job: InstallJob, onDismiss: () -> Unit) {
         } else {
             FloatingSheetHeader(title = installSummary(resources, results), onDismiss = dismiss)
             Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                val edgeState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp).softPanelEdges(edgeState), state = edgeState) {
                     val sorted = results.sortedBy { it !is InstallResult.Failed }
                     items(sorted.size) { index ->
                         if (index > 0) MediaHairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
@@ -814,7 +818,7 @@ private fun VariablesDialog(plugin: InstalledPlugin, onDismiss: () -> Unit, onSa
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.plugin_settings)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.softVerticalScroll(panel = true), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 plugin.info.variables.forEach { variable ->
                     XmTextField(
                         values[variable.key].orEmpty(), { values[variable.key] = it }, Modifier.fillMaxWidth(),

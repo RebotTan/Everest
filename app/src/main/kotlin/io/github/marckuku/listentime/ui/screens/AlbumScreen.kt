@@ -739,7 +739,7 @@ private fun RepliesSheet(state: AlbumState, viewModel: AlbumViewModel) {
             state.replyPage, state.repliesLoading, onLoadMore = viewModel::loadMoreReplies,
         )
         LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp),
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).softPanelEdges(list),
             list,
             contentPadding = PaddingValues(bottom = 8.dp),
         ) {

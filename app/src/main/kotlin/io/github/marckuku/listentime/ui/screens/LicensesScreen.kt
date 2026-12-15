@@ -1,14 +1,13 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -135,7 +134,7 @@ internal fun LicenseTextPage(license: License, onBack: () -> Unit) {
                 Modifier
                     .widthIn(max = XmLayout.ContentWidth)
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .softVerticalScroll()
                     .padding(bottom = LocalDockHeight.current)
                     .padding(horizontal = XmLayout.PagePadding, vertical = XmLayout.SectionGap),
             ) {

@@ -242,7 +242,8 @@ internal fun Suggestions(
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     val bottomClearance = rememberBottomBarClearance()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(), contentPadding = PaddingValues(bottom = bottomClearance)) {
+        val edgeState = rememberLazyListState()
+        LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(edgeState), state = edgeState, contentPadding = PaddingValues(bottom = bottomClearance)) {
             if (history.isNotEmpty()) {
                 item(key = "history-head") {
                     SectionHead(R.string.search_history) {
@@ -511,7 +512,7 @@ private fun ResultList(
             listState, result.page, result.loading, onLoadMore = onLoadMore)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(), listState, contentPadding = PaddingValues(bottom = bottomClearance)) {
+        LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(listState), listState, contentPadding = PaddingValues(bottom = bottomClearance)) {
             if (kind == SearchKind.All) {
                 anchors(result.anchors, result.totals[SearchKind.Anchor] ?: 0, onMore, onOpenAnchor)
                 albums(result.albums, result.totals[SearchKind.Album] ?: 0, onMore, onOpenAlbum)

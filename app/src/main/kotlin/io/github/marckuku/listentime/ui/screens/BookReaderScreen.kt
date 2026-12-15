@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.ToolbarAction
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -2346,7 +2347,7 @@ private fun ReaderStatusFooter(
 }
 
 @Composable
-private fun ReaderGlassCapsule(
+internal fun ReaderGlassCapsule(
     palette: ReaderPalette,
     shape: Shape,
     modifier: Modifier = Modifier,
@@ -3636,13 +3637,7 @@ private fun ReaderSelectionToolbar(
     onSelectPage: () -> Unit,
     onShare: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = palette.chromeBackground,
-        contentColor = palette.text,
-        shadowElevation = 8.dp,
-        border = BorderStroke(0.5.dp, palette.muted.copy(alpha = 0.22f)),
-    ) {
+    ReaderGlassCapsule(palette, CircleShape) {
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -3670,8 +3665,9 @@ private fun SelectionToolbarAction(
 ) {
     Box(
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .quietClickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

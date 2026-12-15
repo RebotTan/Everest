@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -15,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -69,7 +67,6 @@ internal fun NarrationBubble(
         val alignment = if (right) Alignment.TopEnd else Alignment.TopStart
         val animated = rememberAnimationsEnabled()
         val accent = MaterialTheme.colorScheme.primary
-        val border = Brush.verticalGradient(listOf(Color.White.copy(alpha = .52f), palette.text.copy(alpha = .09f)))
         val clearance by animateDpAsState(
             targetValue = bottomClearance,
             animationSpec = if (animated) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
@@ -77,7 +74,8 @@ internal fun NarrationBubble(
         )
         val available = (constraints.maxHeight - with(LocalDensity.current) { (52.dp + clearance).toPx() }).coerceAtLeast(1f)
         val width = constraints.maxWidth
-        Surface(
+        ReaderGlassCapsule(
+            palette = palette,
             modifier = Modifier.align(alignment)
                 .offset {
                     val delta = drag ?: Offset.Zero
@@ -108,39 +106,37 @@ internal fun NarrationBubble(
                     }
                 },
             shape = CircleShape,
-            color = palette.chromeBackground.copy(alpha = .96f),
-            contentColor = palette.text,
-            border = BorderStroke(1.dp, border),
-            shadowElevation = 5.dp,
         ) {
-            Row(
-                Modifier.then(if (animated) Modifier.animateContentSize(
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), alignment = alignment,
-                ) else Modifier).padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (expanded) BubbleToggle(state) { touch++; onToggle() }
-                val label = stringResource(if (expanded) R.string.player_open else R.string.narration_expand)
-                Box(
-                    Modifier.size(48.dp).pressable(onClick = {
-                        if (expanded) open() else expanded = true
-                    }).semantics { contentDescription = label },
-                    contentAlignment = Alignment.Center,
+            CompositionLocalProvider(LocalContentColor provides palette.text) {
+                Row(
+                    Modifier.then(if (animated) Modifier.animateContentSize(
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), alignment = alignment,
+                    ) else Modifier).padding(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (cover.isNullOrBlank()) Icon(XmIcons.Filled.MenuBook, null)
-                    else BookCover(state.bookName, cover, Modifier.size(40.dp).clip(CircleShape), elevation = 0.dp)
-                    CircularProgressIndicator(
-                        progress = { state.progress }, modifier = Modifier.size(46.dp), color = accent,
-                        strokeWidth = 2.dp, trackColor = palette.text.copy(alpha = .13f),
-                    )
-                    if (!expanded && !state.isSpeaking) {
-                        Icon(if (state.phase == ReadAloudPhase.Error) XmIcons.Outlined.Refresh else XmIcons.Filled.PlayArrow,
-                            stringResource(if (state.phase == ReadAloudPhase.Error) R.string.book_tts_error else R.string.book_tts_paused),
-                            Modifier.size(24.dp).background(Color.Black.copy(alpha = .64f), CircleShape).padding(3.dp), Color.White)
+                    if (expanded) BubbleToggle(state) { touch++; onToggle() }
+                    val label = stringResource(if (expanded) R.string.player_open else R.string.narration_expand)
+                    Box(
+                        Modifier.size(48.dp).pressable(onClick = {
+                            if (expanded) open() else expanded = true
+                        }).semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (cover.isNullOrBlank()) Icon(XmIcons.Filled.MenuBook, null)
+                        else BookCover(state.bookName, cover, Modifier.size(40.dp).clip(CircleShape), elevation = 0.dp)
+                        CircularProgressIndicator(
+                            progress = { state.progress }, modifier = Modifier.size(46.dp), color = accent,
+                            strokeWidth = 2.dp, trackColor = palette.text.copy(alpha = .13f),
+                        )
+                        if (!expanded && !state.isSpeaking) {
+                            Icon(if (state.phase == ReadAloudPhase.Error) XmIcons.Outlined.Refresh else XmIcons.Filled.PlayArrow,
+                                stringResource(if (state.phase == ReadAloudPhase.Error) R.string.book_tts_error else R.string.book_tts_paused),
+                                Modifier.size(24.dp).background(Color.Black.copy(alpha = .64f), CircleShape).padding(3.dp), Color.White)
+                        }
                     }
-                }
-                if (expanded) IconButton(onClick = onStop) {
-                    Icon(XmIcons.Outlined.Close, stringResource(R.string.book_tts_stop))
+                    if (expanded) IconButton(onClick = onStop) {
+                        Icon(XmIcons.Outlined.Close, stringResource(R.string.book_tts_stop))
+                    }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.components
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import android.content.ClipboardManager
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
@@ -165,7 +166,8 @@ fun ImportSheetSheet(
                 onDismiss = dismiss,
             )
             Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
-                LazyColumn(Modifier.fillMaxWidth()) {
+                val edgeState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxWidth().softPanelEdges(edgeState), state = edgeState) {
                     item(key = "play") { PickedRow(XmIcons.Outlined.PlayArrow, R.string.action_play) { onDismiss(); onPlay(song) } }
                     item(key = "sheet") {
                         MediaHairlineDivider(startIndent = 48.dp, endIndent = 14.dp)

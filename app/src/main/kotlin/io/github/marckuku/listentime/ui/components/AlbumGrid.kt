@@ -38,7 +38,7 @@ fun AlbumGrid(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
             GridCells.Adaptive(104.dp),
-            Modifier.widthIn(max = 960.dp).fillMaxSize(),
+            Modifier.widthIn(max = 960.dp).fillMaxSize().softScrollEdges(grid),
             grid,
             contentPadding = PaddingValues(
                 start = XmLayout.PagePadding,

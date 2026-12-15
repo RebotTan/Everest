@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -132,7 +133,7 @@ internal fun LibrarySearchScreen(
             return@Column
         }
         LazyColumn(
-            Modifier.fillMaxSize(), list,
+            Modifier.fillMaxSize().softScrollEdges(list), list,
             contentPadding = PaddingValues(bottom = rememberBottomBarClearance()),
         ) {
             if (found.episodes.isNotEmpty()) {

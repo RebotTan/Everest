@@ -663,7 +663,7 @@ private fun BookTtsManagerBody(
                         }
                         LazyColumn(
                             state = httpListState,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().softPanelEdges(httpListState),
                             contentPadding = PaddingValues(bottom = 4.dp),
                         ) {
                             if (importing) {
@@ -1604,10 +1604,11 @@ private fun HttpTtsSpeakerPickerDialog(
                         }
                     }
                 }
+                val edgeState = rememberLazyListState()
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp),
+                        .heightIn(max = 360.dp).softPanelEdges(edgeState), state = edgeState,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = PaddingValues(vertical = 2.dp),
                 ) {
@@ -1782,10 +1783,11 @@ private fun SystemVoicePickerDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                val edgeState = rememberLazyListState()
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp),
+                        .heightIn(max = 360.dp).softPanelEdges(edgeState), state = edgeState,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = PaddingValues(vertical = 2.dp),
                 ) {

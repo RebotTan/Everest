@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.components
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,7 +106,8 @@ fun AddToSheetSheet(
             onDismiss = dismiss,
         )
         Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+            val edgeState = rememberLazyListState()
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp).softPanelEdges(edgeState), state = edgeState) {
                 item(key = "new") {
                     TargetRow(null, XmIcons.Outlined.Add, stringResource(R.string.library_sheet_new), null, toneAccent = true) {
                         creating = true

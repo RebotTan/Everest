@@ -1,5 +1,7 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -212,10 +214,11 @@ internal fun BookSearchScreen(
             else -> {
                 val dockHeight = LocalDockHeight.current
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    val edgeState = rememberLazyListState()
                     LazyColumn(
                         modifier = Modifier
                             .widthIn(max = XmLayout.ContentWidth)
-                            .fillMaxSize(),
+                            .fillMaxSize().softScrollEdges(edgeState), state = edgeState,
                         contentPadding = PaddingValues(bottom = 24.dp + dockHeight),
                     ) {
                         item(key = "count") {

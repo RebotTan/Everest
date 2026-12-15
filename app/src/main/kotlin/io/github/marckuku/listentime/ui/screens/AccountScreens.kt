@@ -1,5 +1,7 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softScrollEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -64,7 +66,8 @@ internal fun AccountsContent(
     val accounts = (state as? AccountsState.Ready)?.accounts.orEmpty()
     AccountScaffold(R.string.account_manage, onBack) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth(),
+            val edgeState = rememberLazyListState()
+            LazyColumn(Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().softScrollEdges(edgeState), state = edgeState,
                 contentPadding = PaddingValues(start = XmLayout.PagePadding, top = XmLayout.PagePadding,
                     end = XmLayout.PagePadding, bottom = rememberBottomBarClearance(XmLayout.PagePadding)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { AccountOperationFeedback(busy, errorCode) }

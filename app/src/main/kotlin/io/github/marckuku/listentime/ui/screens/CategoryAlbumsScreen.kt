@@ -3,8 +3,6 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -124,7 +122,7 @@ private fun FilterSheet(info: CategoryChannelInfo, applied: Map<Int, Int>, onApp
     FloatingSheet(onDismiss = onDismiss) { dismiss ->
         FloatingSheetHeader(title = stringResource(R.string.category_filter), onDismiss = dismiss)
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            Modifier.weight(1f, fill = false).softVerticalScroll(panel = true),
             verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
         ) {
             for (dimension in info.reachableDimensions(draft)) {

@@ -2,6 +2,8 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softPanelEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -354,10 +356,11 @@ internal fun BookSwitchSourceSheet(
                 }
             } else {
                 BookPanelCard(contentPadding = PaddingValues(vertical = 6.dp)) {
+                    val edgeState = rememberLazyListState()
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 360.dp),
+                            .heightIn(max = 360.dp).softPanelEdges(edgeState), state = edgeState,
                     ) {
                         items(candidates, key = { "${it.origin}|${it.bookUrl}" }) { item ->
                             val isCurrent = item.origin == book.origin && item.bookUrl == book.bookUrl

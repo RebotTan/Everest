@@ -298,24 +298,31 @@ internal fun PurificationSheet(
             },
         )
         if (message != 0) Text(stringResource(message), style = MaterialTheme.typography.bodySmall)
-        if (batch) RuleChips {
+        if (batch) {
             val all = visible.isNotEmpty() && visible.all { it.id in selection.orEmpty() }
-            SettingsPillButton(
-                label = stringResource(if (all) R.string.purify_select_none else R.string.purify_select_all),
-                neutral = true,
-                onClick = { selected = if (all) emptySet() else visible.map { it.id }.toSet() },
-            )
-            for (value in listOf(true, false)) {
-                SettingsPillButton(
-                    label = stringResource(if (value) R.string.purify_enable else R.string.purify_disable),
-                    primary = value,
-                    neutral = !value,
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ToolbarAction(
+                    label = if (all) R.string.purify_select_none else R.string.purify_select_all,
+                    icon = XmIcons.Outlined.DoneAll,
+                    enabled = visible.isNotEmpty(),
+                ) { selected = if (all) emptySet() else visible.map { it.id }.toSet() }
+                ToolbarAction(
+                    label = R.string.purify_enable,
+                    icon = XmIcons.Outlined.ToggleOn,
                     enabled = chosen.isNotEmpty(),
-                    onClick = { changeSelection { it.copy(isEnabled = value) } },
-                )
+                ) { changeSelection { it.copy(isEnabled = true) } }
+                ToolbarAction(
+                    label = R.string.purify_disable,
+                    icon = XmIcons.Outlined.ToggleOff,
+                    enabled = chosen.isNotEmpty(),
+                ) { changeSelection { it.copy(isEnabled = false) } }
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.72f), state = list) {
+        LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.72f).softPanelEdges(list), state = list) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),

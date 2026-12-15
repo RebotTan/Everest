@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -170,8 +171,9 @@ private fun Charts(blocks: List<RankBlock>, tab: RankTab?, onOpenAlbum: (String)
         return
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val edgeState = rememberLazyListState()
         LazyColumn(
-            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
+            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(edgeState), state = edgeState,
             contentPadding = PaddingValues(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
         ) {
             shown.forEachIndexed { index, block ->

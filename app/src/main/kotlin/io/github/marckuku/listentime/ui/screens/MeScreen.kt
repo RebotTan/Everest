@@ -1,10 +1,9 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -66,7 +65,7 @@ fun MeScreen(
                     .align(Alignment.TopCenter)
                     .widthIn(max = XmLayout.ContentWidth)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .softVerticalScroll()
                     .padding(top = 6.dp, bottom = LocalDockHeight.current + XmLayout.ItemGap),
                 verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap),
             ) {

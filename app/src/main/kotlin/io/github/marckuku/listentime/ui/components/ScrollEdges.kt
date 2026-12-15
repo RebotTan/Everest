@@ -1,6 +1,9 @@
 package io.github.marckuku.listentime.ui.components
 
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -16,7 +19,11 @@ import androidx.compose.ui.unit.dp
 
 /** Fade only the edges with more content. Keep artwork visible behind the player's text. */
 @Composable
-internal fun Modifier.softScrollEdges(state: ScrollableState, overArtwork: Boolean = false): Modifier {
+internal fun Modifier.softScrollEdges(
+    state: ScrollableState,
+    overArtwork: Boolean = false,
+    edge: Dp = if (overArtwork) 32.dp else 18.dp,
+): Modifier {
     val surface = MaterialTheme.colorScheme.surface
     val dock = if (overArtwork) 0.dp else LocalDockHeight.current
     val layer = if (overArtwork) graphicsLayer {
@@ -25,7 +32,7 @@ internal fun Modifier.softScrollEdges(state: ScrollableState, overArtwork: Boole
         } else CompositingStrategy.Auto
     } else this
     return layer.drawWithCache {
-        val depth = minOf((if (overArtwork) 32.dp else 18.dp).toPx(), size.height * 0.12f)
+        val depth = minOf(edge.toPx(), size.height * 0.12f)
         val bottomDepth = depth + minOf(dock.toPx(), size.height * 0.24f)
         val bottomStart = size.height - bottomDepth
         val outer = if (overArtwork) Color.Transparent else surface
@@ -43,4 +50,16 @@ internal fun Modifier.softScrollEdges(state: ScrollableState, overArtwork: Boole
             }
         }
     }
+}
+
+/** Panels have their own background and never contain the app dock. */
+@Composable
+internal fun Modifier.softPanelEdges(state: ScrollableState) =
+    softScrollEdges(state, overArtwork = true, edge = 16.dp)
+
+@Composable
+internal fun Modifier.softVerticalScroll(panel: Boolean = false): Modifier {
+    val state = rememberScrollState()
+    val edges = if (panel) softPanelEdges(state) else softScrollEdges(state)
+    return edges.verticalScroll(state)
 }

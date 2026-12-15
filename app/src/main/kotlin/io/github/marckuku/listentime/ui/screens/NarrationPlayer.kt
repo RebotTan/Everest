@@ -42,7 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import io.github.marckuku.listentime.ui.components.DetailArtworkBackdrop
-import io.github.marckuku.listentime.ui.components.PlayerGlassIconButton
 import io.github.marckuku.listentime.ui.components.PlayerMetaHeader
 import io.github.marckuku.listentime.ui.components.PlayerStageLayout
 import io.github.marckuku.listentime.ui.components.SettlingPager
@@ -143,13 +142,6 @@ internal fun NarrationPlayer(
                                     subtitle = state.bookName,
                                     onOpenSubtitle = read,
                                     subtitleAction = R.string.narration_read,
-                                    trailing = {
-                                        PlayerGlassIconButton(
-                                            icon = XmIcons.Outlined.MenuBook,
-                                            contentDescription = stringResource(R.string.narration_read),
-                                            onClick = read,
-                                        )
-                                    },
                                     showPreviewSlot = state.paragraphs.isNotEmpty() || !preview.isNullOrBlank(),
                                     previewLine = preview,
                                     onOpenPreview = { scope.launch { if (animated) pager.animateScrollToPage(1) else pager.scrollToPage(1) } },
@@ -291,7 +283,7 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
         }
     }
     Box(modifier.fillMaxWidth()) {
-        LazyColumn(Modifier.fillMaxSize().softScrollEdges(list, overArtwork = true), state = list, contentPadding = PaddingValues(vertical = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().softScrollEdges(list, overArtwork = true), state = list, contentPadding = PaddingValues(top = 24.dp, bottom = 72.dp)) {
             item {
                 Column(Modifier.padding(bottom = 16.dp)) {
                     Text(state.chapterTitle, style = MaterialTheme.typography.headlineSmall)
@@ -352,7 +344,7 @@ private fun NarrationText(state: ReadAloudState, controller: BookReadAloudContro
                 icon = XmIcons.Outlined.MyLocation,
                 contentDescription = stringResource(R.string.narration_locate),
                 onClick = { follow = true },
-                modifier = Modifier.align(Alignment.BottomEnd),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 8.dp),
             )
         }
     }

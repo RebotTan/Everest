@@ -2,6 +2,9 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softPanelEdges
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,12 +100,13 @@ internal fun RankingPane(platform: String, browse: MusicBrowseViewModel, onOpenS
     val groups = lists.groups
     val palette = rememberSettingsSplicedPalette()
     val bottomClearance = LocalDockHeight.current + XmLayout.ItemGap
+    val topList = rememberLazyListState()
     when {
         groups == null && lists.failed -> ErrorState("generic", { browse.retryTopLists(platform) })
         groups == null -> ListSkeleton()
         groups.isEmpty() -> MusicNothing()
         else -> LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().softScrollEdges(topList), state = topList,
             contentPadding = PaddingValues(top = 6.dp, bottom = bottomClearance),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -197,8 +201,9 @@ private fun TagRow(square: SheetSquare, onSelect: (SheetTag?) -> Unit, onAll: ()
 private fun TagSheet(tags: SheetTags, chosen: SheetTag?, onSelect: (SheetTag) -> Unit, onDismiss: () -> Unit) {
     FloatingSheet(onDismiss = onDismiss, verticalSpacing = 12.dp) { dismiss ->
         FloatingSheetHeader(title = stringResource(R.string.music_tag_all), onDismiss = dismiss)
+        val edgeState = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).softPanelEdges(edgeState), state = edgeState,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(tags.groups) { group ->
@@ -245,7 +250,7 @@ private fun SheetGrid(square: SheetSquare, onLoadMore: () -> Unit, onRetry: () -
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
             GridCells.Adaptive(104.dp),
-            Modifier.widthIn(max = 960.dp).fillMaxSize(),
+            Modifier.widthIn(max = 960.dp).fillMaxSize().softScrollEdges(grid),
             grid,
             contentPadding = PaddingValues(start = XmLayout.PagePadding, end = XmLayout.PagePadding, top = 6.dp, bottom = bottomClearance),
             horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),

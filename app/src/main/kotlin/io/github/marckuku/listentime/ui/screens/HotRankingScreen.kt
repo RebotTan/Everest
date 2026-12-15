@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,8 +35,9 @@ fun HotRankingScreen(viewModel: DiscoverViewModel, pageId: Int, onOpenAlbum: (St
     BrowsePage(title, onBack) {
         when {
             ranking != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                val edgeState = rememberLazyListState()
                 LazyColumn(
-                    Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(),
+                    Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(edgeState), state = edgeState,
                     contentPadding = PaddingValues(top = 4.dp, bottom = rememberBottomBarClearance()),
                 ) {
                     val albums = ranking.section.albums

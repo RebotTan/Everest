@@ -3,6 +3,7 @@
 package io.github.marckuku.listentime.ui.screens
 
 
+import io.github.marckuku.listentime.ui.components.softPanelEdges
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
@@ -40,7 +41,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -1148,7 +1148,8 @@ private fun LyricSearchSheet(song: MusicItem, deps: MusicPlayerDeps, onChosen: (
                 Text(stringResource(R.string.music_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> Surface(shape = RoundedCornerShape(18.dp), color = sheetRaisedSurfaceColor()) {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                val edgeState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp).softPanelEdges(edgeState), state = edgeState) {
                     itemsIndexed(found) { index, match ->
                         SongRow(match, onClick = {
                             if (busy) return@SongRow

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -15,10 +16,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -257,7 +256,7 @@ internal fun SettingsGroup(@StringRes label: Int, content: @Composable () -> Uni
 internal fun SettingsPage(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().verticalScroll(rememberScrollState())
+            Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softVerticalScroll()
                 .padding(top = 8.dp, bottom = rememberBottomBarClearance(24.dp)),
             verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap),
             content = content,
