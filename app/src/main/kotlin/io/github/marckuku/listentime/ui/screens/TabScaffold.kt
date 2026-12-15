@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextStyle
 import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.ui.Destination
@@ -35,6 +36,7 @@ fun TabScaffold(
     snackbarHost: @Composable () -> Unit = {},
     navigation: @Composable () -> Unit = {},
     headline: String? = null,
+    titleStyle: TextStyle? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
@@ -42,7 +44,7 @@ fun TabScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(headline ?: stringResource(title)) },
+                title = { Text(headline ?: stringResource(title), style = titleStyle ?: androidx.compose.material3.LocalTextStyle.current) },
                 navigationIcon = navigation,
                 actions = actions,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),

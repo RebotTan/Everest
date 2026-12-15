@@ -2,14 +2,27 @@ package io.github.marckuku.listentime.ui.screens
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
+import io.github.marckuku.listentime.ui.components.TopGlassIconButton
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
+import io.github.marckuku.listentime.ui.components.tabular
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,7 +45,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -44,11 +56,7 @@ import io.github.marckuku.listentime.ui.components.ReorderState
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberReorderState
 import io.github.marckuku.listentime.ui.components.reorderItem
-import io.github.marckuku.listentime.ui.components.CardHeading
-import io.github.marckuku.listentime.ui.components.CardTopPadding
-import io.github.marckuku.listentime.ui.components.SectionCard
 import io.github.marckuku.listentime.ui.components.SectionHeader
-import io.github.marckuku.listentime.ui.components.sectionCardPart
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,7 +98,6 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /** How many items 继续听 shows. */
 private const val ContinueCount = 10
-private const val GridColumns = 2
 
 /** What is playing now, so 继续听 can mark it: a song's key or an episode's track id. */
 data class NowPlaying(val songKey: String? = null, val trackId: String? = null, val narrationKey: String? = null) {
@@ -121,7 +128,7 @@ class LibraryLinks(
 
 private enum class SheetGroup { Mine, Starred }
 
-private class Tile(@StringRes val label: Int, val icon: ImageVector, val count: Int?, val onClick: () -> Unit)
+private class Tile(@StringRes val label: Int, val icon: ImageVector, val onClick: () -> Unit)
 
 /**
  * 听过, after QQ 音乐's 我的 and 喜马拉雅's 我听: 继续听 with the latest of both kinds, then a 听书 section (the account
@@ -174,61 +181,56 @@ fun LibraryScreen(
     val openedKeys = if (now.isEmpty()) null else opened.of(now.map(::recordKey))
     val latest = now.associateBy(::recordKey)
     val recent = openedKeys.orEmpty().mapNotNull(latest::get).take(ContinueCount)
-    val bookmarksTile = Tile(R.string.listen_tab_bookmarks, XmIcons.Outlined.BookmarkBorder, null) {
+    val bookmarksTile = Tile(R.string.listen_tab_bookmarks, XmIcons.Outlined.BookmarkBorder) {
         links.onOpenSection(LibrarySection.Bookmarks)
     }
     val tiles = listOf(
-        Tile(R.string.listen_tab_subscriptions, XmIcons.Outlined.LibraryAdd, null) { links.onOpenSection(LibrarySection.Subscriptions) },
-        Tile(R.string.library_favorites, XmIcons.Outlined.Star, null) { links.onOpenSection(LibrarySection.Favorites) },
-        Tile(R.string.listen_tab_updates, XmIcons.Outlined.AutoAwesome, null) { links.onOpenSection(LibrarySection.Updates) },
+        Tile(R.string.listen_tab_subscriptions, XmIcons.Outlined.LibraryAdd) { links.onOpenSection(LibrarySection.Subscriptions) },
+        Tile(R.string.library_favorites, XmIcons.Outlined.Star) { links.onOpenSection(LibrarySection.Favorites) },
+        Tile(R.string.listen_tab_updates, XmIcons.Outlined.AutoAwesome) { links.onOpenSection(LibrarySection.Updates) },
         bookmarksTile,
-        Tile(R.string.library_following, XmIcons.Outlined.Person, null) { links.onOpenSection(LibrarySection.Anchors) },
-        Tile(R.string.listen_tab_cloud, XmIcons.Outlined.Sync, null) { links.onOpenSection(LibrarySection.Cloud) },
+        Tile(R.string.library_following, XmIcons.Outlined.Person) { links.onOpenSection(LibrarySection.Anchors) },
+        Tile(R.string.listen_tab_cloud, XmIcons.Outlined.Sync) { links.onOpenSection(LibrarySection.Cloud) },
     )
-    // One card per kind, so 内容偏好 decides which comes first without either card knowing about the other.
-    fun LazyListScope.booksCard() {
+    fun LazyListScope.booksSection() {
         item(key = "books") {
-            // The heading sits as far from the top as 全站热播榜 does on 听书 home.
-            SectionCard(contentPadding = PaddingValues(top = CardTopPadding, bottom = 10.dp)) {
-                CardHeading(stringResource(R.string.tab_discover))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(stringResource(R.string.tab_discover))
                 if (signedIn) TileGrid(tiles) else SignedOutBooks(bookmarksTile, links.onLogin)
             }
         }
     }
-    fun LazyListScope.musicCard() {
-        // The 音乐 card is drawn row by row so its sheets can still be dragged into order.
+    fun LazyListScope.musicSection() {
         if (!managing) {
             item(key = "musicHeading") {
-                CardHeading(stringResource(R.string.tab_music), Modifier.sectionCardPart(first = true, last = false, padding = CardTopPadding))
+                SectionHeader(stringResource(R.string.tab_music))
             }
             item(key = "likes") {
                 LikesRow(
                     liked,
                     onClick = links.onOpenSheet?.let { open -> { open(MusicLibrary.LikesId) } },
                     onPlay = links.onPlayLikes?.takeIf { liked.isNotEmpty() }?.let { play -> { play(liked) } },
-                    modifier = Modifier.sectionCardPart(first = false, last = false),
                 )
             }
         }
         item(key = "sheetsHeader") {
             SheetsHeader(
                 group, sheets.size, starred.size, { group = it; selected = emptySet() },
-                onCreate = { creating = true }, onImport = links.onImportSheet,
-                modifier = Modifier.sectionCardPart(first = managing, last = false, padding = XmLayout.ItemGap),
+                onCreate = if (managing) null else ({ creating = true }),
+                onImport = links.onImportSheet.takeUnless { managing },
             )
         }
         when (group) {
             SheetGroup.Mine -> if (sheets.isEmpty()) {
-                item(key = "sheetsEmpty") { EmptySheets(Modifier.sectionCardPart(first = false, last = false)) { creating = true } }
+                item(key = "sheetsEmpty") { EmptySheets() { creating = true } }
             } else {
                 items(if (managing) sheetOrder.items(sheets) else sheets, key = ::sheetKey) { sheet ->
                     val key = sheetKey(sheet)
                     SheetListRow(
                         sheet.coverUrl, sheet.name,
                         pluralStringResource(R.plurals.music_song_count, sheet.songs.size, sheet.songs.size),
-                        modifier = Modifier.padding(horizontal = XmLayout.PagePadding)
-                            .then(if (managing) Modifier.reorderItem(this, sheetOrder, sheet, animated) else Modifier)
-                            .sectionCardPart(first = false, last = false, margin = 0.dp),
+                        modifier = if (managing) Modifier.reorderItem(this, sheetOrder, sheet, animated)
+                            .semantics { this.selected = key in selected } else Modifier,
                         onClick = if (managing) ({ toggle(key) }) else links.onOpenSheet?.let { open -> { open(sheet.id) } },
                         onLongClick = if (managing) null else ({ startManage(key) }),
                         trailing = if (managing) ({ ManageTrailing(key in selected, sheetOrder, sheet) }) else null,
@@ -237,7 +239,7 @@ fun LibraryScreen(
             }
             SheetGroup.Starred -> if (starred.isEmpty()) {
                 item(key = "starredEmpty") {
-                    QuietLine(stringResource(R.string.library_starred_empty), Modifier.sectionCardPart(first = false, last = false))
+                    QuietLine(stringResource(R.string.library_starred_empty))
                 }
             } else {
                 items(if (managing) starredOrder.items(starred) else starred, key = ::starredKey) { sheet ->
@@ -248,9 +250,8 @@ fun LibraryScreen(
                             sheet.artist.takeIf { it.isNotBlank() },
                             sheet.worksNum?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.music_song_count, it, it) },
                         ).joinToString(" · ").ifEmpty { null },
-                        modifier = Modifier.padding(horizontal = XmLayout.PagePadding)
-                            .then(if (managing) Modifier.reorderItem(this, starredOrder, sheet, animated) else Modifier)
-                            .sectionCardPart(first = false, last = false, margin = 0.dp),
+                        modifier = if (managing) Modifier.reorderItem(this, starredOrder, sheet, animated)
+                            .semantics { this.selected = key in selected } else Modifier,
                         onClick = if (managing) ({ toggle(key) }) else ({ links.onOpenStarred(sheet) }),
                         onLongClick = if (managing) null else ({ startManage(key) }),
                         trailing = if (managing) ({ ManageTrailing(key in selected, starredOrder, sheet) }) else null,
@@ -258,14 +259,14 @@ fun LibraryScreen(
                 }
             }
         }
-        // The card's foot: as tall as its corner, so the rounding is never squeezed.
-        item(key = "musicEnd") { Spacer(Modifier.sectionCardPart(first = false, last = true, padding = 16.dp)) }
     }
     fun LazyListScope.sectionGap() {
-        item(key = "sectionGap") { Spacer(Modifier.height(XmLayout.ItemGap)) }
+        item(key = "sectionGap") { Spacer(Modifier.height(18.dp)) }
     }
     TabScaffold(
         Destination.Library.label,
+        titleStyle = if (managing) MaterialTheme.typography.titleLarge else
+            MaterialTheme.typography.headlineSmall.copy(fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold),
         headline = if (managing) stringResource(R.string.history_selected, selected.size) else null,
         navigation = {
             if (managing) IconButton(onClick = ::endManage) { Icon(XmIcons.Outlined.Close, stringResource(R.string.action_cancel)) }
@@ -280,51 +281,56 @@ fun LibraryScreen(
                     )
                 }
             } else {
-                links.onSearch?.let { search ->
-                    IconButton(onClick = search) { Icon(XmIcons.Outlined.Search, stringResource(R.string.library_search)) }
+                if (sheets.isNotEmpty() || starred.isNotEmpty()) {
+                    IconButton(onClick = { managing = true }) {
+                        Icon(XmIcons.Outlined.Checklist, stringResource(R.string.library_manage_sheets))
+                    }
                 }
-                if (music != null) OverflowMenu { managing = true }
+                links.onSearch?.let { search ->
+                    TopGlassIconButton(XmIcons.Outlined.Search, stringResource(R.string.library_search), search)
+                }
+                Spacer(Modifier.width(8.dp))
             }
         },
     ) { padding ->
         val dockHeight = LocalDockHeight.current
-        Box(Modifier.fillMaxSize().padding(padding)) {
-        LazyColumn(
-            Modifier.fillMaxSize(), list,
-            contentPadding = PaddingValues(top = 4.dp, bottom = dockHeight + if (managing) SelectionToolbarSpace else XmLayout.ItemGap),
-        ) {
-            if (recent.isNotEmpty() && !managing) {
-                item(key = "continue") {
-                    ContinueRow(recent, nowPlaying, links.onOpenRecent) { record ->
-                        viewModel.resume(record, links.onPlay, links.onPlaySong)
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize(), list,
+                contentPadding = PaddingValues(top = 4.dp, bottom = dockHeight + if (managing) SelectionToolbarSpace else XmLayout.ItemGap),
+            ) {
+                if (recent.isNotEmpty() && !managing) {
+                    item(key = "continue") {
+                        ContinueRow(recent, nowPlaying, links.onOpenRecent) { record ->
+                            viewModel.resume(record, links.onPlay, links.onPlaySong)
+                        }
                     }
+                    item(key = "continueGap") { Spacer(Modifier.height(18.dp)) }
                 }
-                item(key = "continueGap") { Spacer(Modifier.height(XmLayout.ItemGap)) }
-            }
-            val showBooks = !managing
-            val showMusic = music != null
-            when {
-                showBooks && showMusic -> if (musicFirst) {
-                    musicCard()
-                    sectionGap()
-                    booksCard()
-                } else {
-                    booksCard()
-                    sectionGap()
-                    musicCard()
+                val showBooks = !managing
+                val showMusic = music != null
+                when {
+                    showBooks && showMusic -> if (musicFirst) {
+                        musicSection()
+                        sectionGap()
+                        booksSection()
+                    } else {
+                        booksSection()
+                        sectionGap()
+                        musicSection()
+                    }
+                    showBooks -> booksSection()
+                    showMusic -> musicSection()
                 }
-                showBooks -> booksCard()
-                showMusic -> musicCard()
             }
-        }
-        val starredGroup = group == SheetGroup.Starred
-        SelectionToolbar(managing) {
-            ToolbarAction(
-                if (starredGroup) R.string.music_unstar else R.string.downloads_delete,
-                if (starredGroup) XmIcons.Filled.Star else XmIcons.Outlined.Delete,
-                selected.isNotEmpty(),
-            ) { confirmDelete = true }
-        }
+            val starredGroup = group == SheetGroup.Starred
+            SelectionToolbar(managing) {
+                ToolbarAction(
+                    if (starredGroup) R.string.music_unstar else R.string.downloads_delete,
+                    if (starredGroup) XmIcons.Filled.Star else XmIcons.Outlined.Delete,
+                    selected.isNotEmpty(),
+                ) { confirmDelete = true }
+            }
         }
     }
     if (creating && music != null) {
@@ -381,25 +387,11 @@ private fun <T> ManageTrailing(checked: Boolean, order: ReorderState<T>, item: T
     }
 }
 
-@Composable
-private fun OverflowMenu(onManageSheets: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.action_more)) }
-        io.github.marckuku.listentime.ui.components.XmMenu(open, { open = false }) {
-            io.github.marckuku.listentime.ui.components.XmMenuItem(
-                stringResource(R.string.library_manage_sheets), { open = false; onManageSheets() }, 0, 1,
-                icon = XmIcons.Outlined.Sort,
-            )
-        }
-    }
-}
-
 /** 继续听: the latest items of both kinds; its title opens 最近播放. */
 @Composable
 private fun ContinueRow(records: List<ListenRecord>, nowPlaying: NowPlaying, onOpenRecent: () -> Unit, onResume: (ListenRecord) -> Unit) {
     // As the shelves on 听书 home: a heading with 全部 at its end, and the covers below.
-    Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionHeader(stringResource(R.string.library_continue), actionLabel = stringResource(R.string.library_continue_all), onAction = onOpenRecent)
         LazyRow(
             contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
@@ -416,7 +408,9 @@ private fun ContinueRow(records: List<ListenRecord>, nowPlaying: NowPlaying, onO
 private fun ContinueCard(record: ListenRecord, playing: Boolean, onClick: () -> Unit) {
     val song = record.kind == ContentKind.Song
     val novel = record.kind == ContentKind.Narration
-    Column(Modifier.width(if (novel) 84.dp else 112.dp).pressable(onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val title = if (song) record.trackTitle.ifBlank { record.albumTitle } else record.albumTitle.ifBlank { record.trackTitle }
+    val detail = if (song) record.anchor else record.trackTitle
+    Column(Modifier.width(if (novel) 84.dp else 112.dp).pressable(onClick)) {
         Box(Modifier.fillMaxWidth().height(112.dp).clip(MaterialTheme.shapes.medium)) {
             when (record.kind) {
                 ContentKind.Narration -> BookCover(record.albumTitle, record.coverUrl, Modifier.matchParentSize(),
@@ -426,14 +420,13 @@ private fun ContinueCard(record: ListenRecord, playing: Boolean, onClick: () -> 
             }
             if (!song && record.durationMs > 0) {
                 val progress = (record.positionMs.toFloat() / record.durationMs).coerceIn(0f, 1f)
-                // Flush along the foot of the cover, as 喜马拉雅 shows how far an episode got.
                 LinearProgressIndicator(
                     progress = { progress },
-                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp),
-                    strokeCap = StrokeCap.Butt,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 7.dp).fillMaxWidth().height(3.dp),
+                    strokeCap = StrokeCap.Round,
                     gapSize = 0.dp,
                     drawStopIndicator = {},
-                    trackColor = Color.Black.copy(alpha = 0.35f),
+                    color = Color.White, trackColor = Color.Black.copy(alpha = 0.42f),
                 )
             }
             CoverKindBadge(record.kind, Modifier.align(Alignment.TopStart).padding(BadgeInset))
@@ -448,21 +441,20 @@ private fun ContinueCard(record: ListenRecord, playing: Boolean, onClick: () -> 
             }
         }
         Text(
-            if (novel) record.albumTitle else record.trackTitle.ifEmpty { record.albumTitle },
-            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            title, modifier = Modifier.padding(top = 6.dp),
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+            color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        if (detail.isNotBlank() && detail != title) {
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 private val BadgeSize = 18.dp
 private val BadgeInset = 6.dp
-
-/** Space each side of the 听书 grid inside its card; with the columns' own margins the icons line up with the heading. */
-private val TileGridInset = 4.dp
-
-/** The round mark of a shortcut, and the least height of its row. */
-private val TileIconSize = 40.dp
-private val TileMinHeight = 56.dp
 
 private val ContentKind.badgeIcon get() = when (this) {
     ContentKind.Song -> XmIcons.Filled.MusicNote
@@ -504,26 +496,17 @@ internal fun KindBadge(kind: ContentKind, modifier: Modifier = Modifier, size: D
     }
 }
 
-/** Signed out, 听书 keeps 书签 and one line that leads to sign-in, so the section never shows gaps. */
 @Composable
 private fun SignedOutBooks(bookmarks: Tile, onLogin: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = TileGridInset),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // As wide as one column of the signed-in grid, so 书签 sits where it would there.
-        ShortcutTile(bookmarks, Modifier.weight(1f))
-        Row(
-            Modifier.weight(1f).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-        ) {
-            Text(
-                stringResource(R.string.library_sign_in_hint), Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            onLogin?.let { FilledTonalButton(onClick = it, contentPadding = PaddingValues(horizontal = 16.dp)) { Text(stringResource(R.string.library_sign_in)) } }
+    Column(Modifier.padding(horizontal = XmLayout.PagePadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ShortcutTile(bookmarks, Modifier.fillMaxWidth())
+        if (onLogin != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.library_sign_in_hint), Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(onClick = onLogin) { Text(stringResource(R.string.library_sign_in)) }
+            }
         }
     }
 }
@@ -532,7 +515,7 @@ private fun SignedOutBooks(bookmarks: Tile, onLogin: (() -> Unit)?) {
 @Composable
 private fun LikesRow(songs: List<MusicItem>, onClick: (() -> Unit)?, onPlay: (() -> Unit)?, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 64.dp)
+        modifier.fillMaxWidth().then(if (onClick != null) Modifier.quietClickable(onClick = onClick) else Modifier).heightIn(min = 64.dp)
             .padding(start = XmLayout.PagePadding, end = if (onPlay != null) 4.dp else XmLayout.PagePadding)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -540,16 +523,16 @@ private fun LikesRow(songs: List<MusicItem>, onClick: (() -> Unit)?, onPlay: (()
     ) {
         if (songs.isEmpty()) {
             Box(
-                Modifier.size(56.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.primaryContainer),
+                Modifier.size(46.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(XmIcons.Filled.Favorite, contentDescription = null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         } else {
-            SheetMosaic(songs, Modifier.size(56.dp), MaterialTheme.shapes.medium)
+            SheetMosaic(songs, Modifier.size(46.dp), MaterialTheme.shapes.medium)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.music_favorites), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.music_favorites), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 pluralStringResource(R.plurals.music_song_count, songs.size, songs.size),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
@@ -572,14 +555,19 @@ private fun QuietLine(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Shortcuts in rows of two, each a mark and its name; tiles that are left out close up rather than leave a gap. */
 @Composable
 private fun TileGrid(tiles: List<Tile>) {
-    Column(Modifier.padding(horizontal = TileGridInset)) {
-        tiles.chunked(GridColumns).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { tile -> ShortcutTile(tile, Modifier.weight(1f)) }
-                repeat(GridColumns - row.size) { Spacer(Modifier.weight(1f)) }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding)) {
+        val columns = when {
+            maxWidth >= 520.dp && LocalDensity.current.fontScale <= 1.2f -> 3
+            maxWidth < 300.dp || LocalDensity.current.fontScale > 1.4f -> 1
+            else -> 2
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            tiles.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { tile -> ShortcutTile(tile, Modifier.weight(1f)) }
+                }
             }
         }
     }
@@ -587,30 +575,18 @@ private fun TileGrid(tiles: List<Tile>) {
 
 @Composable
 private fun ShortcutTile(tile: Tile, modifier: Modifier = Modifier) {
+    val palette = rememberSettingsSplicedPalette()
     Row(
-        modifier.pressable(tile.onClick).heightIn(min = TileMinHeight).padding(horizontal = 4.dp),
+        modifier.pressable(tile.onClick).background(palette.cardSurface, RoundedCornerShape(16.dp))
+            .heightIn(min = 54.dp).padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            Modifier.size(TileIconSize).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(tile.icon, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Box(Modifier.size(36.dp).background(palette.listenBg, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(tile.icon, contentDescription = null, Modifier.size(20.dp), tint = palette.listenFg)
         }
-        Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                stringResource(tile.label), style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            tile.count?.takeIf { it > 0 }?.let {
-                Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-        }
+        Text(stringResource(tile.label), style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -621,7 +597,7 @@ private fun SheetsHeader(
     mine: Int,
     starred: Int,
     onGroup: (SheetGroup) -> Unit,
-    onCreate: () -> Unit,
+    onCreate: (() -> Unit)?,
     onImport: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -630,9 +606,10 @@ private fun SheetsHeader(
         ModeSwitch(
             SheetGroup.entries, group,
             label = { if (it == SheetGroup.Mine) stringResource(R.string.library_sheets_mine, mine) else stringResource(R.string.library_sheets_starred, starred) },
-            onSelect = onGroup, modifier = Modifier.weight(1f), textStyle = MaterialTheme.typography.titleSmall,
+            onSelect = onGroup, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            textStyle = MaterialTheme.typography.titleSmall.tabular(),
         )
-        IconButton(onClick = onCreate) { Icon(XmIcons.Outlined.Add, stringResource(R.string.library_sheet_new)) }
+        onCreate?.let { IconButton(onClick = it) { Icon(XmIcons.Outlined.Add, stringResource(R.string.library_sheet_new)) } }
         onImport?.let { IconButton(onClick = it) { Icon(XmIcons.Outlined.Input, stringResource(R.string.library_sheet_import)) } }
     }
 }
@@ -663,29 +640,28 @@ private fun SheetListRow(
     onLongClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val click = when {
-        onClick == null -> Modifier
-        onLongClick != null -> Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-        else -> Modifier.clickable(onClick = onClick)
-    }
-    Row(
-        modifier.fillMaxWidth().then(click).heightIn(min = 64.dp)
-            .padding(start = XmLayout.PagePadding, end = if (trailing != null) 4.dp else XmLayout.PagePadding)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-    ) {
-        MusicCover(cover, Modifier.size(56.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (meta != null) {
-                Text(
-                    meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+    val click = if (onClick == null) Modifier else Modifier.quietClickable(onLongClick = onLongClick, onClick = onClick)
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+        Row(
+            Modifier.fillMaxWidth().then(click).heightIn(min = 64.dp)
+                .padding(start = XmLayout.PagePadding, end = if (trailing != null) 4.dp else XmLayout.PagePadding)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        ) {
+            MusicCover(cover, Modifier.size(46.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (meta != null) {
+                    Text(
+                        meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
+            trailing?.invoke()
         }
-        trailing?.invoke()
+        MediaHairlineDivider(startIndent = XmLayout.PagePadding + 46.dp + XmLayout.ItemGap)
     }
 }
 

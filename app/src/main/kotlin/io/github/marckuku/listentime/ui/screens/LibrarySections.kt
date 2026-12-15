@@ -1,8 +1,12 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.tabular
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -313,7 +316,7 @@ private fun <T> ListingPage(
 /**
  * One row of a 听过 list: the cover, a title on one line, the quiet lines of [subtitle] and [meta], an optional trailing
  * action, and a tap that opens it. Episodes and songs have a 48dp cover; [large] gives albums and sheets 56dp.
- * [roomy] gives a 听书 row more air: a 64dp cover and [subtitle] and [meta] on lines of their own.
+ * [roomy] gives a 听书 row more air: a 56dp cover and [subtitle] and [meta] on lines of their own.
  * [music] gives the cover the music placeholder; [onLongClick] starts selection where a list has it.
  */
 @Composable
@@ -334,46 +337,53 @@ internal fun ListingRow(
     onLongClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
-    val click = if (onLongClick != null) Modifier.combinedClickable(onClick = onOpen, onLongClick = onLongClick) else Modifier.clickable(onClick = onOpen)
-    val shape = if (large || roomy) MaterialTheme.shapes.medium else MaterialTheme.shapes.small
-    Row(
-        modifier.fillMaxWidth().then(click).heightIn(min = if (roomy) 88.dp else 64.dp)
-            .padding(horizontal = XmLayout.PagePadding, vertical = if (roomy) 12.dp else 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
-    ) {
-        val size = if (roomy) 64.dp else if (large) 56.dp else 48.dp
-        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-            when {
-                novel -> BookCover(title, cover, Modifier.size(size * .75f, size), cornerRadius = 5.dp, elevation = 0.dp)
-                circle -> Avatar(cover, Modifier.matchParentSize())
-                music -> MusicCover(cover, Modifier.matchParentSize(), shape)
-                else -> Cover(cover, Modifier.matchParentSize(), shape)
+    val size = when {
+        roomy -> 56.dp
+        large -> 50.dp
+        else -> 46.dp
+    }
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().quietClickable(onClick = onOpen, onLongClick = onLongClick)
+                .heightIn(min = 62.dp).padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+        ) {
+            Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+                when {
+                    novel -> BookCover(title, cover, Modifier.size(size * .75f, size), cornerRadius = 5.dp, elevation = 0.dp)
+                    circle -> Avatar(cover, Modifier.matchParentSize())
+                    music -> MusicCover(cover, Modifier.matchParentSize(), shape)
+                    else -> Cover(cover, Modifier.matchParentSize(), shape)
+                }
+                if (kind != null) KindBadge(kind, Modifier.align(Alignment.BottomStart).padding(3.dp), size = 16.dp)
             }
-            if (kind != null) KindBadge(kind, Modifier.align(Alignment.BottomStart).padding(3.dp), size = 16.dp)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (roomy) 4.dp else 2.dp)) {
-            Text(
-                title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (highlighted) MaterialTheme.colorScheme.primary else Color.Unspecified,
-            )
-            // A 听书 row has room for both quiet lines; a music row keeps them together on one.
-            if (roomy) {
-                if (subtitle.isNotEmpty()) QuietLine(subtitle)
-                if (meta.isNotEmpty()) QuietLine(meta)
-            } else {
-                val line = joinMeta(subtitle, meta)
-                if (line.isNotEmpty()) QuietLine(line)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+                if (roomy) {
+                    if (subtitle.isNotEmpty()) QuietLine(subtitle)
+                    if (meta.isNotEmpty()) QuietLine(meta)
+                } else {
+                    val line = joinMeta(subtitle, meta)
+                    if (line.isNotEmpty()) QuietLine(line)
+                }
             }
+            trailing()
         }
-        trailing()
+        MediaHairlineDivider(startIndent = XmLayout.PagePadding + size + XmLayout.ItemGap)
     }
 }
 
 @Composable
 private fun QuietLine(text: String) {
     Text(
-        text, style = MaterialTheme.typography.bodySmall,
+        text, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp).tabular(),
         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }

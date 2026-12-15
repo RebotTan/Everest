@@ -1,7 +1,14 @@
 package io.github.marckuku.listentime.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import io.github.marckuku.listentime.ui.components.BrowsePillChip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -109,12 +115,14 @@ fun RecentScreen(
         selected = if (record.albumId in selected) selected - record.albumId else selected + record.albumId
     }
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         if (selecting) stringResource(R.string.history_selected, selected.size) else stringResource(R.string.library_recent),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
@@ -129,7 +137,12 @@ fun RecentScreen(
                         IconButton(onClick = {
                             selected = if (allSelected) emptySet() else rows.mapTo(HashSet()) { it.albumId }
                         }) {
-                            Icon(XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all))
+                            Icon(XmIcons.Outlined.DoneAll, stringResource(R.string.history_select_all),
+                                tint = if (allSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        }
+                    } else if (rows.isNotEmpty()) {
+                        IconButton(onClick = { selecting = true }) {
+                            Icon(XmIcons.Outlined.Checklist, stringResource(R.string.history_select))
                         }
                     }
                 },
@@ -138,23 +151,25 @@ fun RecentScreen(
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalDockHeight.current)) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = XmLayout.PagePadding),
+                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .selectableGroup().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RecentFilter.entries.forEach { option ->
-                    FilterChip(
+                    BrowsePillChip(
+                        label = stringResource(option.label),
+                        modifier = Modifier.semantics { this.selected = option == filter },
                         selected = option == filter,
                         onClick = {
                             filter = option
                             endSelection()
                         },
-                        label = { Text(stringResource(option.label)) },
                     )
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).widthIn(max = XmLayout.ContentWidth).fillMaxWidth()) {
             when {
                 history == null -> ListSkeleton(Modifier.fillMaxSize())
                 rows.isEmpty() -> Note(stringResource(R.string.library_recent_empty))
@@ -219,7 +234,8 @@ private fun RecentRow(
         meta = if (song) formatDate(record.playedAtMs, locale)
         else joinMeta(progressText(record.positionMs, record.durationMs), formatDate(record.playedAtMs, locale)),
         onOpen = onClick,
-        modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+        modifier = if (selecting) Modifier.semantics { selected = checked } else Modifier,
+        roomy = !song,
         music = song,
         novel = record.kind == ContentKind.Narration,
         highlighted = playing,

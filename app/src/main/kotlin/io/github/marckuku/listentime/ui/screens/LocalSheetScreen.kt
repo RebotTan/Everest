@@ -39,6 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -206,13 +208,16 @@ internal fun LocalSheetScreen(
             ) {
                 if (songs.isEmpty()) {
                     item(key = "empty") { Note(stringResource(if (likes) R.string.music_likes_empty else R.string.music_nothing)) }
-                } else {
-                    item(key = "play_all") { PlayAllRow(songs.size) { if (mode == SheetMode.Normal) onPlay(songs, 0, source) } }
+                } else if (mode == SheetMode.Normal) {
+                    item(key = "play_all") { PlayAllRow(songs.size) { onPlay(songs, 0, source) } }
                 }
                 itemsIndexed(rows, key = { _, it -> it.key }) { rowIndex, song ->
-                    val index = songs.indexOf(song)
                     Column(
-                        modifier = if (mode == SheetMode.Sorting) Modifier.reorderItem(this, reorder, song, animated) else Modifier,
+                        modifier = when (mode) {
+                            SheetMode.Sorting -> Modifier.reorderItem(this, reorder, song, animated)
+                            SheetMode.Selecting -> Modifier.semantics { this.selected = song.key in selected }
+                            SheetMode.Normal -> Modifier
+                        },
                     ) {
                         SongRow(
                             song,
@@ -233,7 +238,7 @@ internal fun LocalSheetScreen(
                             when (mode) {
                                 SheetMode.Selecting -> selected = if (song.key in selected) selected - song.key else selected + song.key
                                 SheetMode.Sorting -> Unit
-                                SheetMode.Normal -> if (index >= 0) onPlay(songs, index, source)
+                                SheetMode.Normal -> onPlay(songs, rowIndex, source)
                             }
                         }
                         if (rowIndex < rows.lastIndex) {
