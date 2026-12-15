@@ -532,7 +532,7 @@ fun BookReaderScreen(
         }
     }
 
-    // Defer bumping durChapterTime (which reorders the bookshelf to #1) until the 3D book-open animation completes.
+    // Defer saving reading progress until the 3D book-open animation completes.
     LaunchedEffect(openSettled, book.bookUrl, chapters.size, chapterIndex) {
         if (!openSettled || isReadingThisBook) return@LaunchedEffect
         val ch = chapters.getOrNull(chapterIndex) ?: return@LaunchedEffect
@@ -2509,7 +2509,7 @@ private fun ReaderTopMenuBar(
                             modifier = Modifier.size(40.dp),
                         ) {
                             Icon(
-                                XmIcons.Outlined.MoreHoriz,
+                                XmIcons.Outlined.MoreVert,
                                 contentDescription = stringResource(R.string.action_more),
                                 tint = palette.text,
                                 modifier = Modifier.size(20.dp),
@@ -2528,7 +2528,7 @@ private fun ReaderTopMenuBar(
                             )
                             XmMenuItem(
                                 text = stringResource(R.string.book_export_title),
-                                icon = XmIcons.Outlined.Description,
+                                icon = XmIcons.Outlined.FileOpen,
                                 index = 1,
                                 count = 4,
                                 onClick = onOpenExport,
@@ -2544,7 +2544,7 @@ private fun ReaderTopMenuBar(
                                 text = stringResource(
                                     if (onShelf) R.string.book_detail_remove_shelf else R.string.book_detail_add_shelf,
                                 ),
-                                icon = if (onShelf) XmIcons.Outlined.Delete else XmIcons.Outlined.CollectionsBookmark,
+                                icon = if (onShelf) XmIcons.Filled.CollectionsBookmark else XmIcons.Outlined.CollectionsBookmark,
                                 index = 3,
                                 count = 4,
                                 onClick = onToggleShelf,

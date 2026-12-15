@@ -349,7 +349,7 @@ private fun BookShelfActionSheet(
                     onClick = onDetail,
                 ),
                 BookSheetAction(
-                    icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Backup,
+                    icon = if (activeTask != null) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
                     label = if (cachePct != null) {
                         stringResource(R.string.book_progress_percent, cachePct)
                     } else {
@@ -359,7 +359,7 @@ private fun BookShelfActionSheet(
                     onClick = onCache,
                 ),
                 BookSheetAction(
-                    icon = XmIcons.Outlined.Description,
+                    icon = XmIcons.Outlined.FileOpen,
                     label = stringResource(R.string.book_action_export),
                     onClick = onExport,
                 ),

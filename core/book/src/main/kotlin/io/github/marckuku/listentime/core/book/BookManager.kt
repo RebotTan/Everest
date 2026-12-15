@@ -494,8 +494,11 @@ class BookManager(rootDir: File) {
     }
 
     fun addToShelf(book: Book) {
-        shelfStore.save(book.copy(addedAt = System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        shelfStore.save(book.copy(addedAt = now, lastOpenedAt = now))
     }
+
+    fun markBookOpened(bookUrl: String) = shelfStore.markOpened(bookUrl)
 
     fun removeFromShelf(bookUrl: String) = removeFromShelf(setOf(bookUrl))
 

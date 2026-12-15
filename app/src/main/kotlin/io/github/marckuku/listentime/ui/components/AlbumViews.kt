@@ -75,7 +75,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, actionLabel: Str
                     maxLines = 1,
                 )
                 Icon(
-                    XmIcons.Filled.KeyboardArrowRight,
+                    XmIcons.Outlined.ChevronRight,
                     contentDescription = null,
                     Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,

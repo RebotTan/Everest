@@ -186,7 +186,7 @@ fun LibraryScreen(
         links.onOpenSection(LibrarySection.Bookmarks)
     }
     val tiles = listOf(
-        Tile(R.string.listen_tab_subscriptions, XmIcons.Outlined.LibraryAdd) { links.onOpenSection(LibrarySection.Subscriptions) },
+        Tile(R.string.listen_tab_subscriptions, XmIcons.Outlined.CollectionsBookmark) { links.onOpenSection(LibrarySection.Subscriptions) },
         Tile(R.string.library_favorites, XmIcons.Outlined.Star) { links.onOpenSection(LibrarySection.Favorites) },
         Tile(R.string.listen_tab_updates, XmIcons.Outlined.AutoAwesome) { links.onOpenSection(LibrarySection.Updates) },
         bookmarksTile,

@@ -132,11 +132,11 @@ class BookshelfStore(private val rootDir: File) {
         return runCatching {
             BookJson.decodeFromString(ListSerializer(Book.serializer()), shelfFile.readText(Charsets.UTF_8))
         }.getOrDefault(emptyList())
-            .sortedByDescending { maxOf(it.durChapterTime, it.addedAt) }
+            .sortedByDescending(::shelfOrderKey)
     }
 
     private fun writeLocked(list: List<Book>) {
-        val sorted = list.sortedByDescending { maxOf(it.durChapterTime, it.addedAt) }
+        val sorted = list.sortedByDescending(::shelfOrderKey)
         mutable.value = sorted
         // Persist sequentially on a background thread so page turns never block the UI thread on disk I/O.
         diskWriter.execute {
@@ -148,18 +148,29 @@ class BookshelfStore(private val rootDir: File) {
 
     fun find(bookUrl: String): Book? = mutable.value.firstOrNull { it.bookUrl == bookUrl }
 
+    fun markOpened(bookUrl: String) = synchronized(lock) {
+        if (mutable.value.none { it.bookUrl == bookUrl }) return@synchronized
+        val now = System.currentTimeMillis()
+        writeLocked(mutable.value.map { if (it.bookUrl == bookUrl) it.copy(lastOpenedAt = now) else it })
+    }
+
     fun isOnShelf(bookUrl: String): Boolean = mutable.value.any { it.bookUrl == bookUrl }
 
     fun save(book: Book) = synchronized(lock) {
         val snap = book.snapshot()
         val list = mutable.value.toMutableList()
         val idx = list.indexOfFirst { it.bookUrl == snap.bookUrl }
-        if (idx >= 0) list[idx] = snap else list.add(0, snap)
+        if (idx >= 0) {
+            list[idx] = snap.copy(lastOpenedAt = maxOf(snap.lastOpenedAt, list[idx].lastOpenedAt))
+        } else {
+            list.add(0, snap)
+        }
         writeLocked(list)
     }
 
     fun replace(oldBookUrl: String, newBook: Book) = synchronized(lock) {
-        val snap = newBook.snapshot()
+        val previous = mutable.value.firstOrNull { it.bookUrl == oldBookUrl }
+        val snap = newBook.snapshot().let { it.copy(lastOpenedAt = maxOf(it.lastOpenedAt, previous?.lastOpenedAt ?: 0L)) }
         val list = mutable.value.filterNot { it.bookUrl == oldBookUrl || it.bookUrl == snap.bookUrl }.toMutableList()
         list.add(0, snap)
         writeLocked(list)
@@ -201,6 +212,8 @@ class BookshelfStore(private val rootDir: File) {
         }
         writeLocked(list)
     }
+
+    private fun shelfOrderKey(book: Book): Long = maxOf(book.lastOpenedAt, book.addedAt)
 
     private fun tocFile(bookUrl: String): File = File(tocDir, "${stableHash(bookUrl)}.json")
 

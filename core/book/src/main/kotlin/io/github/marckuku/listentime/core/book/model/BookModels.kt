@@ -400,6 +400,7 @@ data class Book(
     var durChapterTitle: String? = null,
     var durChapterTime: Long = 0L,
     var addedAt: Long = System.currentTimeMillis(),
+    var lastOpenedAt: Long = 0L,
     @SerialName("variable")
     var variableJson: String? = null,
 ) : RuleDataInterface {

@@ -11,8 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -262,47 +260,57 @@ private fun SectionHeader(title: String, section: AlbumSection, onAllAlbums: (In
 
 @Composable
 private fun Featured(section: AlbumSection, onAllAlbums: (Int) -> Unit, onAlbum: (String) -> Unit) {
+    val albums = section.albums
+    val hero = albums.firstOrNull() ?: return
+    val tiles = albums.drop(1).take(2)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(section.title.ifEmpty { stringResource(R.string.discover_section_default) }, section = section, onAllAlbums = onAllAlbums)
-        FeaturedCarousel(section, onAlbum)
+        Column(
+            modifier = Modifier.padding(horizontal = XmLayout.PagePadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FeaturedCard(hero, Modifier.fillMaxWidth().height(176.dp), hero = true) { onAlbum(hero.id) }
+            if (tiles.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    tiles.forEach { album ->
+                        FeaturedCard(album, Modifier.weight(1f).height(112.dp)) { onAlbum(album.id) }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun FeaturedCarousel(section: AlbumSection, onAlbum: (String) -> Unit) {
-    val albums = section.albums
-    HorizontalMultiBrowseCarousel(
-        state = rememberCarouselState { albums.size },
-        preferredItemWidth = 248.dp,
-        itemSpacing = 10.dp,
-        contentPadding = PaddingValues(horizontal = XmLayout.PagePadding),
-        modifier = Modifier.fillMaxWidth().height(164.dp),
-    ) { index ->
-        val album = albums[index]
-        Box(Modifier.fillMaxSize().maskClip(RoundedCornerShape(18.dp)).pressable(onClick = { onAlbum(album.id) })) {
-            Cover(album.coverUrl, Modifier.fillMaxSize(), RectangleShape)
-            Column(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            ) {
+private fun FeaturedCard(album: Album, modifier: Modifier = Modifier, hero: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(if (hero) 20.dp else 16.dp))
+            .pressable(onClick = onClick),
+    ) {
+        Cover(album.coverUrl, Modifier.fillMaxSize(), RectangleShape)
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
+                .padding(horizontal = if (hero) 14.dp else 11.dp, vertical = if (hero) 12.dp else 9.dp),
+        ) {
+            Text(
+                album.title,
+                style = if (hero) MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 21.sp)
+                else MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 17.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = if (hero) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (album.artist.isNotEmpty()) {
                 Text(
-                    album.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 2,
+                    album.artist,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (album.artist.isNotEmpty()) {
-                    Text(
-                        album.artist,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
     }

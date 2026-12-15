@@ -386,6 +386,7 @@ internal fun XmAppContent(
         if (activeBookReader != null) return
         // Synchronously warm in-memory TOC & cached chapter so frame 0 renders real text cleanly.
         bookManager?.warmCacheSync(book, chapterIndex)
+        bookManager?.markBookOpened(book.bookUrl)
         bookOpenFromShelf = fromShelf
         bookOpenRect = if (fromShelf) bookCoverRegistry[book.bookUrl] else null
         bookReaderClosing = false

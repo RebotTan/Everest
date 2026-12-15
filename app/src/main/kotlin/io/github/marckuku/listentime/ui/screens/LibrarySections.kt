@@ -120,7 +120,7 @@ fun LibrarySectionScreen(
     if (section == LibrarySection.Subscriptions) {
         AccountCollection(
             section, viewModel.subscriptions, viewModel::activeIdentity, onBack, openAlbum,
-            R.string.listen_empty_subscriptions, R.string.listen_unsubscribe, XmIcons.Filled.LibraryAddCheck,
+            R.string.listen_empty_subscriptions, R.string.listen_unsubscribe, XmIcons.Filled.CollectionsBookmark,
             id = { it.album.id }, title = { it.album.title }, album = { it.album.id },
             cover = { it.album.coverUrl }, subtitle = { it.latestTitle }, unread = { it.unreadCount.toInt() },
             remove = viewModel::unsubscribe,
