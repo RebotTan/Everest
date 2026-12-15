@@ -23,6 +23,8 @@ object SourceStateStore {
         val loginInfo: String? = null,
         val loginHeader: String? = null,
         val variable: String? = null,
+        val selectedToneId: String? = null,
+        val selectedEmotionTag: String? = null,
         val kv: Map<String, String> = emptyMap(),
     )
 
@@ -74,6 +76,18 @@ object SourceStateStore {
         }
     }
 
+    fun getSelectedToneId(sourceKey: String): String? = records[sourceKey]?.selectedToneId
+
+    fun setSelectedToneId(sourceKey: String, toneId: String?) {
+        update(sourceKey) { it.copy(selectedToneId = toneId?.takeIf { s -> s.isNotBlank() }) }
+    }
+
+    fun getSelectedEmotionTag(sourceKey: String): String? = records[sourceKey]?.selectedEmotionTag
+
+    fun setSelectedEmotionTag(sourceKey: String, tag: String?) {
+        update(sourceKey) { it.copy(selectedEmotionTag = tag?.takeIf { s -> s.isNotBlank() }) }
+    }
+
     fun removeAll(sourceKey: String) {
         synchronized(lock) {
             if (records.remove(sourceKey) != null) {
@@ -90,6 +104,10 @@ object SourceStateStore {
             append('|')
             append(rec.variable.orEmpty())
             append('|')
+            append(rec.selectedToneId.orEmpty())
+            append('|')
+            append(rec.selectedEmotionTag.orEmpty())
+            append('|')
             if (rec.kv.isNotEmpty()) {
                 rec.kv.entries.sortedBy { it.key }.forEach { (k, v) ->
                     append(k).append('=').append(v).append(';')
@@ -104,7 +122,13 @@ object SourceStateStore {
             val current = records[sourceKey] ?: SourceRecord()
             val updated = transform(current)
             if (updated == current) return
-            if (updated.loginInfo == null && updated.loginHeader == null && updated.variable == null && updated.kv.isEmpty()) {
+            if (updated.loginInfo == null &&
+                updated.loginHeader == null &&
+                updated.variable == null &&
+                updated.selectedToneId == null &&
+                updated.selectedEmotionTag == null &&
+                updated.kv.isEmpty()
+            ) {
                 records.remove(sourceKey)
             } else {
                 records[sourceKey] = updated

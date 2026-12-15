@@ -143,7 +143,9 @@ internal fun BookSettingsPage(
                     val activeHttpTts = httpTtsSources.firstOrNull { it.id == settings.ttsHttpSourceId }
                         ?: httpTtsSources.firstOrNull()
                     val ttsSummary = if (settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null) {
-                        stringResource(R.string.book_tts_summary_http, activeHttpTts.name, settings.ttsSpeechRate)
+                        val spk = activeHttpTts.activeSpeaker()
+                        val displayName = if (spk != null) "${activeHttpTts.name} · ${spk.speakerName}" else activeHttpTts.name
+                        stringResource(R.string.book_tts_summary_http, displayName, settings.ttsSpeechRate)
                     } else {
                         stringResource(R.string.book_tts_summary_system, settings.ttsSpeechRate)
                     }

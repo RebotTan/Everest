@@ -31,6 +31,7 @@ import io.github.marckuku.listentime.core.book.engine.ReadAloudUtterance
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
 import io.github.marckuku.listentime.core.media.ListenRecord
@@ -771,15 +772,24 @@ class BookReadAloudController(
             }
         }
 
-    /** Synthesizes and plays a short sample using a specific [HttpTtsSource] to validate it. */
-    suspend fun previewHttpTts(source: HttpTtsSource, sampleText: String): Result<Unit> =
+    /** Synthesizes and plays a short sample using a specific [HttpTtsSource] (and optional [speaker]) to validate it. */
+    suspend fun previewHttpTts(
+        source: HttpTtsSource,
+        sampleText: String,
+        speaker: HttpTtsSpeaker? = null,
+    ): Result<Unit> =
         withContext(Dispatchers.Main.immediate) {
             runCatching {
                 stopPreview()
                 onPreview()
                 val preview = previewGeneration
                 val settings = bookManager.readerSettings.value
-                val audio = HttpTtsSynthesizer.synthesize(source, sampleText, settings.ttsSpeechRate)
+                val audio = HttpTtsSynthesizer.synthesize(
+                    source = source,
+                    text = sampleText,
+                    rateMultiplier = settings.ttsSpeechRate,
+                    speakerOverride = speaker,
+                )
                 val outFile = withContext(Dispatchers.IO) {
                     val f = File(ttsCacheDir, "preview_${source.id}.audio")
                     f.writeBytes(audio.bytes)
@@ -1315,7 +1325,9 @@ class BookReadAloudController(
     private fun resolvedEngineLabel(): String {
         val type = resolvedEngineType()
         return if (type == TtsEngineType.Http) {
-            activeHttpSource()?.name.orEmpty()
+            val src = activeHttpSource() ?: return ""
+            val speaker = src.activeSpeaker()
+            if (speaker != null) "${src.name} · ${speaker.speakerName}" else src.name
         } else {
             val voice = bookManager.readerSettings.value.ttsSystemVoiceName
             voice.ifBlank { bookManager.readerSettings.value.ttsSystemEnginePkg }

@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,7 +80,9 @@ import io.github.marckuku.listentime.core.book.engine.HttpTtsLoginUiEngine
 import io.github.marckuku.listentime.core.book.engine.LoginUiRow
 import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
+import io.github.marckuku.listentime.core.book.store.SourceStateStore
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.BrowsePage
@@ -107,6 +111,8 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Full-screen TTS & HTTP TTS voice manager navigated from Reading Settings.
@@ -372,6 +378,8 @@ private fun BookTtsManagerBody(
     var showPasteImport by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<HttpTtsSource?>(null) }
     var configuringSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var pickingSpeakerSource by remember { mutableStateOf<HttpTtsSource?>(null) }
+    var speakerRevision by remember { mutableIntStateOf(0) }
     var creatingNew by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<HttpTtsSource?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -474,7 +482,7 @@ private fun BookTtsManagerBody(
         Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = splicedItemShape(0, 3),
+                shape = splicedItemShape(0, 4),
                 color = cardBg,
             ) {
                 Row(
@@ -540,7 +548,7 @@ private fun BookTtsManagerBody(
             }
 
             TtsSystemOptionRow(
-                shape = splicedItemShape(1, 3),
+                shape = splicedItemShape(1, 4),
                 cardBg = cardBg,
                 icon = XmIcons.Outlined.Tune,
                 title = stringResource(R.string.book_tts_system_engine),
@@ -549,13 +557,55 @@ private fun BookTtsManagerBody(
             )
 
             TtsSystemOptionRow(
-                shape = splicedItemShape(2, 3),
+                shape = splicedItemShape(2, 4),
                 cardBg = cardBg,
                 icon = XmIcons.Outlined.VolumeUp,
                 title = stringResource(R.string.book_tts_system_voice),
                 value = activeVoiceLabel,
                 onClick = { showVoicePicker = true },
             )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = splicedItemShape(3, 4),
+                color = cardBg,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.book_tts_pitch),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.1f", settings.ttsPitch),
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = colors.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    ReaderSlider(
+                        label = stringResource(R.string.book_tts_pitch),
+                        value = settings.ttsPitch.coerceIn(0.5f, 2.0f),
+                        onValueChange = { raw ->
+                            val snapped = (raw * 10f).roundToInt() / 10f
+                            bookManager.updateReaderSettings { it.copy(ttsPitch = snapped) }
+                        },
+                        onValueChangeFinished = { readAloud.applySettingsChanged(requeueAudio = true) },
+                        valueRange = 0.5f..2.0f,
+                    )
+                }
+            }
         }
     }
 
@@ -623,18 +673,28 @@ private fun BookTtsManagerBody(
                                 ) { index, source ->
                                     val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
                                     val key = "http:${source.id}"
+                                    val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
+                                        source.activeSpeaker()?.speakerName
+                                    }
                                     HttpTtsVoiceRow(
                                         source = source,
+                                        activeSpeakerName = activeSpeakerName,
                                         shape = splicedItemShape(index, filteredHttpSources.size),
                                         cardBg = cardBg,
                                         selected = selected,
                                         testing = testingKey == key,
                                         testingBusy = testingKey != null,
                                         onSelect = {
-                                            bookManager.updateReaderSettings {
-                                                it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
+                                            if (selected && source.hasSpeakers()) {
+                                                pickingSpeakerSource = source
+                                            } else if (selected && source.hasLoginConfig()) {
+                                                configuringSource = source
+                                            } else {
+                                                bookManager.updateReaderSettings {
+                                                    it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
+                                                }
+                                                readAloud.applySettingsChanged(requeueAudio = true)
                                             }
-                                            readAloud.applySettingsChanged(requeueAudio = true)
                                         },
                                         onPreview = {
                                             scope.launch {
@@ -649,6 +709,7 @@ private fun BookTtsManagerBody(
                                                 }
                                             }
                                         },
+                                        onPickSpeaker = if (source.hasSpeakers()) ({ pickingSpeakerSource = source }) else null,
                                         onConfigure = if (source.hasLoginConfig()) ({ configuringSource = source }) else null,
                                         onEdit = { editingSource = source },
                                         onCopy = {
@@ -754,18 +815,28 @@ private fun BookTtsManagerBody(
                 ) { index, source ->
                     val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
                     val key = "http:${source.id}"
+                    val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
+                        source.activeSpeaker()?.speakerName
+                    }
                     HttpTtsVoiceRow(
                         source = source,
+                        activeSpeakerName = activeSpeakerName,
                         shape = splicedItemShape(index, filteredHttpSources.size),
                         cardBg = cardBg,
                         selected = selected,
                         testing = testingKey == key,
                         testingBusy = testingKey != null,
                         onSelect = {
-                            bookManager.updateReaderSettings {
-                                it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
+                            if (selected && source.hasSpeakers()) {
+                                pickingSpeakerSource = source
+                            } else if (selected && source.hasLoginConfig()) {
+                                configuringSource = source
+                            } else {
+                                bookManager.updateReaderSettings {
+                                    it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
+                                }
+                                readAloud.applySettingsChanged(requeueAudio = true)
                             }
-                            readAloud.applySettingsChanged(requeueAudio = true)
                         },
                         onPreview = {
                             scope.launch {
@@ -780,6 +851,7 @@ private fun BookTtsManagerBody(
                                 }
                             }
                         },
+                        onPickSpeaker = if (source.hasSpeakers()) ({ pickingSpeakerSource = source }) else null,
                         onConfigure = if (source.hasLoginConfig()) ({ configuringSource = source }) else null,
                         onEdit = { editingSource = source },
                         onCopy = {
@@ -862,6 +934,39 @@ private fun BookTtsManagerBody(
                 showVoicePicker = false
             },
             onDismiss = { showVoicePicker = false },
+        )
+    }
+
+    // HTTP TTS native speaker catalog picker (`speakersJson` / `emotionsJson`)
+    pickingSpeakerSource?.let { target ->
+        HttpTtsSpeakerPickerDialog(
+            source = target,
+            onPreviewSpeaker = { speaker ->
+                val sample = resources.getString(R.string.book_tts_preview_sample)
+                val r = readAloud.previewHttpTts(target, sample, speaker = speaker)
+                r.onFailure { err ->
+                    val msg = err.message?.takeIf { it.isNotBlank() }
+                        ?: resources.getString(R.string.book_tts_preview_failed)
+                    snackbar?.showSnackbar(msg)
+                }
+            },
+            onSelectSpeaker = { speaker ->
+                SourceStateStore.setSelectedToneId(target.getKey(), speaker.toneID)
+                speakerRevision++
+                bookManager.updateReaderSettings {
+                    it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
+                }
+                readAloud.applySettingsChanged(requeueAudio = true)
+                pickingSpeakerSource = null
+            },
+            onSelectEmotion = { tag ->
+                SourceStateStore.setSelectedEmotionTag(target.getKey(), tag)
+                speakerRevision++
+                if (bookManager.readerSettings.value.ttsEngineType == TtsEngineType.Http && activeHttpId == target.id) {
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                }
+            },
+            onDismiss = { pickingSpeakerSource = null },
         )
     }
 
@@ -1111,6 +1216,7 @@ private fun TtsSystemOptionRow(
 @Composable
 private fun HttpTtsVoiceRow(
     source: HttpTtsSource,
+    activeSpeakerName: String?,
     shape: Shape,
     cardBg: Color,
     selected: Boolean,
@@ -1118,6 +1224,7 @@ private fun HttpTtsVoiceRow(
     testingBusy: Boolean,
     onSelect: () -> Unit,
     onPreview: () -> Unit,
+    onPickSpeaker: (() -> Unit)?,
     onConfigure: (() -> Unit)?,
     onEdit: () -> Unit,
     onCopy: () -> Unit,
@@ -1137,23 +1244,54 @@ private fun HttpTtsVoiceRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .quietSelectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
-                .heightIn(min = 54.dp)
+                .heightIn(min = 56.dp)
                 .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SettingsRadioDot(selected = selected)
             Spacer(Modifier.width(2.dp))
-            Text(
-                text = source.name,
+            Column(
                 modifier = Modifier.weight(1f),
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) scheme.primary else scheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = source.name,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) scheme.primary else scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!activeSpeakerName.isNullOrBlank()) {
+                    Text(
+                        text = stringResource(R.string.book_tts_http_speaker_summary, activeSpeakerName),
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (onPickSpeaker != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) scheme.primaryContainer else palette.softSurface)
+                        .quietClickable(role = Role.Button, onClick = onPickSpeaker),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = XmIcons.Outlined.RecordVoiceOver,
+                        contentDescription = stringResource(R.string.book_tts_http_pick_speaker),
+                        modifier = Modifier.size(18.dp),
+                        tint = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (onConfigure != null) {
                 Box(
                     modifier = Modifier
@@ -1209,9 +1347,21 @@ private fun HttpTtsVoiceRow(
                         tint = scheme.onSurfaceVariant,
                     )
                 }
-                val menuCount = if (onConfigure != null) 4 else 3
+                val menuCount = 3 + (if (onPickSpeaker != null) 1 else 0) + (if (onConfigure != null) 1 else 0)
                 var menuIdx = 0
                 XmMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    if (onPickSpeaker != null) {
+                        XmMenuItem(
+                            text = stringResource(R.string.book_tts_http_pick_speaker),
+                            icon = XmIcons.Outlined.RecordVoiceOver,
+                            index = menuIdx++,
+                            count = menuCount,
+                            onClick = {
+                                showMenu = false
+                                onPickSpeaker()
+                            },
+                        )
+                    }
                     if (onConfigure != null) {
                         XmMenuItem(
                             text = stringResource(R.string.book_tts_http_config),
@@ -1316,6 +1466,248 @@ private fun AddHttpTtsActionSheet(
             )
         },
     )
+}
+
+@Composable
+private fun HttpTtsSpeakerPickerDialog(
+    source: HttpTtsSource,
+    onPreviewSpeaker: suspend (HttpTtsSpeaker) -> Unit,
+    onSelectSpeaker: (HttpTtsSpeaker) -> Unit,
+    onSelectEmotion: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    val scope = rememberCoroutineScope()
+
+    val speakers = source.speakers
+    val groups = remember(speakers) {
+        speakers.mapNotNull { it.groupName?.takeIf { g -> g.isNotBlank() } }.distinct()
+    }
+    var selectedGroup by remember(source.id) { mutableStateOf<String?>(null) }
+    var query by remember(source.id) { mutableStateOf("") }
+    var testingToneId by remember(source.id) { mutableStateOf<String?>(null) }
+    var selectedEmotion by remember(source.id) {
+        mutableStateOf(SourceStateStore.getSelectedEmotionTag(source.getKey()))
+    }
+
+    val activeToneId = remember(source.id, speakers) { source.activeSpeaker()?.toneID }
+    val filtered = remember(speakers, selectedGroup, query) {
+        val q = query.trim()
+        speakers.filter { sp ->
+            val groupMatch = selectedGroup == null || sp.groupName == selectedGroup
+            val textMatch = q.isEmpty() ||
+                sp.speakerName.contains(q, ignoreCase = true) ||
+                sp.toneID.contains(q, ignoreCase = true) ||
+                sp.groupName.orEmpty().contains(q, ignoreCase = true) ||
+                sp.tags.any { it.contains(q, ignoreCase = true) }
+            groupMatch && textMatch
+        }
+    }
+
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(source.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (speakers.size > 6) {
+                    XmTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.book_tts_http_search),
+                        leadingIcon = XmIcons.Outlined.Search,
+                        imeAction = ImeAction.Search,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (groups.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SpeakerFilterChip(
+                            label = stringResource(R.string.book_tts_http_speaker_all),
+                            selected = selectedGroup == null,
+                            onClick = { selectedGroup = null },
+                        )
+                        groups.forEach { grp ->
+                            SpeakerFilterChip(
+                                label = grp,
+                                selected = selectedGroup == grp,
+                                onClick = { selectedGroup = grp },
+                            )
+                        }
+                    }
+                }
+                if (source.emotions.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SpeakerFilterChip(
+                            label = stringResource(R.string.book_tts_http_emotion_default),
+                            selected = selectedEmotion.isNullOrBlank(),
+                            onClick = {
+                                selectedEmotion = null
+                                onSelectEmotion(null)
+                            },
+                        )
+                        source.emotions.forEach { emo ->
+                            SpeakerFilterChip(
+                                label = emo.emotionName,
+                                selected = selectedEmotion == emo.emotionTag,
+                                onClick = {
+                                    selectedEmotion = emo.emotionTag
+                                    onSelectEmotion(emo.emotionTag)
+                                },
+                            )
+                        }
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    if (filtered.isEmpty()) {
+                        item(key = "__speaker_empty__") {
+                            Text(
+                                text = stringResource(R.string.book_tts_http_search_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = filtered,
+                            key = { idx, sp -> "sp:$idx:${sp.toneID}" },
+                        ) { _, sp ->
+                            val isSelected = sp.toneID == activeToneId
+                            val isTesting = testingToneId == sp.toneID
+                            val meta = buildList {
+                                sp.groupName?.takeIf { it.isNotBlank() }?.let(::add)
+                                addAll(sp.tags)
+                            }.distinct().joinToString(" · ")
+                            val rowBg = if (isSelected) {
+                                scheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                palette.cardSurface
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(rowBg)
+                                    .quietSelectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        onClick = { onSelectSpeaker(sp) },
+                                    )
+                                    .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsRadioDot(selected = isSelected)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = sp.speakerName,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isSelected) scheme.primary else scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (meta.isNotBlank()) {
+                                        Text(
+                                            text = meta,
+                                            fontSize = 12.sp,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) scheme.primaryContainer else palette.softSurface)
+                                        .quietClickable(enabled = testingToneId == null, role = Role.Button) {
+                                            scope.launch {
+                                                testingToneId = sp.toneID
+                                                onPreviewSpeaker(sp)
+                                                testingToneId = null
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isTesting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(15.dp),
+                                            strokeWidth = 2.dp,
+                                            color = scheme.primary,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = XmIcons.Outlined.PlayArrow,
+                                            contentDescription = stringResource(R.string.book_tts_preview),
+                                            modifier = Modifier.size(17.dp),
+                                            tint = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
+        },
+    )
+}
+
+@Composable
+private fun SpeakerFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
+    Surface(
+        shape = CircleShape,
+        color = if (selected) scheme.primary else palette.cardSurface,
+        contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+        modifier = Modifier.quietSelectable(selected = selected, role = Role.Tab, onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable

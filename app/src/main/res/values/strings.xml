@@ -1061,7 +1061,7 @@
     <string name="book_tts_summary_http">%1$s · %2$.1f×</string>
     <string name="book_tts_search_voice">Search voices</string>
     <string name="book_tts_import">Import</string>
-    <string name="book_tts_http_section_count">HTTP TTS voices (%1$d)</string>
+    <string name="book_tts_http_section_count">HTTP TTS (%1$d)</string>
     <string name="book_tts_http_search">Search voices</string>
     <string name="book_tts_http_search_empty">No matching voices</string>
     <string name="book_tts_http_export_all">Copy all configs</string>
@@ -1080,6 +1080,10 @@
     <string name="book_tts_http_config_empty">No configurable options</string>
     <string name="book_tts_http_config_saved">Saved</string>
     <string name="book_tts_http_config_failed">Configuration failed</string>
+    <string name="book_tts_http_pick_speaker">Select voice</string>
+    <string name="book_tts_http_speaker_summary">Voice: %1$s</string>
+    <string name="book_tts_http_speaker_all">All</string>
+    <string name="book_tts_http_emotion_default">Default</string>
 
     <!-- UI v4.0 Settings Hub & Spliced Pages -->
     <string name="settings_content_section">Content</string>

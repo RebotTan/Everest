@@ -74,6 +74,10 @@ class AnalyzeUrl(
     private val page: Int? = null,
     private val speakText: String? = null,
     private val speakSpeed: Int? = null,
+    private val currentToneID: String = "",
+    private val currentSpeakerName: String = "",
+    private val currentEmotionName: String = "",
+    private val currentEmotionTag: String = "",
     private var baseUrl: String = "",
     private val source: BaseBookSource? = null,
     private val ruleData: RuleDataInterface? = null,
@@ -166,6 +170,10 @@ class AnalyzeUrl(
                     "page" -> (page ?: 1).toString()
                     "speakText" -> speakText.orEmpty()
                     "speakSpeed" -> (speakSpeed ?: 10).toString()
+                    "currentToneID" -> currentToneID
+                    "currentSpeakerName" -> currentSpeakerName
+                    "currentEmotionName" -> currentEmotionName
+                    "currentEmotionTag" -> currentEmotionTag
                     else -> {
                         val jsEval = evalJS(expr)
                         formatJsScalar(jsEval)
@@ -414,6 +422,10 @@ class AnalyzeUrl(
             b["key"] = key.orEmpty()
             b["speakText"] = speakText.orEmpty()
             b["speakSpeed"] = speakSpeed ?: 10
+            b["currentToneID"] = currentToneID
+            b["currentSpeakerName"] = currentSpeakerName
+            b["currentEmotionName"] = currentEmotionName
+            b["currentEmotionTag"] = currentEmotionTag
             b["source"] = source
             b["book"] = ruleData
             b["chapter"] = chapter

@@ -1,6 +1,8 @@
 package io.github.marckuku.listentime.core.book.engine
 
+import io.github.marckuku.listentime.core.book.model.HttpTtsEmotion
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
@@ -37,14 +39,22 @@ object HttpTtsSynthesizer {
         source: HttpTtsSource,
         text: String,
         rateMultiplier: Float = 1.0f,
+        speakerOverride: HttpTtsSpeaker? = null,
+        emotionOverride: HttpTtsEmotion? = null,
     ): HttpTtsAudioResult = withContext(Dispatchers.IO) {
         val cleaned = normalizeSpeakText(text)
         require(cleaned.isNotEmpty()) { "Empty speak text" }
         val speakSpeed = toLegadoSpeakSpeed(rateMultiplier, source.speed)
+        val speaker = speakerOverride ?: source.activeSpeaker()
+        val emotion = emotionOverride ?: source.activeEmotion()
         val analyze = AnalyzeUrl(
             mUrl = source.url,
             speakText = cleaned,
             speakSpeed = speakSpeed,
+            currentToneID = speaker?.toneID.orEmpty(),
+            currentSpeakerName = speaker?.speakerName.orEmpty(),
+            currentEmotionName = emotion?.emotionName.orEmpty(),
+            currentEmotionTag = emotion?.emotionTag.orEmpty(),
             source = source,
             callTimeout = DEFAULT_TIMEOUT_MS,
             coroutineContext = currentCoroutineContext(),

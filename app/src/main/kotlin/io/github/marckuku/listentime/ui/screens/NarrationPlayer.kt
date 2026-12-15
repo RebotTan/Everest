@@ -168,8 +168,7 @@ internal fun NarrationPlayer(
                 onOff = timer::cancel, onDismiss = dismiss, onAddMinutes = { timer.extend(it) },
                 endPreset = R.string.book_tts_sleep_chapter, endStatus = R.string.narration_chapter_end,
             )
-            NarrationTool.Reading -> NarrationToolSheet(manager, controller,
-                { tool = NarrationTool.Manager }, { tool = NarrationTool.Purify }, dismiss)
+            NarrationTool.Reading -> NarrationToolSheet(manager, { tool = NarrationTool.Purify }, dismiss)
             NarrationTool.Purify -> PurificationSheet(
                 manager, controller.currentBook, controller.currentChapters.getOrNull(state.chapterIndex), state.processed,
             ) { tool = NarrationTool.Reading }
