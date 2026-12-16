@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.settings.ContentModules
 import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -19,7 +20,6 @@ import io.github.marckuku.listentime.account.AccountViewModel
 import io.github.marckuku.listentime.core.account.*
 import io.github.marckuku.listentime.core.designsystem.*
 import io.github.marckuku.listentime.settings.AppLanguage
-import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.ui.Destination
 import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
@@ -30,8 +30,8 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 fun MeScreen(
     viewModel: AccountViewModel?,
     language: AppLanguage,
-    preference: ContentPreference,
-    onPreference: (ContentPreference) -> Unit,
+    preference: ContentModules,
+    onPreference: (ContentModules) -> Unit,
     onLanguage: () -> Unit,
     onAppearance: () -> Unit,
     onDownloads: () -> Unit,
@@ -131,7 +131,7 @@ internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Un
 private fun MeScreenPreview() = XmPreview {
     MeScreen(
         null, language = AppLanguage.System,
-        preference = ContentPreference.Listen, onPreference = {}, onLanguage = {},
+        preference = ContentModules(), onPreference = {}, onLanguage = {},
         onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {}, onBackup = {}, onAbout = {},
     )
 }

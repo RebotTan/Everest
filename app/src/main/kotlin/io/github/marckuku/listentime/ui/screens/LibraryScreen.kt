@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.settings.ContentModules
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -143,17 +144,18 @@ fun LibraryScreen(
     signedIn: Boolean,
     nowPlaying: NowPlaying,
     links: LibraryLinks,
-    /** 音乐 comes before 听书, following 内容偏好. */
-    musicFirst: Boolean = false,
+    modules: ContentModules = ContentModules(),
 ) {
     val history by viewModel.listenHistory.collectAsStateWithLifecycle()
+    val showMusic = music != null && modules.shows(ContentKind.Song)
     val liked = music?.liked?.collectAsStateWithLifecycle()?.value.orEmpty()
     val sheets = music?.sheets?.collectAsStateWithLifecycle()?.value.orEmpty()
     val starred = music?.starred?.collectAsStateWithLifecycle()?.value.orEmpty()
     var group by rememberSaveable { mutableStateOf(SheetGroup.Mine) }
     var creating by rememberSaveable { mutableStateOf(false) }
     // 管理歌单: check boxes and drag handles on the shown group, in place.
-    var managing by rememberSaveable { mutableStateOf(false) }
+    var manageMode by rememberSaveable { mutableStateOf(false) }
+    val managing = showMusic && manageMode
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -164,7 +166,7 @@ fun LibraryScreen(
     val starredOrder = rememberReorderState<MusicSheet>(list, { starredKey(it) }) { from, to -> music?.moveStarred(from, to) }
     val keys = if (group == SheetGroup.Mine) sheets.map(::sheetKey) else starred.map(::starredKey)
     fun endManage() {
-        managing = false
+        manageMode = false
         selected = emptySet()
     }
     fun toggle(key: String) {
@@ -172,13 +174,13 @@ fun LibraryScreen(
     }
     fun startManage(key: String) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        managing = true
+        manageMode = true
         selected = setOf(key)
     }
     BackHandler(enabled = managing, onBack = ::endManage)
     // 继续听 holds the order it was opened with: starting one of them must not pull that card to the front under the
     // finger. The cards themselves stay live, because each one is read back by key from the newest history.
-    val now = history.orEmpty()
+    val now = remember(history, modules.enabled) { history.orEmpty().filter { modules.shows(it.kind) } }
     val openedKeys = if (now.isEmpty()) null else opened.of(now.map(::recordKey))
     val latest = now.associateBy(::recordKey)
     val recent = openedKeys.orEmpty().mapNotNull(latest::get).take(ContinueCount)
@@ -277,8 +279,8 @@ fun LibraryScreen(
                 val all = keys.isNotEmpty() && keys.all { it in selected }
                 SelectAllButton(all, keys.isNotEmpty()) { selected = if (all) emptySet() else keys.toSet() }
             } else {
-                if (sheets.isNotEmpty() || starred.isNotEmpty()) {
-                    IconButton(onClick = { managing = true }) {
+                if (showMusic && (sheets.isNotEmpty() || starred.isNotEmpty())) {
+                    IconButton(onClick = { manageMode = true }) {
                         Icon(XmIcons.Outlined.Checklist, stringResource(R.string.library_manage_sheets))
                     }
                 }
@@ -303,10 +305,12 @@ fun LibraryScreen(
                     }
                     item(key = "continueGap") { Spacer(Modifier.height(18.dp)) }
                 }
-                val showBooks = !managing
-                val showMusic = music != null
+                val showBooks = !managing && modules.shows(ContentKind.Episode)
+                if (!showBooks && !showMusic && recent.isEmpty() && history != null) {
+                    item { QuietLine(stringResource(R.string.library_recent_empty)) }
+                }
                 when {
-                    showBooks && showMusic -> if (musicFirst) {
+                    showBooks && showMusic -> if (modules.first.kind == ContentKind.Song) {
                         musicSection()
                         sectionGap()
                         booksSection()
@@ -329,13 +333,13 @@ fun LibraryScreen(
             }
         }
     }
-    if (creating && music != null) {
+    if (creating && showMusic && music != null) {
         NewSheetDialog(onDismiss = { creating = false }) { name ->
             creating = false
             music.createSheet(name)
         }
     }
-    if (confirmDelete && music != null) {
+    if (confirmDelete && showMusic && music != null) {
         XmAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(if (group == SheetGroup.Mine) R.string.music_sheets_delete_title else R.string.music_sheets_unstar_title)) },

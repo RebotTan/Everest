@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.marckuku.listentime.settings.ContentModules
 import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import io.github.marckuku.listentime.R
@@ -18,12 +19,16 @@ enum class Destination(
     Me(R.string.tab_me, XmIcons.Outlined.Person, XmIcons.Filled.Person),
 }
 
-/**
- * The tabs in the order the listener's 内容偏好 puts them. The kind they use most sits leftmost, which is also
- * where the app opens and where back returns before it leaves.
- */
-fun tabs(preference: ContentPreference): List<Destination> = when (preference) {
-    ContentPreference.Listen -> listOf(Destination.Discover, Destination.Music, Destination.Book, Destination.Library, Destination.Me)
-    ContentPreference.Music -> listOf(Destination.Music, Destination.Discover, Destination.Book, Destination.Library, Destination.Me)
-    ContentPreference.Book -> listOf(Destination.Book, Destination.Discover, Destination.Music, Destination.Library, Destination.Me)
+val ContentPreference.destination: Destination
+    get() = when (this) {
+        ContentPreference.Listen -> Destination.Discover
+        ContentPreference.Music -> Destination.Music
+        ContentPreference.Book -> Destination.Book
+    }
+
+fun tabs(modules: ContentModules): List<Destination> = buildList {
+    add(modules.first.destination)
+    ContentPreference.entries.filter { it in modules.enabled && it != modules.first }.forEach { add(it.destination) }
+    add(Destination.Library)
+    add(Destination.Me)
 }
