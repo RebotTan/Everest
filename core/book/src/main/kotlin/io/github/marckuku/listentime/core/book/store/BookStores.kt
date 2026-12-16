@@ -1,6 +1,5 @@
 package io.github.marckuku.listentime.core.book.store
 
-import android.graphics.Bitmap
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookJson
@@ -168,20 +167,6 @@ class BookshelfStore(private val rootDir: File) {
     }
 
     fun find(bookUrl: String): Book? = mutable.value.firstOrNull { it.bookUrl == bookUrl }
-
-    /** Called on IO with a downsampled image. Publish only after the whole file is written. */
-    fun importCover(bookUrl: String, bitmap: Bitmap): Boolean {
-        val dir = File(rootDir, "covers").apply { mkdirs() }
-        val file = File.createTempFile("cover-", ".jpg", dir)
-        var saved = false
-        try {
-            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
-            saved = setCover(bookUrl, file.absolutePath)
-            return saved
-        } finally {
-            if (!saved) file.delete()
-        }
-    }
 
     fun setCover(bookUrl: String, cover: String?): Boolean = synchronized(lock) {
         val old = find(bookUrl) ?: return@synchronized false

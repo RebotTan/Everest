@@ -16,6 +16,8 @@ import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.SearchBook
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.book.model.normalizeBookKey
+import io.github.marckuku.listentime.core.book.store.BookCoverStore
+import io.github.marckuku.listentime.core.book.store.CoverScope
 import io.github.marckuku.listentime.core.book.store.BookSearchHistoryStore
 import io.github.marckuku.listentime.core.book.store.BookSourceStore
 import io.github.marckuku.listentime.core.book.store.BookshelfStore
@@ -31,7 +33,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -68,6 +72,7 @@ class BookManager(rootDir: File) {
     }
     val sourceStore = BookSourceStore(bookDir)
     val shelfStore = BookshelfStore(bookDir)
+    val covers = BookCoverStore(bookDir)
     val chapterCache = ChapterCache(bookDir)
     val replaceRules = io.github.marckuku.listentime.core.book.store.ReplaceRuleStore(bookDir)
     val contentProcessor = BookContentProcessor(replaceRules)
@@ -415,30 +420,62 @@ class BookManager(rootDir: File) {
         shelfStore.writeOrigins(book.name, book.author, origins)
     }
 
+    fun coverSources() = sourceStore.enabledTextSources()
+        .filter { !it.ruleSearch?.coverUrl.isNullOrBlank() && !it.searchUrl.isNullOrBlank() }
+        .sortedBy { it.customOrder }
+
+    /** Cache and search scope are independent of source switching and normal search history. */
+    fun coverOptions(book: Book, scope: CoverScope, refresh: Boolean): Flow<List<SearchBook>> = channelFlow {
+        val sources = coverSources().filter(scope::includes)
+        val names = sources.associate { it.bookSourceUrl to it.bookSourceName }
+        val hits = covers.cached(book).mapNotNull { hit ->
+            names[hit.origin]?.let { hit.copy(originName = it) }
+        }.associateBy { it.origin }.toMutableMap()
+        fun visible() = sources.mapNotNull { source ->
+            hits[source.bookSourceUrl]
+        }.filterNot { it.coverUrl.isNullOrBlank() }.distinctBy { it.coverUrl }
+
+        val cached = visible()
+        send(cached)
+        if (!refresh && cached.size > 1) return@channelFlow
+        val semaphore = Semaphore(MAX_SEARCH_CONCURRENCY)
+        val mutex = Mutex()
+        val key = normalizeBookKey(book.name, book.author)
+        val fresh = mutableListOf<SearchBook>()
+        try {
+            coroutineScope {
+                for (source in sources) launch {
+                    val result = semaphore.withPermit {
+                        currentCoroutineContext().ensureActive()
+                        try {
+                            withTimeoutOrNull(60_000L) {
+                                WebBook.searchBook(source, book.name, coverLookup = true).firstOrNull()
+                            }
+                        } catch (e: Exception) {
+                            currentCoroutineContext().ensureActive()
+                            null
+                        }
+                    } ?: return@launch
+                    if (result.coverUrl.isNullOrBlank() || normalizeBookKey(result.name, result.author) != key) return@launch
+                    mutex.withLock {
+                        if (refresh && fresh.isEmpty()) hits.clear()
+                        val cover = result.copy(intro = null, variable = null)
+                        hits[source.bookSourceUrl] = cover
+                        fresh.add(cover)
+                        send(visible())
+                    }
+                }
+            }
+        } finally {
+            runCatching { covers.save(book, fresh) }
+        }
+    }.flowOn(Dispatchers.IO)
+
     /**
      * Searches other enabled text sources for matching books to enable one-tap source switching.
      */
-    fun findSwitchSources(book: Book): Flow<List<SearchBook>> = findMatches(book, coversOnly = false)
-
-    /** Cover lookups never change search history or the user's saved switch-source list. */
-    fun coverOptions(book: Book, refresh: Boolean): Flow<List<SearchBook>> = flow {
-        val enabled = sourceStore.enabledTextSources().mapTo(hashSetOf()) { it.bookSourceUrl }
-        val key = normalizeBookKey(book.name, book.author)
-        fun alternatives(items: List<SearchBook>) = items.filter {
-            it.origin in enabled && !it.coverUrl.isNullOrBlank() &&
-                it.coverUrl != book.coverUrl && it.coverUrl != book.customCoverUrl &&
-                normalizeBookKey(it.name, it.author) == key
-        }.distinctBy { it.coverUrl }
-
-        val cached = withContext(Dispatchers.IO) { alternatives(getSavedSwitchSources(book)) }
-        emit(cached)
-        if (refresh || cached.isEmpty()) {
-            findMatches(book, coversOnly = true).collect { emit(alternatives(cached + it)) }
-        }
-    }
-
-    private fun findMatches(book: Book, coversOnly: Boolean): Flow<List<SearchBook>> = channelFlow {
-        val enabled = sourceStore.enabledTextSources().filter { !coversOnly || !it.ruleSearch?.coverUrl.isNullOrBlank() }
+    fun findSwitchSources(book: Book): Flow<List<SearchBook>> = channelFlow {
+        val enabled = sourceStore.enabledTextSources()
         val targetKey = normalizeBookKey(book.name, book.author)
         val targetNameKey = normalizeBookKey(book.name, "")
         val semaphore = Semaphore(MAX_SEARCH_CONCURRENCY)
@@ -456,9 +493,9 @@ class BookManager(rootDir: File) {
                         }.getOrDefault(emptyList())
                     }
                     val exact = items.firstOrNull {
-                        (!coversOnly || !it.coverUrl.isNullOrBlank()) && normalizeBookKey(it.name, it.author) == targetKey
+                        normalizeBookKey(it.name, it.author) == targetKey
                     }
-                    val match = if (coversOnly) exact else exact
+                    val match = exact
                         ?: items.firstOrNull { normalizeBookKey(it.name, "") == targetNameKey }
                     if (match != null) {
                         val snapshot = mutex.withLock {

@@ -423,7 +423,15 @@ data class Book(
         variableMap.putAll(parseVariableJson(v))
     }
 
-    val displayCoverUrl: String? get() = customCoverUrl ?: coverUrl
+    val displayCoverUrl: String? get() = when (customCoverUrl) {
+        DEFAULT_COVER -> null
+        null -> coverUrl
+        else -> customCoverUrl
+    }
+
+    companion object {
+        const val DEFAULT_COVER = "use_default_cover"
+    }
 
     fun snapshot(): Book = copy(variableJson = encodeVariableMap(variableMap))
 }

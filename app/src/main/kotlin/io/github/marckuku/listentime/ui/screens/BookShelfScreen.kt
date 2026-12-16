@@ -217,7 +217,7 @@ fun BookShelfScreen(
     }
 
     books.firstOrNull { it.bookUrl == coverKey }?.let { target ->
-        BookCoverSheet(target, bookManager) { coverKey = null }
+        BookCoverSheet(target, bookManager, onSelect = { bookManager.shelfStore.setCover(target.bookUrl, it) }) { coverKey = null }
     }
 
     switchBook?.let { target ->
