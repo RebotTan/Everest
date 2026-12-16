@@ -97,6 +97,8 @@
     <string name="action_back">返回</string>
     <string name="action_retry">重试</string>
     <string name="settings_app">应用</string>
+    <string name="settings_content_modules">内容显示</string>
+    <string name="settings_content_modules_hint">至少保留一项。隐藏后仍保留原有数据。</string>
     <string name="settings_content_preference">内容偏好</string>
     <string name="settings_episode_cache">剧集缓存</string>
     <string name="settings_episode_cache_usage">已用 %1$s，共 %2$s</string>

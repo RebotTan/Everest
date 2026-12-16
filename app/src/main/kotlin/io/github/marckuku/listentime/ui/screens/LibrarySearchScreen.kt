@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.settings.ContentModules
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -68,7 +69,7 @@ private class Found(
 
 private fun String.matches(keyword: String) = contains(keyword, ignoreCase = true)
 
-private fun search(keyword: String, likesName: String, history: List<ListenRecord>, liked: List<MusicItem>, sheets: List<UserSheet>, starred: List<MusicSheet>): Found {
+private fun search(keyword: String, likesName: String?, history: List<ListenRecord>, liked: List<MusicItem>, sheets: List<UserSheet>, starred: List<MusicSheet>): Found {
     if (keyword.isBlank()) return Found(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
     val heard = history.filter { it.kind == ContentKind.Episode }
     val episodes = heard.filter { it.trackTitle.matches(keyword) || it.albumTitle.matches(keyword) }
@@ -77,7 +78,7 @@ private fun search(keyword: String, likesName: String, history: List<ListenRecor
     val songs = (liked + sheets.flatMap { it.songs }).distinctBy { it.key }
         .filter { it.title.matches(keyword) || it.artist.matches(keyword) || it.album.matches(keyword) }
     val own = buildList {
-        if (likesName.matches(keyword)) add(SheetHit(MusicLibrary.LikesId, likesName, liked.firstOrNull()?.artwork, liked.size, null))
+        if (likesName != null && likesName.matches(keyword)) add(SheetHit(MusicLibrary.LikesId, likesName, liked.firstOrNull()?.artwork, liked.size, null))
         sheets.filter { it.name.matches(keyword) }.forEach { add(SheetHit(it.id, it.name, it.coverUrl, it.songs.size, null)) }
         starred.filter { it.title.matches(keyword) }.forEach { add(SheetHit("", it.title, it.coverUrl, it.worksNum ?: 0, it)) }
     }
@@ -104,6 +105,7 @@ internal fun LibrarySearchScreen(
     onPlaySong: (SongResume) -> Unit,
     onPlay: (MusicItem) -> Unit,
     onPlayNext: (MusicItem) -> Unit,
+    modules: ContentModules,
 ) {
     val history by viewModel.listenHistory.collectAsStateWithLifecycle()
     val liked by music.liked.collectAsStateWithLifecycle()
@@ -122,8 +124,10 @@ internal fun LibrarySearchScreen(
         }
     }
     val likesName = stringResource(R.string.music_favorites)
-    val found = remember(keyword, history, liked, sheets, starred) {
-        search(keyword, likesName, history.orEmpty(), liked, sheets, starred)
+    val found = remember(keyword, history, liked, sheets, starred, modules, likesName) {
+        val visible = history.orEmpty().filter { modules.shows(it.kind) }
+        if (modules.shows(ContentKind.Song)) search(keyword, likesName, visible, liked, sheets, starred)
+        else search(keyword, null, visible, emptyList(), emptyList(), emptyList())
     }
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         SearchFieldRow(query, focusRequester, invalid = false, R.string.library_search, onBack, { keyword = "" }) { focus.clearFocus() }

@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.settings.ContentModules
 import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
@@ -23,6 +24,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import io.github.marckuku.listentime.ui.destination
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
+import io.github.marckuku.listentime.ui.components.XmSwitch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +56,7 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
  * What 我的 holds: one group per area — Content (听书/音乐/读书), General, and Data & more — rendered as clean M3
  * Expressive spliced cards on a neutral canvas. Accounts live exclusively inside 听书设置 -> 喜马拉雅账号.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsGroups(
     listenSummary: String?,
@@ -57,8 +66,8 @@ internal fun SettingsGroups(
     downloadsSummary: String?,
     versionEndLabel: String?,
     language: AppLanguage,
-    preference: ContentPreference,
-    onPreference: (ContentPreference) -> Unit,
+    preference: ContentModules,
+    onPreference: (ContentModules) -> Unit,
     onLanguage: () -> Unit,
     onDownloads: () -> Unit,
     onListen: () -> Unit,
@@ -68,9 +77,40 @@ internal fun SettingsGroups(
     onBackup: () -> Unit,
     onAbout: () -> Unit,
 ) {
+    var showModules by rememberSaveable { mutableStateOf(false) }
+    if (showModules) {
+        FloatingSheet(onDismiss = { showModules = false }, scrollable = true) {
+            FloatingSheetHeader(
+                title = stringResource(R.string.settings_content_modules),
+                supporting = stringResource(R.string.settings_content_modules_hint),
+            )
+            SplicedSettingsGroup {
+                ContentPreference.entries.forEach { module ->
+                    val checked = module in preference.enabled
+                    val canChange = !checked || preference.enabled.size > 1
+                    item { shape ->
+                        SplicedSettingsRow(
+                            shape = shape,
+                            title = stringResource(module.destination.label),
+                            icon = module.destination.icon,
+                            tone = when (module) {
+                                ContentPreference.Listen -> SettingsTone.Listen
+                                ContentPreference.Music -> SettingsTone.Music
+                                ContentPreference.Book -> SettingsTone.Book
+                            },
+                            enabled = canChange,
+                            checked = checked,
+                            onClick = { onPreference(preference.toggle(module)) },
+                            trailing = { XmSwitch(checked, onCheckedChange = null, enabled = canChange) },
+                        )
+                    }
+                }
+            }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(XmLayout.SectionGap)) {
         SplicedSettingsGroup(R.string.settings_content_section) {
-            item { shape ->
+            if (ContentPreference.Listen in preference.enabled) item { shape ->
                 SplicedSettingsRow(
                     shape = shape,
                     title = stringResource(R.string.settings_listen_settings),
@@ -81,7 +121,7 @@ internal fun SettingsGroups(
                     onClick = onListen,
                 )
             }
-            item { shape ->
+            if (ContentPreference.Music in preference.enabled) item { shape ->
                 SplicedSettingsRow(
                     shape = shape,
                     title = stringResource(R.string.settings_music_settings),
@@ -92,7 +132,7 @@ internal fun SettingsGroups(
                     onClick = onMusic,
                 )
             }
-            item { shape ->
+            if (ContentPreference.Book in preference.enabled) item { shape ->
                 SplicedSettingsRow(
                     shape = shape,
                     title = stringResource(R.string.settings_book_settings),
@@ -108,11 +148,22 @@ internal fun SettingsGroups(
             item { shape ->
                 SplicedSettingsRow(
                     shape = shape,
+                    title = stringResource(R.string.settings_content_modules),
+                    icon = XmIcons.Outlined.GridView,
+                    supporting = ContentPreference.entries.filter { it in preference.enabled }
+                        .map { stringResource(it.destination.label) }.joinToString(" · "),
+                    showChevron = true,
+                    onClick = { showModules = true },
+                )
+            }
+            if (preference.enabled.size > 1) item { shape ->
+                SplicedSettingsRow(
+                    shape = shape,
                     title = stringResource(R.string.settings_content_preference),
                     icon = XmIcons.Outlined.Home,
                     tone = SettingsTone.Neutral,
                     role = null,
-                    trailing = { PreferenceChoice(preference, onPreference) },
+                    trailing = { PreferenceChoice(preference) { onPreference(preference.copy(first = it)) } },
                 )
             }
             item { shape ->
@@ -184,10 +235,11 @@ private val PreferenceCellGap = 2.dp
  * ripple so startup preference is readable and directly comparable at a glance.
  */
 @Composable
-private fun PreferenceChoice(preference: ContentPreference, onSelect: (ContentPreference) -> Unit) {
+private fun PreferenceChoice(modules: ContentModules, onSelect: (ContentPreference) -> Unit) {
     val motion = MaterialTheme.motionScheme
     val palette = rememberSettingsSplicedPalette()
-    val cells = ContentPreference.entries
+    val cells = ContentPreference.entries.filter { it in modules.enabled }
+    val preference = modules.first
     val travel = if (rememberAnimationsEnabled()) motion.fastSpatialSpec<Dp>() else snap()
     val x by animateDpAsState((PreferenceCell + PreferenceCellGap) * cells.indexOf(preference), travel, label = "preferenceThumb")
     Box(
@@ -201,13 +253,7 @@ private fun PreferenceChoice(preference: ContentPreference, onSelect: (ContentPr
         Row(horizontalArrangement = Arrangement.spacedBy(PreferenceCellGap)) {
             cells.forEach { option ->
                 val selected = option == preference
-                val label = stringResource(
-                    when (option) {
-                        ContentPreference.Listen -> R.string.tab_discover
-                        ContentPreference.Music -> R.string.tab_music
-                        ContentPreference.Book -> R.string.tab_book
-                    },
-                )
+                val label = stringResource(option.destination.label)
                 val tint by animateColorAsState(
                     if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     motion.fastEffectsSpec(), label = "preferenceIcon",
@@ -221,11 +267,7 @@ private fun PreferenceChoice(preference: ContentPreference, onSelect: (ContentPr
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        when (option) {
-                            ContentPreference.Listen -> XmIcons.Outlined.Headphones
-                            ContentPreference.Music -> XmIcons.Outlined.MusicNote
-                            ContentPreference.Book -> XmIcons.Outlined.MenuBook
-                        },
+                        option.destination.icon,
                         contentDescription = label,
                         modifier = Modifier.size(18.dp),
                         tint = tint,

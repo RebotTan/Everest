@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.settings.ContentModules
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.activity.compose.BackHandler
@@ -100,18 +101,21 @@ fun RecentScreen(
     onBack: () -> Unit,
     onPlay: (String, String, Long) -> Unit,
     onPlaySong: (SongResume) -> Unit,
+    modules: ContentModules,
 ) {
     val history by viewModel.listenHistory.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
-    var filter by rememberSaveable { mutableStateOf(RecentFilter.All) }
+    val options = RecentFilter.entries.filter { it.kind == null || modules.shows(it.kind) }
+    var chosenFilter by rememberSaveable { mutableStateOf(RecentFilter.All) }
+    val filter = chosenFilter.takeIf { it in options } ?: RecentFilter.All
     var selecting by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     val removed = stringResource(R.string.history_removed)
     val undo = stringResource(R.string.history_undo)
     val order = remember { RecentOrder() }
-    val current = history.orEmpty()
+    val current = remember(history, modules.enabled) { history.orEmpty().filter { modules.shows(it.kind) } }
     val latest = remember(current) { current.associateBy { "${it.kind.key}:${it.albumId}" } }
     val orderedKeys = remember(current) { order.of(current.map { "${it.kind.key}:${it.albumId}" }) }
     val rows = orderedKeys.mapNotNull(latest::get).filter { filter.kind == null || it.kind == filter.kind }
@@ -170,18 +174,18 @@ fun RecentScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(
+            if (modules.enabled.size > 1) Row(
                 Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxWidth().horizontalScroll(rememberScrollState())
                     .selectableGroup().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RecentFilter.entries.forEach { option ->
+                options.forEach { option ->
                     BrowsePillChip(
                         label = stringResource(option.label),
                         modifier = Modifier.semantics { this.selected = option == filter },
                         selected = option == filter,
                         onClick = {
-                            filter = option
+                            chosenFilter = option
                             endSelection()
                         },
                     )
@@ -200,7 +204,7 @@ fun RecentScreen(
                         RecentRow(
                             record,
                             playing = nowPlaying.matches(record),
-                            showKind = filter == RecentFilter.All,
+                            showKind = modules.enabled.size > 1 && filter == RecentFilter.All,
                             selecting = selecting,
                             checked = record.albumId in selected,
                             onClick = {

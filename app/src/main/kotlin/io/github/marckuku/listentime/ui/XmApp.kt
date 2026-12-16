@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.ui
 
+import io.github.marckuku.listentime.settings.ContentModules
 import io.github.marckuku.listentime.core.media.MusicPlaySource
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.media.SongResume
@@ -80,7 +81,6 @@ import io.github.marckuku.listentime.music.PluginsViewModel
 import io.github.marckuku.listentime.ui.components.ImportSheetSheet
 import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.settings.AppLanguage
-import io.github.marckuku.listentime.settings.ContentPreference
 import io.github.marckuku.listentime.settings.ThemeColors
 import io.github.marckuku.listentime.settings.ThemeMode
 import io.github.marckuku.listentime.settings.setAppLanguage
@@ -112,8 +112,12 @@ fun XmApp(requestPlayer: Boolean = false, consumeRequest: () -> Unit = {}) {
         application.contentPreference.lastTab()?.let { name -> Destination.entries.firstOrNull { it.name == name } }
             ?: tabs(preference).first()
     }
-    var selected by rememberSaveable { mutableStateOf(start) }
-    LaunchedEffect(selected) { application.contentPreference.setLastTab(selected.name) }
+    var lastSelected by rememberSaveable { mutableStateOf(start) }
+    val selected = lastSelected.takeIf { it in tabs(preference) } ?: preference.first.destination
+    LaunchedEffect(selected, lastSelected) {
+        lastSelected = selected
+        application.contentPreference.setLastTab(selected.name)
+    }
     // Album and anchor pages live as long as their route is on the stack.
     val routeStores: RouteStores = viewModel()
     val albumPage: @Composable (AppRoute.AlbumPage) -> AlbumViewModel = { route ->
@@ -160,7 +164,7 @@ fun XmApp(requestPlayer: Boolean = false, consumeRequest: () -> Unit = {}) {
         io.github.marckuku.listentime.ui.components.LocalMusicLibrary provides application.musicLibrary,
         io.github.marckuku.listentime.ui.components.LocalSongDownloads provides songDownloads,
     ) { XmAppContent(
-        selected, { selected = it }, accounts, discover, search, allAlbums, categories, categoryAlbums, rankings, albumPage,
+        selected, { lastSelected = it }, accounts, discover, search, allAlbums, categories, categoryAlbums, rankings, albumPage,
         anchorPage = anchorPage, onRoutePopped = routeStores::remove, playback = application.playback, library = library, downloads = downloads, downloadActions = application.downloadActions,
         transcript = application.transcript, speech = application.speech, transcriptCoordinator = application.autoTranscript,
         libraryActions = application.libraryActions, comments = application.commentActions,
@@ -208,8 +212,8 @@ internal fun XmAppContent(
     musicSearch: MusicSearchViewModel? = null,
     musicPlayer: MusicPlayerDeps? = null,
     updates: UpdateService? = null,
-    contentPreference: ContentPreference = ContentPreference.Listen,
-    onContentPreference: (ContentPreference) -> Unit = {},
+    contentPreference: ContentModules = ContentModules(),
+    onContentPreference: (ContentModules) -> Unit = {},
     arbiter: PlaybackArbiter? = null,
     readAloud: BookReadAloudController? = null,
     requestPlayer: Boolean = false,
@@ -373,7 +377,7 @@ internal fun XmAppContent(
         if (library != null) {
             LibraryScreen(
                 library, musicPlayer?.library, accountState.hasAccounts, nowPlaying, libraryLinks,
-                musicFirst = contentPreference == ContentPreference.Music,
+                modules = contentPreference,
             )
         }
     }
@@ -582,6 +586,7 @@ internal fun XmAppContent(
                                     library, music.library, nowPlaying, { navigator.pop() }, ::openAlbum,
                                     onOpenSheet = { navigator.push(AppRoute.LocalSheet(it)) },
                                     onOpenStarred = { openMusic(MusicDetailKind.Sheet, it) },
+                                    modules = contentPreference,
                                     onPlayEpisode = ::playSaved,
                                     onPlaySong = ::playSong,
                                     onPlay = { music.playback.playNow(it, MusicPlaySource(MusicPlaySource.Type.Single)) },
@@ -592,7 +597,7 @@ internal fun XmAppContent(
                     }
                     entry<AppRoute.Recent> {
                         Surface(Modifier.fillMaxSize()) {
-                            if (library != null) RecentScreen(library, nowPlaying, { navigator.pop() }, ::playSaved, ::playSong)
+                            if (library != null) RecentScreen(library, nowPlaying, { navigator.pop() }, ::playSaved, ::playSong, contentPreference)
                         }
                     }
                     entry<AppRoute.LibraryPage> { route ->
@@ -912,7 +917,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
     onBookSettings: () -> Unit = {},
     onBackup: () -> Unit = {},
     onAbout: () -> Unit = {},
-    contentPreference: ContentPreference = ContentPreference.Listen, onContentPreference: (ContentPreference) -> Unit = {},
+    contentPreference: ContentModules = ContentModules(), onContentPreference: (ContentModules) -> Unit = {},
     libraryTab: (@Composable () -> Unit)? = null,
     bookManager: BookManager? = null,
     updates: UpdateService? = null,

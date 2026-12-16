@@ -584,9 +584,12 @@ private fun BookTtsManagerBody(
                     stringResource(R.string.book_tts_engine_system),
                 ),
             )
+            // Both engines share one viewport. A lazy page entering or leaving composition must
+            // not change the sheet anchor. The parent still constrains height above the keyboard.
+            val viewport = if (httpSources.size >= 5) 440.dp else 320.dp
             SettlingPager(
                 state = sheetPager,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                modifier = Modifier.fillMaxWidth().height(viewport),
                 verticalAlignment = Alignment.Top,
             ) { page ->
                 if (page == 0) {

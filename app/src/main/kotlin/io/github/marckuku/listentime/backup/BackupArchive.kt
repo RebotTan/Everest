@@ -1,5 +1,6 @@
 package io.github.marckuku.listentime.backup
 
+import io.github.marckuku.listentime.settings.ContentModules
 import io.github.marckuku.listentime.core.account.AccountSnapshot
 import io.github.marckuku.listentime.core.account.AccountSnapshotCodec
 import io.github.marckuku.listentime.core.download.DownloadTask
@@ -72,7 +73,7 @@ data class BackupPreview(
 /** Settings portion stored in `setting.json`. Never carries credentials or tokens. */
 data class BackupSettingsPayload(
     val appearance: AppearanceState?,
-    val contentPreference: ContentPreference?,
+    val contentPreference: ContentModules?,
     val autoCheckUpdates: Boolean?,
     val musicPlayQuality: MusicQuality?,
     val musicDownloadQuality: MusicQuality?,
@@ -287,7 +288,10 @@ object BackupArchive {
                 put("dynamicColor", appearance.dynamicColor)
             }
         }
-        s.contentPreference?.let { put("contentPreference", it.name) }
+        s.contentPreference?.let { modules ->
+            put("contentPreference", modules.first.name)
+            putJsonArray("enabledContent") { modules.enabled.forEach { add(JsonPrimitive(it.name)) } }
+        }
         s.autoCheckUpdates?.let { put("autoCheckUpdates", it) }
         if (s.musicPlayQuality != null || s.musicDownloadQuality != null) {
             putJsonObject("musicQuality") {
@@ -359,7 +363,11 @@ object BackupArchive {
         }
         return BackupSettingsPayload(
             appearance = appearance,
-            contentPreference = preference,
+            contentPreference = preference?.let {
+                ContentModules.restore(it, (root["enabledContent"] as? JsonArray)?.mapNotNull { value ->
+                    (value as? JsonPrimitive)?.contentOrNull
+                })
+            },
             autoCheckUpdates = autoCheck,
             musicPlayQuality = playQ,
             musicDownloadQuality = dlQ,
