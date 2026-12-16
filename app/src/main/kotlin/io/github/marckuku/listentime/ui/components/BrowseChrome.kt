@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -113,6 +115,77 @@ internal fun TopGlassIconButton(
                 tint = animatedTint,
             )
         }
+    }
+}
+
+/**
+ * Grouped static Liquid Glass pill for top bars that hold 2–3 secondary actions (e.g. Bookshelf & Subscriptions),
+ * matching [TopGlassIconButton]'s material without scattering separate circular bubbles across the header.
+ */
+@Composable
+internal fun TopGlassActionCapsule(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val palette = rememberSettingsSplicedPalette()
+    val scheme = MaterialTheme.colorScheme
+    val isOled = palette.isDark && scheme.background == Color.Black
+    val glassBrush = if (palette.isDark) {
+        val base = if (isOled) Color(0xFF1A1D24) else Color(0xFF232730)
+        Brush.verticalGradient(listOf(base.copy(alpha = 0.92f), base.copy(alpha = 0.78f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFF6F7F9).copy(alpha = 0.84f)))
+    }
+    val edgeBrush = if (palette.isDark) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.White, scheme.outlineVariant.copy(alpha = 0.45f)))
+    }
+    Box(
+        modifier = modifier.heightIn(min = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(38.dp)
+                .shadow(
+                    elevation = if (palette.isDark) 6.dp else 4.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.12f),
+                )
+                .clip(CircleShape)
+                .background(glassBrush)
+                .border(0.6.dp, edgeBrush, CircleShape)
+                .padding(horizontal = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(1.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun TopGlassCapsuleAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    val animatedTint = animateUiColor(tint, "topGlassCapsuleTint")
+    Box(
+        modifier = modifier
+            .size(width = 36.dp, height = 34.dp)
+            .pressable(onClick = onClick, role = Role.Button, onClickLabel = contentDescription),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(19.dp),
+            tint = animatedTint,
+        )
     }
 }
 

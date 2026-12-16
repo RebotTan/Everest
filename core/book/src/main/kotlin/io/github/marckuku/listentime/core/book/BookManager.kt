@@ -44,7 +44,13 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
+import io.github.marckuku.listentime.core.book.local.LocalBookStore
+import io.github.marckuku.listentime.core.book.local.LocalEpubParser
+import io.github.marckuku.listentime.core.book.local.LocalImportResult
+import io.github.marckuku.listentime.core.book.local.LocalTxtParser
+import io.github.marckuku.listentime.core.book.local.LocalTxtTocRules
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 
 data class SearchProgress(
@@ -74,6 +80,7 @@ class BookManager(rootDir: File) {
     val sourceStore = BookSourceStore(bookDir)
     val shelfStore = BookshelfStore(bookDir)
     val covers = BookCoverStore(bookDir)
+    val localStore = LocalBookStore(bookDir)
     val chapterCache = ChapterCache(bookDir)
     val replaceRules = io.github.marckuku.listentime.core.book.store.ReplaceRuleStore(bookDir)
     val contentProcessor = BookContentProcessor(replaceRules)
@@ -102,32 +109,221 @@ class BookManager(rootDir: File) {
     fun peekChapters(bookUrl: String): List<BookChapter> = shelfStore.peekChapters(bookUrl)
 
     fun peekChapterContent(bookUrl: String, chapter: BookChapter): String? =
-        chapterCache.peekMemory(bookUrl, chapter)
+        if (bookUrl.startsWith("local://")) localStore.peekMemory(bookUrl, chapter)
+        else chapterCache.peekMemory(bookUrl, chapter)
 
     /** Reads cached chapter text from memory or local disk without network I/O so cached chapters never show a spinner. */
-    fun readCachedChapterContent(bookUrl: String, chapter: BookChapter): String? =
-        chapterCache.read(bookUrl, chapter)
+    fun readCachedChapterContent(bookUrl: String, chapter: BookChapter): String? {
+        if (bookUrl.startsWith("local://")) {
+            val book = shelfStore.find(bookUrl) ?: return null
+            return localStore.readChapter(book, chapter)
+        }
+        return chapterCache.read(bookUrl, chapter)
+    }
 
     /** Reads TOC + current and adjacent cached chapters into memory so opening and turning chapters are instant. */
     fun warmCacheSync(book: Book, chapterIndex: Int = -1) {
         val chapters = shelfStore.readChapters(book.bookUrl)
         if (chapters.isEmpty()) return
         val idx = (if (chapterIndex >= 0) chapterIndex else book.durChapterIndex).coerceIn(0, chapters.lastIndex)
-        chapterCache.read(book.bookUrl, chapters[idx])
+        readCachedChapterContent(book.bookUrl, chapters[idx])
         // Also warm previous and next readable chapters from disk so cross-chapter turns animate with zero spinner.
         var prev = idx - 1
         while (prev >= 0 && chapters[prev].isVolume) prev--
-        if (prev >= 0) chapterCache.read(book.bookUrl, chapters[prev])
+        if (prev >= 0) readCachedChapterContent(book.bookUrl, chapters[prev])
         var next = idx + 1
         while (next <= chapters.lastIndex && chapters[next].isVolume) next++
-        if (next <= chapters.lastIndex) chapterCache.read(book.bookUrl, chapters[next])
+        if (next <= chapters.lastIndex) readCachedChapterContent(book.bookUrl, chapters[next])
     }
 
-    fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> =
-        chapterCache.cachedIndices(bookUrl, chapters)
+    fun cachedChapterIndices(bookUrl: String, chapters: List<BookChapter>): Set<Int> {
+        if (bookUrl.startsWith("local://")) {
+            return chapters.asSequence().filterNot { it.isVolume }.mapTo(HashSet()) { it.index }
+        }
+        return chapterCache.cachedIndices(bookUrl, chapters)
+    }
 
     fun triggerPrefetch(book: Book, currentIndex: Int, chapters: List<BookChapter>) {
+        if (book.isLocal) return
         prefetchAhead(book, currentIndex, chapters)
+    }
+
+    /** Imports a local TXT or EPUB stream into app-private storage, parses its TOC and adds it to the shelf. */
+    suspend fun importLocalBook(
+        input: InputStream,
+        displayName: String,
+        mimeType: String? = null,
+        prefaceTitle: String = "Preface",
+        partTitle: (Int) -> String = { index -> "Part $index" },
+    ): Result<LocalImportResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (file, format) = localStore.copyFromStream(input, displayName, mimeType)
+            val bookUrl = localStore.bookUrlFor(file.name)
+            shelfStore.find(bookUrl)?.let { existing ->
+                val chapters = shelfStore.readChapters(bookUrl).ifEmpty {
+                    parseLocalChapters(existing, file, prefaceTitle, partTitle).also { parsed ->
+                        if (parsed.isNotEmpty()) shelfStore.writeChapters(bookUrl, parsed)
+                    }
+                }
+                return@runCatching LocalImportResult(existing, chapters, alreadyOnShelf = true)
+            }
+
+            val (fileTitle, fileAuthor) = LocalTxtParser.parseFileNameMeta(displayName)
+            val now = System.currentTimeMillis()
+            val (book, chapters) = if (format == Book.LOCAL_FORMAT_EPUB) {
+                val parsed = LocalEpubParser.parse(file, bookUrl, partTitle)
+                if (parsed.chapters.isEmpty()) error("Empty EPUB")
+                val coverPath = parsed.metadata.coverBytes?.let { bytes ->
+                    localStore.saveExtractedCover(file.nameWithoutExtension, bytes, parsed.metadata.coverExtension ?: "jpg")
+                }
+                val b = Book(
+                    bookUrl = bookUrl,
+                    origin = Book.LOCAL_ORIGIN,
+                    originName = Book.LOCAL_FORMAT_EPUB,
+                    name = parsed.metadata.title?.takeIf { it.isNotBlank() } ?: fileTitle,
+                    author = parsed.metadata.author?.takeIf { it.isNotBlank() } ?: fileAuthor,
+                    coverUrl = coverPath,
+                    intro = parsed.metadata.intro,
+                    latestChapterTitle = parsed.chapters.lastOrNull()?.title,
+                    totalChapterNum = parsed.chapters.size,
+                    addedAt = now,
+                    lastOpenedAt = now,
+                ).apply {
+                    putVariable(Book.VAR_LOCAL_FORMAT, Book.LOCAL_FORMAT_EPUB)
+                    putVariable(Book.VAR_LOCAL_FILE, file.name)
+                }
+                b to parsed.chapters
+            } else {
+                val parsed = LocalTxtParser.parseChapters(
+                    file = file,
+                    bookUrl = bookUrl,
+                    ruleId = LocalTxtTocRules.AUTO_ID,
+                    prefaceTitle = prefaceTitle,
+                    partTitle = partTitle,
+                )
+                if (parsed.chapters.isEmpty()) error("Empty TXT")
+                val b = Book(
+                    bookUrl = bookUrl,
+                    origin = Book.LOCAL_ORIGIN,
+                    originName = Book.LOCAL_FORMAT_TXT,
+                    name = fileTitle,
+                    author = fileAuthor,
+                    wordCount = formatWordCount(parsed.charCount),
+                    latestChapterTitle = parsed.chapters.lastOrNull()?.title,
+                    totalChapterNum = parsed.chapters.size,
+                    addedAt = now,
+                    lastOpenedAt = now,
+                ).apply {
+                    putVariable(Book.VAR_LOCAL_FORMAT, Book.LOCAL_FORMAT_TXT)
+                    putVariable(Book.VAR_LOCAL_FILE, file.name)
+                    putVariable(Book.VAR_LOCAL_CHARSET, parsed.charsetName)
+                    putVariable(Book.VAR_LOCAL_TOC_RULE, parsed.resolvedRuleId)
+                }
+                b to parsed.chapters
+            }
+
+            shelfStore.writeChapters(book.bookUrl, chapters)
+            shelfStore.save(book)
+            LocalImportResult(book, chapters, alreadyOnShelf = false)
+        }
+    }
+
+    /** Re-splits a local TXT book with [ruleId]/[customRegex] (or re-parses EPUB TOC) while preserving progress. */
+    suspend fun resplitLocalBook(
+        book: Book,
+        ruleId: String = book.localTocRuleId,
+        customRegex: String? = null,
+        prefaceTitle: String = "Preface",
+        partTitle: (Int) -> String = { index -> "Part $index" },
+    ): Result<Pair<Book, List<BookChapter>>> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(book.isLocal) { "Not a local book" }
+            val file = localStore.fileFor(book) ?: error("Local book file missing")
+            val oldChapters = shelfStore.readChapters(book.bookUrl)
+            val oldChapter = oldChapters.getOrNull(book.durChapterIndex)
+            val oldByteOffset = oldChapter?.url?.let(LocalTxtParser::parseRange)?.first
+
+            val updatedBook = book.snapshot()
+            val newChapters = if (book.localFormat == Book.LOCAL_FORMAT_EPUB) {
+                val parsed = LocalEpubParser.parse(file, book.bookUrl, partTitle)
+                if (parsed.chapters.isEmpty()) error("Empty EPUB")
+                parsed.chapters
+            } else {
+                val parsed = LocalTxtParser.parseChapters(
+                    file = file,
+                    bookUrl = book.bookUrl,
+                    charsetName = book.localCharset,
+                    ruleId = ruleId,
+                    customRegex = customRegex,
+                    prefaceTitle = prefaceTitle,
+                    partTitle = partTitle,
+                )
+                if (parsed.chapters.isEmpty()) error("Empty TXT")
+                updatedBook.putVariable(Book.VAR_LOCAL_CHARSET, parsed.charsetName)
+                updatedBook.putVariable(Book.VAR_LOCAL_TOC_RULE, ruleId)
+                if (ruleId == LocalTxtTocRules.CUSTOM_ID && !customRegex.isNullOrBlank()) {
+                    updatedBook.putVariable(Book.VAR_LOCAL_TOC_CUSTOM, customRegex.trim())
+                }
+                updatedBook.wordCount = formatWordCount(parsed.charCount)
+                parsed.chapters
+            }
+
+            val mappedIndex = if (oldByteOffset != null && book.localFormat == Book.LOCAL_FORMAT_TXT) {
+                newChapters.indexOfLast { ch ->
+                    !ch.isVolume && (LocalTxtParser.parseRange(ch.url)?.first ?: Long.MAX_VALUE) <= oldByteOffset
+                }.takeIf { it >= 0 } ?: 0
+            } else {
+                matchChapterIndex(newChapters, oldChapter?.title ?: book.durChapterTitle, book.durChapterIndex)
+            }
+
+            val finalBook = updatedBook.copy(
+                totalChapterNum = newChapters.size,
+                latestChapterTitle = newChapters.lastOrNull()?.title ?: updatedBook.latestChapterTitle,
+                durChapterIndex = mappedIndex,
+                durChapterPos = if (mappedIndex == book.durChapterIndex) book.durChapterPos else 0,
+                durChapterTitle = newChapters.getOrNull(mappedIndex)?.title,
+            )
+            localStore.clearMemory(book.bookUrl)
+            shelfStore.writeChapters(finalBook.bookUrl, newChapters)
+            if (shelfStore.isOnShelf(finalBook.bookUrl)) {
+                shelfStore.save(finalBook)
+            }
+            finalBook to newChapters
+        }
+    }
+
+    suspend fun previewLocalTxtRules(book: Book): Map<String, Int> = withContext(Dispatchers.IO) {
+        if (!book.isLocal || book.localFormat != Book.LOCAL_FORMAT_TXT) return@withContext emptyMap()
+        val file = localStore.fileFor(book) ?: return@withContext emptyMap()
+        runCatching { LocalTxtParser.previewRuleCounts(file, book.localCharset) }.getOrDefault(emptyMap())
+    }
+
+    private fun parseLocalChapters(
+        book: Book,
+        file: File,
+        prefaceTitle: String = "Preface",
+        partTitle: (Int) -> String = { index -> "Part $index" },
+    ): List<BookChapter> = if (book.localFormat == Book.LOCAL_FORMAT_EPUB) {
+        LocalEpubParser.parse(file, book.bookUrl, partTitle).chapters
+    } else {
+        LocalTxtParser.parseChapters(
+            file = file,
+            bookUrl = book.bookUrl,
+            charsetName = book.localCharset,
+            ruleId = book.localTocRuleId,
+            customRegex = book.localCustomTocRegex.takeIf { it.isNotBlank() },
+            prefaceTitle = prefaceTitle,
+            partTitle = partTitle,
+        ).chapters
+    }
+
+    private fun formatWordCount(chars: Int): String? {
+        if (chars <= 0) return null
+        return if (chars >= 10_000) {
+            String.format(java.util.Locale.US, "%.1fW", chars / 10_000f)
+        } else {
+            chars.toString()
+        }
     }
 
     fun importSourcesFromText(rawJson: String): BookSourceImportResult {
@@ -306,6 +502,7 @@ class BookManager(rootDir: File) {
     }
 
     suspend fun loadBookInfo(book: Book): Result<Book> = withContext(Dispatchers.IO) {
+        if (book.isLocal) return@withContext Result.success(shelfStore.find(book.bookUrl) ?: book)
         val source = sourceStore.get(book.origin)
             ?: return@withContext Result.failure(IllegalStateException("Book source not found"))
         runCatching {
@@ -322,6 +519,24 @@ class BookManager(rootDir: File) {
             if (!forceRefresh) {
                 val cached = shelfStore.readChapters(book.bookUrl)
                 if (cached.isNotEmpty()) return@withContext Result.success(cached)
+            }
+            if (book.isLocal) {
+                return@withContext runCatching {
+                    val file = localStore.fileFor(book) ?: error("Local book file missing")
+                    val chapters = parseLocalChapters(book, file)
+                    if (chapters.isNotEmpty()) {
+                        shelfStore.writeChapters(book.bookUrl, chapters)
+                        if (shelfStore.isOnShelf(book.bookUrl)) {
+                            shelfStore.save(
+                                book.copy(
+                                    totalChapterNum = chapters.size,
+                                    latestChapterTitle = chapters.lastOrNull()?.title ?: book.latestChapterTitle,
+                                ),
+                            )
+                        }
+                    }
+                    chapters
+                }
             }
             val source = sourceStore.get(book.origin)
                 ?: return@withContext Result.failure(IllegalStateException("Book source not found"))
@@ -352,6 +567,12 @@ class BookManager(rootDir: File) {
         chapters: List<BookChapter>,
         forceRefresh: Boolean = false,
     ): Result<String> = withContext(Dispatchers.IO) {
+        if (book.isLocal) {
+            if (forceRefresh) localStore.clearMemory(book.bookUrl)
+            return@withContext runCatching {
+                localStore.readChapter(book, chapter) ?: error("Local chapter unreadable")
+            }
+        }
         if (!forceRefresh) {
             chapterCache.read(book.bookUrl, chapter)?.let { cached ->
                 prefetchAhead(book, chapter.index, chapters)
@@ -372,6 +593,7 @@ class BookManager(rootDir: File) {
     }
 
     private fun prefetchAhead(book: Book, currentIndex: Int, chapters: List<BookChapter>) {
+        if (book.isLocal) return
         val count = readerSettings.value.prefetchChapterCount.coerceIn(0, 50)
         if (count <= 0) return
         val source = sourceStore.get(book.origin) ?: return
@@ -573,8 +795,12 @@ class BookManager(rootDir: File) {
         urls.forEach(cacheDownloader::clear)
         shelfStore.removeAll(urls)
         urls.forEach(chapterCache::clearBook)
-        val remaining = shelfStore.books.value.mapTo(hashSetOf()) { normalizeBookKey(it.name, it.author) }
+        val remainingBooks = shelfStore.books.value
+        val remaining = remainingBooks.mapTo(hashSetOf()) { normalizeBookKey(it.name, it.author) }
         removed.forEach { book ->
+            if (book.isLocal) {
+                localStore.deleteLocalAssets(book, remainingBooks)
+            }
             if (normalizeBookKey(book.name, book.author) !in remaining) {
                 shelfStore.clearOrigins(book.name, book.author)
             }

@@ -31,8 +31,44 @@ import kotlinx.coroutines.*
 
 private enum class FeedView { SOURCES, FAVORITES, HISTORY }
 
+internal class SubscriptionsChromeState {
+    var openUrl by mutableStateOf<String?>(null)
+    var favorites by mutableStateOf(false)
+    var history by mutableStateOf(false)
+    var adding by mutableStateOf(false)
+
+    val inSubView: Boolean get() = openUrl != null || favorites || history
+
+    fun openFavorites() {
+        openUrl = null
+        history = false
+        favorites = true
+    }
+
+    fun openHistory() {
+        openUrl = null
+        favorites = false
+        history = true
+    }
+
+    fun openImport() {
+        adding = true
+    }
+
+    fun back() {
+        when {
+            openUrl != null -> openUrl = null
+            favorites -> favorites = false
+            history -> history = false
+        }
+    }
+}
+
 @Composable
-internal fun Subscriptions(manager: BookManager) {
+internal fun Subscriptions(
+    manager: BookManager,
+    chrome: SubscriptionsChromeState = remember { SubscriptionsChromeState() },
+) {
     val store = manager.subscriptions
     val feeds by store.feeds.collectAsStateWithLifecycle()
     val records by store.reading.collectAsStateWithLifecycle()
@@ -47,21 +83,23 @@ internal fun Subscriptions(manager: BookManager) {
         }
     }
     val context = LocalContext.current
-    var view by rememberSaveable { mutableStateOf(FeedView.SOURCES) }
-    var openUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    val source = feeds.find { it.sourceUrl == openUrl }
+    val view = when {
+        chrome.favorites -> FeedView.FAVORITES
+        chrome.history -> FeedView.HISTORY
+        else -> FeedView.SOURCES
+    }
+    val source = feeds.find { it.sourceUrl == chrome.openUrl }
     val sourceList = rememberLazyListState()
     val focus = LocalFocusManager.current
     var article by remember { mutableStateOf<RssArticle?>(null) }
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<RssSource?>(null) }
-    var adding by rememberSaveable { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var request by remember { mutableStateOf<ImportRequest?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            adding = false
+            chrome.adding = false
             request = ImportRequest {
                 val raw = context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
                 SourceLink.parse(raw.trim()) ?: SourceLink(SourceKind.RSS, raw)
@@ -80,34 +118,28 @@ internal fun Subscriptions(manager: BookManager) {
     }
     val bottom = LocalDockHeight.current + 16.dp
     BackHandler(source != null || view != FeedView.SOURCES) {
-        if (source != null) openUrl = null else view = FeedView.SOURCES
+        chrome.back()
     }
     Column(Modifier.fillMaxSize()) {
         if (source != null) {
-            key(source) { FeedArticles(source, bottom, records.history, ::read) { openUrl = null } }
+            key(source) { FeedArticles(source, bottom, records.history, ::read) { chrome.openUrl = null } }
         } else {
-            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (view != FeedView.SOURCES) IconButton({ view = FeedView.SOURCES }) {
-                    Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back))
-                }
-                Text(stringResource(when (view) {
-                    FeedView.SOURCES -> R.string.rss_sources
-                    FeedView.FAVORITES -> R.string.player_favorite
-                    FeedView.HISTORY -> R.string.rss_history
-                }), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (view == FeedView.SOURCES) {
-                    IconButton({ view = FeedView.FAVORITES }) {
-                        Icon(XmIcons.Outlined.Star, stringResource(R.string.player_favorite))
-                    }
-                    IconButton({ view = FeedView.HISTORY }) {
-                        Icon(XmIcons.Outlined.History, stringResource(R.string.rss_history))
-                    }
-                    TopGlassIconButton(XmIcons.Outlined.Add, stringResource(R.string.rss_import), { adding = true })
-                }
-            }
             if (view != FeedView.SOURCES) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TopGlassIconButton(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back), chrome::back)
+                    Text(
+                        stringResource(if (view == FeedView.FAVORITES) R.string.player_favorite else R.string.rss_history),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 val rows = if (view == FeedView.FAVORITES) records.favorites else records.history
                 if (rows.isEmpty()) FeedMessage(R.string.rss_empty)
                 else LazyColumn(contentPadding = PaddingValues(bottom = bottom)) {
@@ -118,12 +150,12 @@ internal fun Subscriptions(manager: BookManager) {
                 }
             } else if (feeds.isEmpty()) {
                 EmptyState(text = stringResource(R.string.rss_no_sources), icon = XmIcons.Outlined.Link,
-                    actionLabel = stringResource(R.string.rss_import), onAction = { adding = true }, modifier = Modifier.weight(1f))
+                    actionLabel = stringResource(R.string.rss_import), onAction = { chrome.adding = true }, modifier = Modifier.weight(1f))
             } else {
                 val groups = remember(feeds) { feeds.flatMap { it.groups() }.distinct() }
                 LaunchedEffect(groups) { if (group !in groups) group = null }
                 XmTextField(
-                    query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+                    query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 2.dp),
                     placeholder = stringResource(R.string.rss_search_sources),
                     leadingIcon = XmIcons.Outlined.Search,
                     trailingIcon = if (query.isEmpty()) null else ({
@@ -156,7 +188,7 @@ internal fun Subscriptions(manager: BookManager) {
                         if (index > 0) MediaHairlineDivider(startIndent = XmLayout.PagePadding + 48.dp)
                         FeedRow(
                             feed,
-                            onOpen = { focus.clearFocus(); openUrl = feed.sourceUrl },
+                            onOpen = { focus.clearFocus(); chrome.openUrl = feed.sourceUrl },
                             onManage = { focus.clearFocus(); editing = feed },
                         )
                     }
@@ -164,14 +196,14 @@ internal fun Subscriptions(manager: BookManager) {
             }
         }
     }
-    if (adding) BookPanelSheet({ adding = false }, scrollable = true) {
+    if (chrome.adding) BookPanelSheet({ chrome.adding = false }, scrollable = true) {
         BookSheetHeader(stringResource(R.string.rss_import))
         XmTextField(draft, { draft = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.rss_hint),
             minLines = 2, maxLines = 5, autoCorrect = false)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsPillButton(stringResource(R.string.book_sources_import_file), { picker.launch(arrayOf("*/*")) }, Modifier.weight(1f))
             SettingsPillButton(stringResource(R.string.library_sheet_import), {
-                adding = false
+                chrome.adding = false
                 request = ImportRequest(draft, SourceKind.RSS)
             }, Modifier.weight(1f), enabled = draft.isNotBlank(), primary = true)
         }
@@ -309,11 +341,15 @@ private fun FeedArticles(
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back) { Icon(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back)) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 11.dp, end = 11.dp, top = 4.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TopGlassIconButton(XmIcons.Outlined.ArrowBack, stringResource(R.string.action_back), back)
         Text(source.sourceName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleLarge)
-        IconButton({ refresh++ }) { Icon(XmIcons.Outlined.Refresh, stringResource(R.string.rss_refresh)) }
+            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        TopGlassIconButton(XmIcons.Outlined.Refresh, stringResource(R.string.rss_refresh), { refresh++ })
     }
     if (failed) { FeedMessage(R.string.rss_error); return }
     if (categories.isEmpty()) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }

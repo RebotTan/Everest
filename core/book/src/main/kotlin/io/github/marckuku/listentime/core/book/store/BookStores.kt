@@ -20,7 +20,10 @@ import java.util.concurrent.Executors
 
 internal fun localBookCover(root: File, path: String): File? {
     val file = File(path)
-    return file.takeIf { it.parentFile == File(root, "covers") && it.extension == "jpg" }
+    return file.takeIf {
+        it.parentFile == File(root, "covers") &&
+            it.extension.lowercase() in setOf("jpg", "png", "webp")
+    }
 }
 
 internal fun atomicWrite(target: File, text: String) {

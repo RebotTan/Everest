@@ -6,6 +6,7 @@ import io.github.marckuku.listentime.ui.screens.SourceImportSheet
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import io.github.marckuku.listentime.core.media.OpenPlayerAction
 import androidx.compose.runtime.mutableStateOf
 import android.content.pm.PackageManager
@@ -44,9 +45,28 @@ class MainActivity : AppCompatActivity() {
 
     private val pendingImport = mutableStateOf<ImportRequest?>(null)
 
+    private val pendingBookUri = mutableStateOf<Uri?>(null)
+
     private fun handleImport(intent: Intent) {
-        if (intent.action == Intent.ACTION_VIEW) {
-            SourceLink.parse(intent.dataString.orEmpty())?.let { pendingImport.value = ImportRequest(it) }
+        if (intent.action != Intent.ACTION_VIEW) return
+        val link = SourceLink.parse(intent.dataString.orEmpty())
+        if (link != null) {
+            pendingImport.value = ImportRequest(link)
+            return
+        }
+        val uri = intent.data ?: return
+        val scheme = uri.scheme?.lowercase()
+        if (scheme == "content" || scheme == "file") {
+            val mime = intent.type?.lowercase().orEmpty()
+            val path = uri.path?.lowercase().orEmpty()
+            val looksBook = mime == "application/epub+zip" ||
+                mime.startsWith("text/") ||
+                path.endsWith(".epub") ||
+                path.endsWith(".txt") ||
+                mime == "application/octet-stream"
+            if (looksBook) {
+                pendingBookUri.value = uri
+            }
         }
     }
 
@@ -98,7 +118,12 @@ class MainActivity : AppCompatActivity() {
                 dynamicColor = appearance.dynamicColor,
                 textScale = appearance.textScale,
             ) {
-                XmApp(openPlayer.value) { openPlayer.value = false }
+                XmApp(
+                    requestPlayer = openPlayer.value,
+                    consumeRequest = { openPlayer.value = false },
+                    pendingLocalBook = pendingBookUri.value,
+                    consumeLocalBook = { pendingBookUri.value = null },
+                )
                 pendingImport.value?.let { request ->
                     SourceImportSheet((application as XmApplication).books, request) { pendingImport.value = null }
                 }

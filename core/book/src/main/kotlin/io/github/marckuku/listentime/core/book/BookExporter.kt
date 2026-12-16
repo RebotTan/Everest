@@ -63,19 +63,21 @@ object BookExporter {
         chapterCache: ChapterCache,
         format: BookExportFormat,
         outputStream: OutputStream,
+        chapterReader: ((BookChapter) -> String?)? = null,
         transform: (suspend (BookChapter, String) -> ProcessedChapter)? = null,
         onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> },
     ): BookExportResult = withContext(Dispatchers.IO) {
+        val readChapter = chapterReader ?: { chapter -> chapterCache.read(book.bookUrl, chapter) }
         when (format) {
-            BookExportFormat.Txt -> exportTxt(book, chapters, chapterCache, outputStream, transform, onProgress)
-            BookExportFormat.Epub -> exportEpub(book, chapters, chapterCache, outputStream, transform, onProgress)
+            BookExportFormat.Txt -> exportTxt(book, chapters, readChapter, outputStream, transform, onProgress)
+            BookExportFormat.Epub -> exportEpub(book, chapters, chapterCache, readChapter, outputStream, transform, onProgress)
         }
     }
 
     private suspend fun exportTxt(
         book: Book,
         chapters: List<BookChapter>,
-        chapterCache: ChapterCache,
+        readChapter: (BookChapter) -> String?,
         outputStream: OutputStream,
         transform: (suspend (BookChapter, String) -> ProcessedChapter)?,
         onProgress: (Int, Int) -> Unit,
@@ -107,7 +109,7 @@ object BookExporter {
                     continue
                 }
                 processed++
-                val raw = chapterCache.read(book.bookUrl, chapter)
+                val raw = readChapter(chapter)
                 val result = if (raw.isNullOrBlank()) null else transform?.invoke(chapter, raw)
                 val body = result?.text ?: raw
                 if (body.isNullOrBlank()) {
@@ -150,6 +152,7 @@ object BookExporter {
         book: Book,
         chapters: List<BookChapter>,
         chapterCache: ChapterCache,
+        readChapter: (BookChapter) -> String?,
         outputStream: OutputStream,
         transform: (suspend (BookChapter, String) -> ProcessedChapter)?,
         onProgress: (Int, Int) -> Unit,
@@ -236,7 +239,7 @@ object BookExporter {
                     continue
                 }
                 processed++
-                val raw = chapterCache.read(book.bookUrl, chapter)
+                val raw = readChapter(chapter)
                 val result = if (raw.isNullOrBlank()) null else transform?.invoke(chapter, raw)
                 val body = result?.text ?: raw
                 if (body.isNullOrBlank()) {
@@ -373,7 +376,9 @@ object BookExporter {
         coverUrl?.let(cache::localCover)?.let { file ->
             return runCatching {
                 if (file.length() !in 32L..MaxCoverBytes.toLong()) return null
-                CoverAsset(file.readBytes(), "jpg", "image/jpeg")
+                val bytes = file.readBytes()
+                val (ext, mime) = detectImageType(bytes) ?: ("jpg" to "image/jpeg")
+                CoverAsset(bytes, ext, mime)
             }.getOrNull()
         }
         val url = coverUrl?.trim()?.takeIf { BookNetworkUtils.isAbsUrl(it) } ?: return null

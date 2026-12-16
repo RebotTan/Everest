@@ -365,6 +365,8 @@ fun BookReaderScreen(
     var showExport by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showSwitchSource by remember { mutableStateOf(false) }
+    var showResplit by remember { mutableStateOf(false) }
+    var confirmRemoveLocal by remember { mutableStateOf(false) }
     var showTopOverflow by remember { mutableStateOf(false) }
     var switchingSource by remember { mutableStateOf(false) }
     var visibleStartParaIndex by remember(book.bookUrl) { mutableIntStateOf(-1) }
@@ -719,8 +721,10 @@ fun BookReaderScreen(
                             color = palette.muted,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FilledTonalButton(onClick = { showSwitchSource = true }) {
-                                Text(stringResource(R.string.book_switch_source))
+                            if (!book.isLocal) {
+                                FilledTonalButton(onClick = { showSwitchSource = true }) {
+                                    Text(stringResource(R.string.book_switch_source))
+                                }
                             }
                             Button(onClick = { reloadNonce++ }) {
                                 Text(stringResource(R.string.action_retry))
@@ -881,17 +885,19 @@ fun BookReaderScreen(
             ReaderTopMenuBar(
                 bookName = book.name,
                 chapterTitle = chapterTitle,
-                onShelf = onShelf,
                 palette = palette,
+                onShelf = onShelf,
+                isLocal = book.isLocal,
+                isLocalTxt = book.isLocal && book.localFormat == Book.LOCAL_FORMAT_TXT,
                 isCaching = isCachingBook,
                 overflowExpanded = showTopOverflow,
                 onOverflowExpandedChange = { showTopOverflow = it },
                 onBack = onBack,
-                onOpenCache = {
+                onOpenCache = if (book.isLocal) null else ({
                     showTopOverflow = false
                     showChrome = false
                     showCache = true
-                },
+                }),
                 onOpenPurify = {
                     showTopOverflow = false
                     showChrome = false
@@ -902,20 +908,29 @@ fun BookReaderScreen(
                     showChrome = false
                     showExport = true
                 },
+                onOpenResplit = if (book.isLocal && book.localFormat == Book.LOCAL_FORMAT_TXT) ({
+                    showTopOverflow = false
+                    showChrome = false
+                    showResplit = true
+                }) else null,
                 onRefresh = {
                     reloadNonce++
                     showChrome = false
                 },
-                onSwitchSource = {
+                onSwitchSource = if (book.isLocal) null else ({
                     showTopOverflow = false
                     showSwitchSource = true
-                },
+                }),
                 onToggleShelf = {
                     showTopOverflow = false
                     if (onShelf) {
-                        bookManager.removeFromShelf(book.bookUrl)
-                        scope.launch {
-                            snackbar?.showSnackbar(resources.getString(R.string.book_detail_removed_shelf))
+                        if (book.isLocal) {
+                            confirmRemoveLocal = true
+                        } else {
+                            bookManager.removeFromShelf(book.bookUrl)
+                            scope.launch {
+                                snackbar?.showSnackbar(resources.getString(R.string.book_detail_removed_shelf))
+                            }
                         }
                     } else {
                         bookManager.addToShelf(
@@ -1001,7 +1016,7 @@ fun BookReaderScreen(
         val sameSpeakingChapter = displayed != null && readAloudState.chapterIndex == displayed.index
         val awayFromSpeaking = !sameSpeakingChapter || !onSpeakingPosition
         val showDetachedCapsule = isReadingThisBook && displayed != null && !chapterSwitching &&
-            !showChrome && !showToc && !showSettings && !showSwitchSource && !showCache && !showExport &&
+            !showChrome && !showToc && !showSettings && !showSwitchSource && !showResplit && !showCache && !showExport &&
             !playerVisible && !isClosing && awayFromSpeaking &&
             (!readAloudState.followPosition || !settings.ttsFollowPage || !sameSpeakingChapter)
         AnimatedVisibility(
@@ -1099,7 +1114,7 @@ fun BookReaderScreen(
                 )
             }
         } else if (isReadingThisBook && readAloud != null && !showChrome && !showToc && !playerVisible &&
-            !showSettings && !showSwitchSource && !showCache && !showExport && !isClosing
+            !showSettings && !showSwitchSource && !showResplit && !showCache && !showExport && !isClosing
         ) {
             NarrationBubble(
                 readAloudState,
@@ -1133,7 +1148,7 @@ fun BookReaderScreen(
                 currentIndex = chapterIndex,
                 cachedIndices = cachedChapterIndices,
                 isCaching = cacheTasks[book.bookUrl]?.isActive == true,
-                onOpenCache = { showCache = true },
+                onOpenCache = if (book.isLocal) null else ({ showCache = true }),
                 onSelect = { idx ->
                     showToc = false
                     goChapter(idx, endOfChapter = false)
@@ -1180,7 +1195,43 @@ fun BookReaderScreen(
         )
     }
 
-    if (showSwitchSource) {
+    if (confirmRemoveLocal) {
+        LocalBookRemoveDialog(
+            bookName = book.name,
+            onDismiss = { confirmRemoveLocal = false },
+            onConfirm = {
+                confirmRemoveLocal = false
+                bookManager.removeFromShelf(book.bookUrl)
+                scope.launch {
+                    snackbar?.showSnackbar(resources.getString(R.string.book_detail_removed_shelf))
+                }
+                onBack()
+            },
+        )
+    }
+
+    if (showResplit) {
+        LocalBookResplitSheet(
+            book = book,
+            bookManager = bookManager,
+            onApplied = { updatedBook, newChapters ->
+                book = updatedBook
+                chapters = newChapters
+                loadedChapter = null
+                chapterIndex = updatedBook.durChapterIndex.coerceIn(0, (newChapters.size - 1).coerceAtLeast(0))
+                targetCharPos = updatedBook.durChapterPos
+                jumpToLastPage = false
+                reloadNonce++
+                showResplit = false
+                scope.launch {
+                    snackbar?.showSnackbar(resources.getString(R.string.book_local_resplit_done, newChapters.size))
+                }
+            },
+            onDismiss = { showResplit = false },
+        )
+    }
+
+    if (showSwitchSource && !book.isLocal) {
         BookSwitchSourceSheet(
             book = book,
             bookManager = bookManager,
@@ -2391,15 +2442,18 @@ private fun ReaderTopMenuBar(
     chapterTitle: String,
     palette: ReaderPalette,
     onShelf: Boolean,
+    isLocal: Boolean,
+    isLocalTxt: Boolean,
     isCaching: Boolean,
     overflowExpanded: Boolean,
     onOverflowExpandedChange: (Boolean) -> Unit,
     onBack: () -> Unit,
-    onOpenCache: () -> Unit,
+    onOpenCache: (() -> Unit)?,
     onOpenPurify: () -> Unit,
     onOpenExport: () -> Unit,
+    onOpenResplit: (() -> Unit)?,
     onRefresh: () -> Unit,
-    onSwitchSource: () -> Unit,
+    onSwitchSource: (() -> Unit)?,
     onToggleShelf: () -> Unit,
 ) {
     val pillShape = CircleShape
@@ -2486,27 +2540,43 @@ private fun ReaderTopMenuBar(
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
-                        onClick = onSwitchSource,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            XmIcons.Outlined.ChangeCircle,
-                            contentDescription = stringResource(R.string.book_action_source),
-                            tint = palette.text,
-                            modifier = Modifier.size(20.dp),
-                        )
+                    if (onSwitchSource != null) {
+                        IconButton(
+                            onClick = onSwitchSource,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                XmIcons.Outlined.ChangeCircle,
+                                contentDescription = stringResource(R.string.book_action_source),
+                                tint = palette.text,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            XmIcons.Outlined.Refresh,
-                            contentDescription = stringResource(R.string.action_retry),
-                            tint = palette.text,
-                            modifier = Modifier.size(20.dp),
-                        )
+                    if (isLocalTxt && onOpenResplit != null) {
+                        IconButton(
+                            onClick = onOpenResplit,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                XmIcons.Outlined.FormatListNumbered,
+                                contentDescription = stringResource(R.string.book_local_resplit_title),
+                                tint = palette.text,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else if (!isLocal) {
+                        IconButton(
+                            onClick = onRefresh,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                XmIcons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.action_retry),
+                                tint = palette.text,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                     Box {
                         IconButton(
@@ -2524,25 +2594,29 @@ private fun ReaderTopMenuBar(
                             expanded = overflowExpanded,
                             onDismissRequest = { onOverflowExpandedChange(false) },
                         ) {
-                            XmMenuItem(
-                                text = stringResource(R.string.book_cache_title),
-                                icon = if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
-                                index = 0,
-                                count = 4,
-                                onClick = onOpenCache,
-                            )
+                            val totalItems = if (onOpenCache != null) 4 else 3
+                            var idx = 0
+                            if (onOpenCache != null) {
+                                XmMenuItem(
+                                    text = stringResource(R.string.book_cache_title),
+                                    icon = if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                                    index = idx++,
+                                    count = totalItems,
+                                    onClick = onOpenCache,
+                                )
+                            }
                             XmMenuItem(
                                 text = stringResource(R.string.book_export_title),
                                 icon = XmIcons.Outlined.FileOpen,
-                                index = 1,
-                                count = 4,
+                                index = idx++,
+                                count = totalItems,
                                 onClick = onOpenExport,
                             )
                             XmMenuItem(
                                 text = stringResource(R.string.purify_title),
                                 icon = XmIcons.Outlined.AutoAwesome,
-                                index = 2,
-                                count = 4,
+                                index = idx++,
+                                count = totalItems,
                                 onClick = onOpenPurify,
                             )
                             XmMenuItem(
@@ -2550,8 +2624,8 @@ private fun ReaderTopMenuBar(
                                     if (onShelf) R.string.book_detail_remove_shelf else R.string.book_detail_add_shelf,
                                 ),
                                 icon = if (onShelf) XmIcons.Filled.CollectionsBookmark else XmIcons.Outlined.CollectionsBookmark,
-                                index = 3,
-                                count = 4,
+                                index = idx,
+                                count = totalItems,
                                 onClick = onToggleShelf,
                             )
                         }
@@ -2769,7 +2843,7 @@ private fun ReaderTocDrawer(
     currentIndex: Int,
     cachedIndices: Set<Int>,
     isCaching: Boolean,
-    onOpenCache: () -> Unit,
+    onOpenCache: (() -> Unit)?,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2923,12 +2997,14 @@ private fun ReaderTocDrawer(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(onClick = onOpenCache) {
-                                Icon(
-                                    if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
-                                    contentDescription = stringResource(R.string.book_cache_title),
-                                    tint = if (isCaching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            if (onOpenCache != null) {
+                                IconButton(onClick = onOpenCache) {
+                                    Icon(
+                                        if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                                        contentDescription = stringResource(R.string.book_cache_title),
+                                        tint = if (isCaching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = {

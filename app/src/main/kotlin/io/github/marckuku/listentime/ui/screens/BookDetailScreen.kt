@@ -117,9 +117,11 @@ fun BookDetailScreen(
     var reversed by remember { mutableStateOf(false) }
     var showCover by rememberSaveable(book.bookUrl) { mutableStateOf(false) }
     var showSwitchSheet by remember { mutableStateOf(false) }
+    var showResplitSheet by remember { mutableStateOf(false) }
     var showCacheSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var confirmRemoveLocal by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
 
     val pager = rememberPagerState { BookDetailTabs.size }
@@ -170,10 +172,14 @@ fun BookDetailScreen(
                 onRead = { onRead(displayBook, displayBook.durChapterIndex) },
                 onToggleShelf = {
                     if (onShelf) {
-                        draftCover = null
-                        bookManager.removeFromShelf(displayBook.bookUrl)
-                        scope.launch {
-                            snackbar?.showSnackbar(resources.getString(R.string.book_detail_removed_shelf))
+                        if (displayBook.isLocal) {
+                            confirmRemoveLocal = true
+                        } else {
+                            draftCover = null
+                            bookManager.removeFromShelf(displayBook.bookUrl)
+                            scope.launch {
+                                snackbar?.showSnackbar(resources.getString(R.string.book_detail_removed_shelf))
+                            }
                         }
                     } else {
                         bookManager.addToShelf(
@@ -186,17 +192,27 @@ fun BookDetailScreen(
                         }
                     }
                 },
-                onSwitchSource = { showSwitchSheet = true },
+                onSwitchSource = if (displayBook.isLocal) null else ({ showSwitchSheet = true }),
             )
         },
         actions = {
-            val isCaching = cacheTasks[displayBook.bookUrl]?.isActive == true
-            IconButton(onClick = { showCacheSheet = true }) {
-                Icon(
-                    if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
-                    contentDescription = stringResource(R.string.book_cache_title),
-                    tint = if (isCaching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
+            if (!displayBook.isLocal) {
+                val isCaching = cacheTasks[displayBook.bookUrl]?.isActive == true
+                IconButton(onClick = { showCacheSheet = true }) {
+                    Icon(
+                        if (isCaching) XmIcons.Outlined.Downloading else XmIcons.Outlined.Download,
+                        contentDescription = stringResource(R.string.book_cache_title),
+                        tint = if (isCaching) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            } else if (displayBook.localFormat == Book.LOCAL_FORMAT_TXT) {
+                IconButton(onClick = { showResplitSheet = true }) {
+                    Icon(
+                        XmIcons.Outlined.FormatListNumbered,
+                        contentDescription = stringResource(R.string.book_local_resplit_title),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
             Box {
                 IconButton(onClick = { showMoreMenu = true }) {
@@ -213,15 +229,28 @@ fun BookDetailScreen(
                         count = 2,
                         icon = XmIcons.Outlined.FileOpen,
                     )
+                    val secondLabel = when {
+                        displayBook.isLocal && displayBook.localFormat == Book.LOCAL_FORMAT_TXT ->
+                            R.string.book_local_resplit_title
+                        else -> R.string.book_toc_refresh
+                    }
                     XmMenuItem(
-                        text = stringResource(R.string.book_toc_refresh),
+                        text = stringResource(secondLabel),
                         onClick = {
                             showMoreMenu = false
-                            refresh(force = true)
+                            if (displayBook.isLocal && displayBook.localFormat == Book.LOCAL_FORMAT_TXT) {
+                                showResplitSheet = true
+                            } else {
+                                refresh(force = true)
+                            }
                         },
                         index = 1,
                         count = 2,
-                        icon = XmIcons.Outlined.Refresh,
+                        icon = if (displayBook.isLocal && displayBook.localFormat == Book.LOCAL_FORMAT_TXT) {
+                            XmIcons.Outlined.FormatListNumbered
+                        } else {
+                            XmIcons.Outlined.Refresh
+                        },
                         enabled = !loadingChapters,
                     )
                 }
@@ -263,7 +292,39 @@ fun BookDetailScreen(
         }) { showCover = false }
     }
 
-    if (showSwitchSheet) {
+    if (confirmRemoveLocal) {
+        LocalBookRemoveDialog(
+            bookName = displayBook.name,
+            onDismiss = { confirmRemoveLocal = false },
+            onConfirm = {
+                confirmRemoveLocal = false
+                draftCover = null
+                bookManager.removeFromShelf(displayBook.bookUrl)
+                scope.launch {
+                    snackbar?.showSnackbar(resources.getString(R.string.book_detail_removed_shelf))
+                }
+                onBack()
+            },
+        )
+    }
+
+    if (showResplitSheet) {
+        LocalBookResplitSheet(
+            book = displayBook,
+            bookManager = bookManager,
+            onApplied = { updatedBook, newChapters ->
+                book = updatedBook
+                chapters = newChapters
+                showResplitSheet = false
+                scope.launch {
+                    snackbar?.showSnackbar(resources.getString(R.string.book_local_resplit_done, newChapters.size))
+                }
+            },
+            onDismiss = { showResplitSheet = false },
+        )
+    }
+
+    if (showSwitchSheet && !displayBook.isLocal) {
         BookSwitchSourceSheet(
             book = displayBook,
             bookManager = bookManager,
@@ -303,7 +364,7 @@ fun BookDetailScreen(
             book = displayBook,
             initialChapters = chapters,
             bookManager = bookManager,
-            onOpenCache = { showCacheSheet = true },
+            onOpenCache = { if (!displayBook.isLocal) showCacheSheet = true },
             onDismiss = { showExportSheet = false },
         )
     }
@@ -316,7 +377,7 @@ private fun BookDetailHero(
     onRead: () -> Unit,
     onChangeCover: () -> Unit,
     onToggleShelf: () -> Unit,
-    onSwitchSource: () -> Unit,
+    onSwitchSource: (() -> Unit)?,
 ) {
     DetailHero(book.displayCoverUrl) {
         Column(
@@ -335,6 +396,7 @@ private fun BookDetailHero(
                     title = book.name,
                     coverUrl = book.displayCoverUrl,
                     author = book.author,
+                    formatTag = book.localFormat,
                     modifier = Modifier.size(width = 108.dp, height = 150.dp)
                         .pressable(onClick = onChangeCover, onClickLabel = stringResource(R.string.book_cover_change)),
                     cornerRadius = 8.dp,
@@ -374,30 +436,58 @@ private fun BookDetailHero(
                         )
                     }
                     Spacer(Modifier.height(2.dp))
-                    Surface(
-                        onClick = onSwitchSource,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.heightIn(min = 30.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    val originLabel = book.localizedOriginLabel()
+                    if (onSwitchSource != null) {
+                        Surface(
+                            onClick = onSwitchSource,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.heightIn(min = 30.dp),
                         ) {
-                            Text(
-                                text = book.originName,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Icon(
-                                XmIcons.Outlined.ChangeCircle,
-                                contentDescription = stringResource(R.string.book_switch_source),
-                                modifier = Modifier.size(14.dp),
-                            )
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = originLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Icon(
+                                    XmIcons.Outlined.ChangeCircle,
+                                    contentDescription = stringResource(R.string.book_switch_source),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.heightIn(min = 28.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    XmIcons.Outlined.Description,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = originLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }

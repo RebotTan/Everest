@@ -429,8 +429,37 @@ data class Book(
         else -> customCoverUrl
     }
 
+    val isLocal: Boolean get() = origin == LOCAL_ORIGIN
+
+    val localFormat: String?
+        get() {
+            if (!isLocal) return null
+            val stored = getVariable(VAR_LOCAL_FORMAT).uppercase()
+            if (stored == LOCAL_FORMAT_TXT || stored == LOCAL_FORMAT_EPUB) return stored
+            return when {
+                bookUrl.endsWith(".epub", ignoreCase = true) -> LOCAL_FORMAT_EPUB
+                bookUrl.endsWith(".txt", ignoreCase = true) -> LOCAL_FORMAT_TXT
+                else -> null
+            }
+        }
+
+    val localCharset: String? get() = getVariable(VAR_LOCAL_CHARSET).takeIf { it.isNotBlank() }
+
+    val localTocRuleId: String get() = getVariable(VAR_LOCAL_TOC_RULE).ifBlank { LOCAL_TOC_RULE_AUTO }
+
+    val localCustomTocRegex: String get() = getVariable(VAR_LOCAL_TOC_CUSTOM)
+
     companion object {
         const val DEFAULT_COVER = "use_default_cover"
+        const val LOCAL_ORIGIN = "loc_book"
+        const val LOCAL_FORMAT_TXT = "TXT"
+        const val LOCAL_FORMAT_EPUB = "EPUB"
+        const val LOCAL_TOC_RULE_AUTO = "auto"
+        const val VAR_LOCAL_FORMAT = "localFormat"
+        const val VAR_LOCAL_CHARSET = "localCharset"
+        const val VAR_LOCAL_TOC_RULE = "localTocRuleId"
+        const val VAR_LOCAL_TOC_CUSTOM = "localTocCustom"
+        const val VAR_LOCAL_FILE = "localFile"
     }
 
     fun snapshot(): Book = copy(variableJson = encodeVariableMap(variableMap))
