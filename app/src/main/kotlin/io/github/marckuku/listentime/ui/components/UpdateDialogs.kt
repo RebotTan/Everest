@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
@@ -60,7 +61,7 @@ fun UpdateDialogs(updates: UpdateService) {
     val context = LocalContext.current
     var installFailed by rememberSaveable { mutableStateOf(false) }
 
-    // Allowing installs happens in a system screen; the download runs meanwhile, so coming back lands on 安装.
+    // Request permission only at installation so cancellation stays accessible during download.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val ready = state.download as? UpdateDownload.Ready
         if (ready != null && canInstall(context)) {
@@ -72,6 +73,7 @@ fun UpdateDialogs(updates: UpdateService) {
     val askPermission = remember(permission) { { permission.launch(unknownSources(context)) } }
 
     val release = state.release
+    var accelerated by rememberSaveable(release?.tag) { mutableStateOf(false) }
     val palette = rememberSettingsSplicedPalette()
     if (release != null && state.download == null) {
         // Left unchecked, the version is offered again the next time the app looks.
@@ -81,7 +83,7 @@ fun UpdateDialogs(updates: UpdateService) {
             onDismissRequest = leave,
             title = { Text(stringResource(R.string.update_available_title, release.version)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
                     Text(
                         stringResource(R.string.update_available_body, updates.versionLabel),
                         fontSize = 13.sp,
@@ -104,15 +106,11 @@ fun UpdateDialogs(updates: UpdateService) {
                             )
                         }
                     }
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .quietToggleable(value = skip, role = Role.Checkbox, onValueChange = { skip = it })
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(skip, onCheckedChange = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.update_ignore), style = MaterialTheme.typography.bodyMedium)
+                    Column {
+                        if (release.digest != null) {
+                            UpdateOption(stringResource(R.string.update_accelerate), accelerated) { accelerated = it }
+                        }
+                        UpdateOption(stringResource(R.string.update_ignore), skip) { skip = it }
                     }
                 }
             },
@@ -120,11 +118,7 @@ fun UpdateDialogs(updates: UpdateService) {
                 SettingsPillButton(
                     label = stringResource(R.string.update_download),
                     primary = true,
-                    onClick = {
-                        // Asked before the download so the system screen is out of the way by the time it finishes.
-                        if (!canInstall(context)) askPermission()
-                        updates.download()
-                    },
+                    onClick = { updates.download(accelerated) },
                 )
             },
             dismissButton = {
@@ -138,7 +132,8 @@ fun UpdateDialogs(updates: UpdateService) {
 
     when (val download = state.download) {
         is UpdateDownload.Running -> XmAlertDialog(
-            onDismissRequest = {},
+            onDismissRequest = updates::closeDownload,
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text(stringResource(R.string.update_available_title, download.release.version)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -219,17 +214,18 @@ fun UpdateDialogs(updates: UpdateService) {
             onDismissRequest = updates::dismiss,
             title = { Text(stringResource(R.string.update_available_title, download.release.version)) },
             text = {
-                Text(
-                    stringResource(
-                        if (download.mismatch) R.string.update_failed_verify else R.string.update_failed,
-                    ),
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(if (download.mismatch) R.string.update_failed_verify else R.string.update_failed))
+                    if (download.release.digest != null) {
+                        UpdateOption(stringResource(R.string.update_accelerate), accelerated) { accelerated = it }
+                    }
+                }
             },
             confirmButton = {
                 SettingsPillButton(
                     label = stringResource(R.string.action_retry),
                     primary = true,
-                    onClick = updates::retry,
+                    onClick = { updates.download(accelerated) },
                 )
             },
             dismissButton = {
@@ -240,6 +236,19 @@ fun UpdateDialogs(updates: UpdateService) {
             },
         )
         null -> Unit
+    }
+}
+
+@Composable
+private fun UpdateOption(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+            .quietToggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked, onCheckedChange = null)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

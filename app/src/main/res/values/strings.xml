@@ -179,6 +179,7 @@
     <string name="update_available_body">You have version %1$s.</string>
     <string name="update_later">Later</string>
     <string name="update_ignore">Ignore this version</string>
+    <string name="update_accelerate">Use China mirror</string>
     <string name="update_download">Download</string>
     <string name="update_cancel">Cancel download</string>
     <string name="update_downloading">Downloading %1$d%%</string>
