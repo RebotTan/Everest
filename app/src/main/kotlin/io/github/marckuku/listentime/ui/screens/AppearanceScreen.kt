@@ -50,6 +50,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -70,6 +71,8 @@ import io.github.marckuku.listentime.settings.AppearanceSettings
 import io.github.marckuku.listentime.settings.ThemeColors
 import io.github.marckuku.listentime.settings.ThemeMode
 import io.github.marckuku.listentime.ui.components.BrowsePage
+import io.github.marckuku.listentime.ui.components.FloatingSheet
+import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
@@ -93,6 +96,13 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
     var sizing by rememberSaveable { mutableStateOf(false) }
     val palette = rememberSettingsSplicedPalette()
 
+    if (editing && !state.dynamicColor) {
+        ColorEditorSheet(
+            initial = state.seedColor?.let { Color(it) } ?: XmColors.Brand,
+            onApply = { settings.setSeedColor(it.toArgb().toLong() and 0xFFFFFFFFL) },
+            onDismiss = { editing = false },
+        )
+    }
     BrowsePage(stringResource(R.string.settings_appearance), onBack) {
         SettingsPage {
             SplicedSettingsGroup(R.string.appearance_section_mode) {
@@ -157,25 +167,10 @@ internal fun AppearanceScreen(settings: AppearanceSettings, onBack: () -> Unit) 
                                 seedColor = state.seedColor,
                                 presetIndex = ThemeColors.Presets.indexOf(preset),
                                 custom = custom,
-                                editing = editing,
                                 enabled = accentEnabled,
                                 onDefault = { editing = false; settings.setSeedColor(null) },
                                 onPreset = { editing = false; settings.setSeedColor(it) },
                                 onCustom = { editing = true },
-                            )
-                        }
-                    }
-                }
-                if (editing && accentEnabled) {
-                    item { shape ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = shape,
-                            color = palette.cardSurface,
-                        ) {
-                            ColorEditor(
-                                initial = state.seedColor?.let { Color(it) } ?: XmColors.Brand,
-                                onApply = { editing = false; settings.setSeedColor(it.toArgb().toLong() and 0xFFFFFFFFL) },
                             )
                         }
                     }
@@ -339,7 +334,6 @@ private fun AccentChoices(
     seedColor: Long?,
     presetIndex: Int,
     custom: Boolean,
-    editing: Boolean,
     onDefault: () -> Unit,
     onPreset: (Long) -> Unit,
     onCustom: () -> Unit,
@@ -351,7 +345,7 @@ private fun AccentChoices(
     ) + ThemeColors.Presets.mapIndexed { index, preset ->
         AccentChoice(Color(preset.color!!), stringResource(preset.label), index == presetIndex, onClick = { onPreset(preset.color!!) })
     } + AccentChoice(
-        customColor, stringResource(ThemeColors.Custom.label), (custom || editing) && enabled, onCustom,
+        customColor, stringResource(ThemeColors.Custom.label), custom && enabled, onCustom,
         picker = customColor == null,
     )
     Column(
@@ -425,7 +419,7 @@ private fun ColorSwatch(choice: AccentChoice, modifier: Modifier = Modifier, ena
             choice.label,
             fontSize = 11.5.sp,
             fontWeight = if (choice.selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             color = when {
@@ -438,8 +432,9 @@ private fun ColorSwatch(choice: AccentChoice, modifier: Modifier = Modifier, ena
 }
 
 /** Pick a color on a saturation-brightness plane and a hue slider, or type its value. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ColorEditor(initial: Color, onApply: (Color) -> Unit) {
+private fun ColorEditorSheet(initial: Color, onApply: (Color) -> Unit, onDismiss: () -> Unit) {
     val start = remember(initial) { androidHsv(initial) }
     var hue by rememberSaveable(initial) { mutableStateOf(start[0]) }
     var saturation by rememberSaveable(initial) { mutableStateOf(start[1]) }
@@ -447,38 +442,37 @@ private fun ColorEditor(initial: Color, onApply: (Color) -> Unit) {
     var hex by rememberSaveable(initial) { mutableStateOf(hexOf(hsvColor(hue, saturation, value))) }
     val draft = hsvColor(hue, saturation, value)
     val valid = hexRegex.matches(hex)
-    Box(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 12.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
-            SaturationValuePlane(hue, saturation, value) { x, y ->
-                saturation = x
-                value = y
-                hex = hexOf(hsvColor(hue, saturation, value))
-            }
-            HueSlider(hue) { picked ->
-                hue = picked
-                hex = hexOf(hsvColor(hue, saturation, value))
-            }
-            XmTextField(
-                value = hex,
-                onValueChange = { typed ->
-                    hex = typed
-                    parseHex(typed)?.let { picked ->
-                        val hsv = androidHsv(picked)
-                        hue = hsv[0]
-                        saturation = hsv[1]
-                        value = hsv[2]
-                    }
-                },
-                label = stringResource(R.string.appearance_hex),
-                supportingText = stringResource(if (valid || hex.isEmpty()) R.string.appearance_hex_hint else R.string.appearance_hex_error),
-                isError = !valid && hex.isNotEmpty(),
-                autoCorrect = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            PreviewRow(draft)
-            Button(onClick = { onApply(draft) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.appearance_color_apply))
-            }
+    FloatingSheet(onDismiss = onDismiss, scrollable = true) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.appearance_custom_title))
+        SaturationValuePlane(hue, saturation, value) { x, y ->
+            saturation = x
+            value = y
+            hex = hexOf(hsvColor(hue, saturation, value))
+        }
+        HueSlider(hue) { picked ->
+            hue = picked
+            hex = hexOf(hsvColor(hue, saturation, value))
+        }
+        XmTextField(
+            value = hex,
+            onValueChange = { typed ->
+                hex = typed
+                parseHex(typed)?.let { picked ->
+                    val hsv = androidHsv(picked)
+                    hue = hsv[0]
+                    saturation = hsv[1]
+                    value = hsv[2]
+                }
+            },
+            label = stringResource(R.string.appearance_hex),
+            supportingText = stringResource(if (valid || hex.isEmpty()) R.string.appearance_hex_hint else R.string.appearance_hex_error),
+            isError = !valid && hex.isNotEmpty(),
+            autoCorrect = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        PreviewRow(draft)
+        Button(onClick = { onApply(draft); dismiss() }, enabled = valid, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Text(stringResource(R.string.appearance_color_apply))
         }
     }
 }
@@ -487,10 +481,10 @@ private fun ColorEditor(initial: Color, onApply: (Color) -> Unit) {
 @Composable
 private fun SaturationValuePlane(hue: Float, saturation: Float, value: Float, onPick: (Float, Float) -> Unit) {
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val full = Color.hsv(hue, 1f, 1f)
+    val full = hsvColor(hue, 1f, 1f)
     val description = stringResource(R.string.appearance_saturation)
     Box(
-        Modifier.size(160.dp).clip(MaterialTheme.shapes.medium)
+        Modifier.fillMaxWidth().height(172.dp).clip(MaterialTheme.shapes.medium)
             .onSizeChanged { size = it }
             .pointerInput(hue) {
                 awaitEachGesture {
@@ -535,7 +529,7 @@ private fun HueSlider(hue: Float, onPick: (Float) -> Unit) {
         Brush.horizontalGradient(List(13) { Color.hsv(it * 30f, 1f, 1f) })
     }
     val description = stringResource(R.string.appearance_hue)
-    Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(rainbow))
         Slider(
             value = hue, onValueChange = onPick, valueRange = 0f..360f,
@@ -548,6 +542,13 @@ private fun HueSlider(hue: Float, onPick: (Float) -> Unit) {
 /** The accent as it will appear: a chip and a button on the page's own background, light and dark. */
 @Composable
 private fun PreviewRow(color: Color) {
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PreviewSurface(XmColors.Light.background, color, Modifier.fillMaxWidth())
+            PreviewSurface(XmColors.Dark.background, color, Modifier.fillMaxWidth())
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap)) {
         PreviewSurface(XmColors.Light.background, color, Modifier.weight(1f))
         PreviewSurface(XmColors.Dark.background, color, Modifier.weight(1f))
@@ -569,13 +570,13 @@ private fun PreviewSurface(background: Color, accent: Color, modifier: Modifier 
     }
     val onAccent = if (accent.luminance() > 0.5f) Color.Black else Color.White
     Row(
-        modifier.height(56.dp).clip(MaterialTheme.shapes.medium).background(background).padding(horizontal = 12.dp),
+        modifier.height(56.dp).clip(MaterialTheme.shapes.medium).background(background).padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.clip(MaterialTheme.shapes.small).background(container).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Box(Modifier.weight(1f, fill = false).clip(MaterialTheme.shapes.small).background(container).padding(horizontal = 6.dp, vertical = 6.dp)) {
             Text(
                 stringResource(R.string.appearance_color_preview), style = MaterialTheme.typography.labelMedium,
-                color = onContainer, maxLines = 1,
+                color = onContainer, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         Box(Modifier.clip(CircleShape).background(accent).padding(horizontal = 10.dp, vertical = 6.dp)) {

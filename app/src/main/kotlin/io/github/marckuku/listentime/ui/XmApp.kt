@@ -611,7 +611,7 @@ internal fun XmAppContent(
                             if (downloads != null) DownloadsScreen(
                                 downloads, ::openAlbum, nowPlaying = nowPlaying,
                                 onPlay = { albumId, trackId -> playback?.playEpisode(albumId, trackId) },
-                                onPlaySongs = { songs -> musicPlayer?.playback?.playList(songs, 0, source = MusicPlaySource(MusicPlaySource.Type.Download)) },
+                                onPlaySongs = { songs, index -> musicPlayer?.playback?.playList(songs, index, source = MusicPlaySource(MusicPlaySource.Type.Download)) },
                                 onBack = { navigator.pop() },
                             )
                         }

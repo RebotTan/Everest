@@ -3,6 +3,7 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.compose.foundation.lazy.rememberLazyListState
 import android.os.SystemClock
 import android.text.format.Formatter
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,6 +12,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import io.github.marckuku.listentime.ui.components.*
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,6 +82,7 @@ private class DownloadedAlbum(val id: String, val episodes: List<DownloadTask>) 
 
 /** What 已下载 shows: the episodes by album, or the songs. */
 private enum class DoneFilter(@StringRes val label: Int) {
+    All(R.string.browse_category_all),
     Books(R.string.tab_discover),
     Music(R.string.tab_music),
 }
@@ -104,7 +107,7 @@ fun DownloadsScreen(
     viewModel: DownloadsViewModel,
     onOpenAlbum: (String) -> Unit,
     onPlay: (albumId: String, trackId: String) -> Unit,
-    onPlaySongs: (List<MusicItem>) -> Unit = {},
+    onPlaySongs: (List<MusicItem>, Int) -> Unit,
     onBack: (() -> Unit)? = null,
     nowPlaying: NowPlaying = NowPlaying(),
 ) {
@@ -118,10 +121,15 @@ fun DownloadsScreen(
             .sortedByDescending { album -> album.episodes.maxOf { it.createdAt } }
     }
     val songs = remember(done) { done.filter { it.kind == ContentKind.Song }.sortedByDescending { it.createdAt } }
+    fun playSongs(start: DownloadTask? = null) {
+        val queue = songs.mapNotNull { task -> task.song()?.let { task.taskId to it } }
+        val index = if (start == null) 0 else queue.indexOfFirst { it.first == start.taskId }
+        if (index in queue.indices) onPlaySongs(queue.map { it.second }, index)
+    }
     // 听书 and 音乐 split the songs from the albums, and are worth showing only when both are there.
     val bothKinds = albums.isNotEmpty() && songs.isNotEmpty()
     val pager = rememberPagerState(initialPage = if (albums.isEmpty() && songs.isEmpty() && active.isNotEmpty()) ActiveTab else DoneTab) { 2 }
-    var filter by rememberSaveable { mutableStateOf(DoneFilter.Books) }
+    var filter by rememberSaveable { mutableStateOf(DoneFilter.All) }
     var removal by remember { mutableStateOf<PendingRemoval?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -131,6 +139,7 @@ fun DownloadsScreen(
     val completed = pager.currentPage == DoneTab
     val visible = when {
         !completed -> active
+        shown == DoneFilter.All -> done
         shown == DoneFilter.Music -> songs
         else -> done.filter { it.kind == ContentKind.Episode }
     }
@@ -157,15 +166,19 @@ fun DownloadsScreen(
             }
         },
     ) {
-        StorageBar(done.sumOf { it.bytes }, free)
+        StorageBar(done.sumOf { it.bytes }, free, done.size, active.size)
         PagerTabs(pager, listOf(tabLabel(R.string.downloads_tab_done, done.size), tabLabel(R.string.downloads_tab_active, active.size)))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             SettlingPager(pager, Modifier.fillMaxSize()) { page ->
                 if (page == DoneTab) {
                     DonePage(
                         albums, songs, filter.takeIf { bothKinds }, { filter = it }, batch, nowPlaying,
-                        onPlay = { onPlay(it.albumId, it.trackId) },
-                        onPlayAllSongs = { onPlaySongs(songs.mapNotNull { it.song() }) },
+                        onPlay = { task ->
+                            if (task.kind == ContentKind.Song) {
+                                playSongs(task)
+                            } else onPlay(task.albumId, task.trackId)
+                        },
+                        onPlayAllSongs = { playSongs() },
                         onOpenAlbum = onOpenAlbum,
                         onDeleteEpisode = { removal = PendingRemoval.Episode(it) },
                         onDeleteAlbum = { removal = PendingRemoval.Album(it) },
@@ -230,25 +243,41 @@ fun DownloadsScreen(
 
 @Composable
 private fun tabLabel(label: Int, count: Int): String =
-    if (count == 0) stringResource(label) else stringResource(R.string.downloads_tab_count, stringResource(label), count)
+    stringResource(R.string.downloads_tab_count, stringResource(label), count)
 
 @Composable
-private fun StorageBar(used: Long, free: Long?) {
+private fun StorageBar(used: Long, free: Long?, done: Int, active: Int) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.downloads_storage_used, Formatter.formatShortFileSize(context, used)),
-                Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.tabular())
-            if (free != null) Text(stringResource(R.string.downloads_storage_free, Formatter.formatShortFileSize(context, free)),
-                Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.tabular(),
-                textAlign = TextAlign.End, color = scheme.onSurfaceVariant)
-        }
-        if (free != null && used + free > 0) {
-            LinearProgressIndicator(progress = { used.toFloat() / (used + free) },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                gapSize = 0.dp, drawStopIndicator = {})
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 8.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = rememberSettingsSplicedPalette().cardSurface,
+    ) {
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingsToneBadge(XmIcons.Outlined.Storage, SettingsTone.Listen)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.downloads_storage_title), Modifier.padding(end = 8.dp),
+                        style = MaterialTheme.typography.titleSmall)
+                    Text(Formatter.formatShortFileSize(context, used), style = MaterialTheme.typography.titleSmall.tabular())
+                }
+                val counts = stringResource(R.string.downloads_storage_summary, done, active)
+                val remaining = free?.let { stringResource(R.string.downloads_storage_free, Formatter.formatShortFileSize(context, it)) }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(counts, style = MaterialTheme.typography.bodySmall.tabular(), color = scheme.onSurfaceVariant)
+                    if (remaining != null) {
+                        Text(remaining, style = MaterialTheme.typography.bodySmall.tabular(), color = scheme.onSurfaceVariant)
+                    }
+                }
+                if (free != null && used + free > 0) {
+                    LinearProgressIndicator(
+                        progress = { used.toFloat() / (used + free) },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                        trackColor = scheme.onSurface.copy(alpha = 0.09f), gapSize = 0.dp, drawStopIndicator = {},
+                    )
+                }
+            }
         }
     }
 }
@@ -290,6 +319,23 @@ private fun DonePage(
             }
         }
         when (shown) {
+            DoneFilter.All -> {
+                val mixed = remember(albums, songs) {
+                    (albums.flatMap { it.episodes } + songs).sortedByDescending { it.createdAt }
+                }
+                val list = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize().softScrollEdges(list), state = list, contentPadding = downloadPadding(batch)) {
+                    items(mixed, key = { it.taskId }) { task ->
+                        val song = task.kind == ContentKind.Song
+                        DoneMediaRow(
+                            task, batch, task.trackId == (if (song) nowPlaying.songKey else nowPlaying.trackId),
+                            onPlay = { onPlay(task) },
+                            onDelete = { if (song) onDeleteSong(task) else onDeleteEpisode(task) },
+                            mixed = true,
+                        )
+                    }
+                }
+            }
             DoneFilter.Books -> AlbumList(albums, batch, nowPlaying, onPlay, onOpenAlbum, onDeleteEpisode, onDeleteAlbum)
             DoneFilter.Music -> SongList(songs, batch, nowPlaying, onPlayAll = onPlayAllSongs, onPlay = onPlay, onDelete = onDeleteSong)
         }
@@ -319,6 +365,7 @@ private fun AlbumList(
                     onOpenAlbum = { onOpenAlbum(album.id) },
                     onDelete = { onDeleteAlbum(album) },
                 )
+                MediaHairlineDivider(startIndent = XmLayout.PagePadding + CoverSize + 12.dp)
             }
             if (open) {
                 items(album.episodes, key = { "episode-${it.trackId}" }) { task ->
@@ -355,7 +402,7 @@ private fun TaskMenu(label: Int, icon: ImageVector, action: () -> Unit) {
 }
 
 @Composable
-private fun DoneMediaRow(task: DownloadTask, batch: BatchSelection<String>, playing: Boolean, onPlay: () -> Unit, onDelete: () -> Unit) {
+private fun DoneMediaRow(task: DownloadTask, batch: BatchSelection<String>, playing: Boolean, onPlay: () -> Unit, onDelete: () -> Unit, mixed: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val checked = task.taskId in batch.keys
     val toggle = { batch.toggle(task.taskId) }
@@ -366,6 +413,7 @@ private fun DoneMediaRow(task: DownloadTask, batch: BatchSelection<String>, play
         Row(Modifier.fillMaxWidth().then(click).padding(start = XmLayout.PagePadding, end = 4.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (song) MusicCover(task.coverUrl, Modifier.size(CoverSize))
+            else if (mixed) Cover(task.coverUrl, Modifier.size(CoverSize), RoundedCornerShape(10.dp))
             else Text(task.index?.toString().orEmpty(), Modifier.width(CoverSize), style = MaterialTheme.typography.labelLarge.tabular(),
                 color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -373,9 +421,10 @@ private fun DoneMediaRow(task: DownloadTask, batch: BatchSelection<String>, play
                     color = if (playing) scheme.primary else scheme.onSurface,
                     fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = if (song) 1 else 2, overflow = TextOverflow.Ellipsis)
-                val detail = if (song) task.albumTitle.takeIf { it.isNotBlank() }
+                val detail = if (song || mixed) task.albumTitle.takeIf { it.isNotBlank() }
                     else task.durationSeconds.takeIf { it > 0 }?.let { formatDuration(it) }
-                Text(listOfNotNull(detail, Formatter.formatShortFileSize(LocalContext.current, task.bytes)).joinToString(" · "),
+                val kind = if (mixed) stringResource(if (song) R.string.tab_music else R.string.tab_discover) else null
+                Text(listOfNotNull(kind, detail, Formatter.formatShortFileSize(LocalContext.current, task.bytes)).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall.tabular(), color = scheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

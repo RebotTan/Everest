@@ -2,7 +2,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="tab_discover">听书</string>
     <string name="tab_library">听过</string>
-    <string name="downloads_title">下载</string>
+    <string name="downloads_title">下载管理</string>
     <string name="tab_me">我的</string>
 
     <string name="mini_player_idle">未在播放</string>
@@ -120,6 +120,7 @@
     <string name="appearance_color_orange">橙色</string>
     <string name="appearance_color_pink">粉色</string>
     <string name="appearance_color_yellow">黄色</string>
+    <string name="appearance_custom_title">自定义主题色</string>
     <string name="appearance_color_custom">自定义</string>
     <string name="appearance_color_apply">应用</string>
     <string name="appearance_color_preview">文字预览</string>
@@ -430,7 +431,8 @@
     <string name="downloads_done">已下载</string>
     <string name="downloads_tab_done">已下载</string>
     <string name="downloads_tab_active">下载中</string>
-    <string name="downloads_tab_count">%1$s %2$d</string>
+    <string name="downloads_tab_count">%1$s (%2$d)</string>
+    <string name="downloads_storage_title">离线下载空间</string>
     <string name="downloads_storage_used">下载占用 %1$s</string>
     <string name="downloads_storage_free">剩余 %1$s</string>
     <string name="downloads_progress_size">%1$s / %2$s</string>
