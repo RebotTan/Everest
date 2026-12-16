@@ -42,8 +42,7 @@ internal fun AboutPage(updates: UpdateService, onLicenses: () -> Unit, onBack: (
                     SplicedSettingsRow(
                         shape = shape,
                         title = stringResource(R.string.about_app_name),
-                        icon = XmIcons.Outlined.Info,
-                        tone = SettingsTone.Listen,
+                        leading = { XmIcons.AppLogo(36.dp) },
                         supporting = stringResource(R.string.about_version, updates.versionLabel),
                     )
                 }

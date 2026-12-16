@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The foreground has a transparent canvas. Themed launchers and notifications use its alpha mask. -->
+    <drawable name="ic_launcher_monochrome">@drawable/ic_launcher_foreground</drawable>
+    <drawable name="media3_notification_small_icon">@drawable/ic_launcher_monochrome</drawable>
+</resources>

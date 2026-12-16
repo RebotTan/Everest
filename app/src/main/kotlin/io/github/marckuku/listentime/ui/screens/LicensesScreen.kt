@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.LocalDockHeight
@@ -50,7 +51,7 @@ internal fun LicensesPage(onOpenText: (License) -> Unit, onBack: () -> Unit) {
                 SettingsCard {
                     SettingsRow(
                         stringResource(R.string.about_app_name),
-                        icon = XmIcons.Outlined.Info,
+                        leading = { XmIcons.AppLogo(24.dp) },
                         supporting = stringResource(License.Agpl.label),
                         onClick = { onOpenText(License.Agpl) },
                     )

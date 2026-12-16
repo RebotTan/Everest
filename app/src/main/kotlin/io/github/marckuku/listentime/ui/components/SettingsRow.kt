@@ -931,6 +931,7 @@ internal fun SettingsRow(
     enabled: Boolean = true,
     role: Role? = Role.Button,
     onClick: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -947,7 +948,7 @@ internal fun SettingsRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(RowGap),
     ) {
-        if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+        if (leading != null) leading() else if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (supporting != null) {
