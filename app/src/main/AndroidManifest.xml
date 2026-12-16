@@ -37,11 +37,40 @@
             android:name=".MainActivity"
             android:configChanges="locale|layoutDirection"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.ListenTime.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="legado" />
+                <data android:scheme="yuedu" />
+                <data android:host="import" />
+                <data android:path="/bookSource" />
+                <data android:path="/rssSource" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="legado" />
+                <data android:scheme="yuedu" />
+                <data android:host="booksource" />
+                <data android:path="/importonline" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="legado" />
+                <data android:scheme="yuedu" />
+                <data android:host="rsssource" />
+                <data android:path="/importonline" />
             </intent-filter>
         </activity>
 

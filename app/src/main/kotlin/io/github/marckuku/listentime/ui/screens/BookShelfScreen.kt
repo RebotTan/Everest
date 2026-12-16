@@ -37,6 +37,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -105,62 +107,75 @@ fun BookShelfScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .padding(start = XmLayout.PagePadding, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (batch.active) IconButton(onClick = batch::close) {
-                    Icon(XmIcons.Outlined.Close, stringResource(R.string.action_cancel))
+            val pager = rememberPagerState { 2 }
+            if (!batch.active) {
+                SlidingPagerTabs(pager, listOf(stringResource(R.string.book_shelf_title), stringResource(R.string.rss_title)),
+                    Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 6.dp))
+            }
+            HorizontalPager(pager, Modifier.weight(1f), userScrollEnabled = !batch.active) { page ->
+                if (page == 1) {
+                    Subscriptions(bookManager)
+                    return@HorizontalPager
                 }
-                Text(
-                    text = if (batch.active) stringResource(R.string.history_selected, batch.keys.size)
-                        else stringResource(R.string.book_shelf_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                BatchButton(batch, ids)
-                if (batch.active) return@Row
-                if (books.isNotEmpty()) {
-                    IconButton(onClick = { gridMode = !gridMode }) {
-                        Icon(
-                            if (gridMode) XmIcons.Outlined.ViewList else XmIcons.Outlined.GridView,
-                            contentDescription = stringResource(if (gridMode) R.string.book_layout_list else R.string.book_layout_grid),
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .padding(start = XmLayout.PagePadding, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (batch.active) IconButton(onClick = batch::close) {
+                            Icon(XmIcons.Outlined.Close, stringResource(R.string.action_cancel))
+                        }
+                        Text(
+                            text = if (batch.active) stringResource(R.string.history_selected, batch.keys.size)
+                                else stringResource(R.string.book_shelf_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        BatchButton(batch, ids)
+                        if (batch.active) return@Row
+                        if (books.isNotEmpty()) {
+                            IconButton(onClick = { gridMode = !gridMode }) {
+                                Icon(
+                                    if (gridMode) XmIcons.Outlined.ViewList else XmIcons.Outlined.GridView,
+                                    contentDescription = stringResource(if (gridMode) R.string.book_layout_list else R.string.book_layout_grid),
+                                )
+                            }
+                        }
+                        IconButton(onClick = onOpenSources) {
+                            Icon(XmIcons.Outlined.LibraryBooks, contentDescription = stringResource(R.string.book_sources_title))
+                        }
+                        if (enabledCount > 0) {
+                            IconButton(onClick = onOpenSearch) {
+                                Icon(XmIcons.Outlined.Search, contentDescription = stringResource(R.string.book_go_search))
+                            }
+                        }
+                    }
+
+                    if (books.isEmpty()) {
+                        val hasSources = enabledCount > 0
+                        EmptyState(
+                            text = stringResource(if (hasSources) R.string.book_empty_shelf else R.string.book_empty_no_sources),
+                            icon = XmIcons.Outlined.MenuBook,
+                            actionLabel = stringResource(if (hasSources) R.string.book_go_search else R.string.book_import_sources),
+                            onAction = if (hasSources) onOpenSearch else onOpenSources,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        BookshelfItems(
+                            books = books,
+                            cacheTasks = cacheTasks,
+                            gridMode = gridMode,
+                            batch = batch,
+                            onClick = { if (batch.active) batch.toggle(it.bookUrl) else onOpenReader(it) },
+                            onMore = { if (batch.active) batch.toggle(it.bookUrl) else menuBook = it },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
-                IconButton(onClick = onOpenSources) {
-                    Icon(XmIcons.Outlined.LibraryBooks, contentDescription = stringResource(R.string.book_sources_title))
-                }
-                if (enabledCount > 0) {
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(XmIcons.Outlined.Search, contentDescription = stringResource(R.string.book_go_search))
-                    }
-                }
-            }
-
-            if (books.isEmpty()) {
-                val hasSources = enabledCount > 0
-                EmptyState(
-                    text = stringResource(if (hasSources) R.string.book_empty_shelf else R.string.book_empty_no_sources),
-                    icon = XmIcons.Outlined.MenuBook,
-                    actionLabel = stringResource(if (hasSources) R.string.book_go_search else R.string.book_import_sources),
-                    onAction = if (hasSources) onOpenSearch else onOpenSources,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                BookshelfItems(
-                    books = books,
-                    cacheTasks = cacheTasks,
-                    gridMode = gridMode,
-                    batch = batch,
-                    onClick = { if (batch.active) batch.toggle(it.bookUrl) else onOpenReader(it) },
-                    onMore = { if (batch.active) batch.toggle(it.bookUrl) else menuBook = it },
-                    modifier = Modifier.weight(1f),
-                )
             }
         }
 

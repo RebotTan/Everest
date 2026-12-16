@@ -70,6 +70,7 @@ class BookManager(rootDir: File) {
         io.github.marckuku.listentime.core.book.store.SourceStateStore.init(this)
         io.github.marckuku.listentime.core.book.engine.BookMemoryCache.init(this)
     }
+    val subscriptions by lazy { RssStore(bookDir) }
     val sourceStore = BookSourceStore(bookDir)
     val shelfStore = BookshelfStore(bookDir)
     val covers = BookCoverStore(bookDir)

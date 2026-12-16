@@ -1243,4 +1243,24 @@
     <string name="batch_stop">停止</string>
     <string name="batch_account_action">对选中的 %2$d 项%1$s？</string>
     <string name="batch_account_body">更改会同步到当前账号。全选仅包含已加载的内容。\n\n%1$s</string>
+    <string name="rss_title">订阅</string>
+    <string name="rss_sources">订阅源</string>
+    <string name="rss_history">阅读记录</string>
+    <string name="rss_import">添加订阅</string>
+    <string name="rss_hint">粘贴订阅源、RSS 或网页地址</string>
+    <string name="rss_invalid">未识别到可用的订阅源</string>
+    <string name="rss_empty">暂无内容</string>
+    <string name="rss_no_sources">添加订阅源，浏览文章和常用网站</string>
+    <string name="rss_search_sources">搜索订阅源</string>
+    <string name="rss_search">搜索文章</string>
+    <string name="rss_refresh">刷新</string>
+    <string name="rss_error">加载失败，请重试</string>
+    <string name="rss_more">加载更多</string>
+    <string name="rss_unstar">取消收藏</string>
+    <string name="source_summary">新增 %1$d · 更新 %2$d · 跳过 %3$d</string>
+    <string name="source_confirm">导入 (%1$d)</string>
+    <string name="source_add">新增</string>
+    <string name="source_update">更新</string>
+    <string name="rss_imported">已导入 %1$d 个订阅源</string>
+    <string name="source_imported">已导入 %1$d 个书源</string>
 </resources>

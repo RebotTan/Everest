@@ -54,19 +54,21 @@ class BookSourceStore(private val rootDir: File) {
         }.getOrDefault(emptyList())
     }
 
-    private fun writeLocked(list: List<BookSource>) {
-        mutable.value = list
-        runCatching {
+    private fun writeLocked(list: List<BookSource>, importing: Boolean = false) {
+        val result = runCatching {
             atomicWrite(file, BookJson.encodeToString(ListSerializer(BookSource.serializer()), list))
         }
+        if (importing) result.getOrThrow()
+        mutable.value = list
     }
 
     fun get(sourceUrl: String): BookSource? = mutable.value.firstOrNull { it.bookSourceUrl == sourceUrl }
 
     fun enabledTextSources(): List<BookSource> = mutable.value.filter { it.enabled && it.isTextSource() }
 
-    fun importJson(rawJson: String): BookSourceImportResult {
-        val parsed = BookSource.parseList(rawJson)
+    fun importJson(rawJson: String) = importSources(BookSource.parseList(rawJson))
+
+    fun importSources(parsed: List<BookSource>): BookSourceImportResult {
         if (parsed.isEmpty()) return BookSourceImportResult(0, 0, 0)
         synchronized(lock) {
             val current = mutable.value.associateBy { it.bookSourceUrl }.toMutableMap()
@@ -88,7 +90,7 @@ class BookSourceStore(private val rootDir: File) {
                     updated++
                 }
             }
-            writeLocked(current.values.toList())
+            writeLocked(current.values.toList(), importing = true)
             return BookSourceImportResult(added, updated, skipped)
         }
     }

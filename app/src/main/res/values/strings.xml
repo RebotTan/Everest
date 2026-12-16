@@ -1281,4 +1281,24 @@
     <string name="batch_stop">Stop</string>
     <string name="batch_account_action">%1$s (%2$d)?</string>
     <string name="batch_account_body">Changes sync to this account. Select all includes only loaded items.\n\n%1$s</string>
+    <string name="rss_title">Subscriptions</string>
+    <string name="rss_sources">Feeds</string>
+    <string name="rss_history">Reading history</string>
+    <string name="rss_import">Add subscription</string>
+    <string name="rss_hint">Paste a feed definition, RSS or website URL</string>
+    <string name="rss_invalid">No valid feeds found</string>
+    <string name="rss_empty">Nothing here yet</string>
+    <string name="rss_no_sources">Add feeds to read articles and browse websites</string>
+    <string name="rss_search_sources">Search feeds</string>
+    <string name="rss_search">Search articles</string>
+    <string name="rss_refresh">Refresh</string>
+    <string name="rss_error">Could not load content. Try again.</string>
+    <string name="rss_more">Load more</string>
+    <string name="rss_unstar">Remove from favorites</string>
+    <string name="source_summary">%1$d new · %2$d updates · %3$d skipped</string>
+    <string name="source_confirm">Import (%1$d)</string>
+    <string name="source_add">New</string>
+    <string name="source_update">Update</string>
+    <string name="rss_imported">Imported %1$d subscriptions</string>
+    <string name="source_imported">Imported %1$d book sources</string>
 </resources>

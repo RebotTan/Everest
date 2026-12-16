@@ -39,7 +39,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -79,7 +78,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.model.BookSource
-import io.github.marckuku.listentime.core.book.model.BookSourceImportResult
+import io.github.marckuku.listentime.core.book.SourceLink
+import io.github.marckuku.listentime.core.book.SourceKind
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -106,7 +106,8 @@ fun BookSourcesScreen(
     var showImportSheet by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
+    var request by remember { mutableStateOf<ImportRequest?>(null) }
+    val importing = request != null
     var searching by rememberSaveable { mutableStateOf(false) }
     var filterQuery by rememberSaveable { mutableStateOf("") }
     var selectedGroup by rememberSaveable { mutableStateOf<String?>(null) }
@@ -175,32 +176,12 @@ fun BookSourcesScreen(
     }
     val enabledCount = remember(sources) { sources.count { it.enabled && it.isTextSource() } }
 
-    fun reportImport(res: BookSourceImportResult) {
-        scope.launch {
-            val msg = if (res.totalImported > 0) {
-                resources.getString(R.string.book_sources_import_done, res.totalImported, res.added, res.updated)
-            } else {
-                resources.getString(R.string.book_sources_import_none)
-            }
-            snackbar?.showSnackbar(msg)
-        }
-    }
+    request?.let { SourceImportSheet(bookManager, it) { request = null } }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        importing = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        .orEmpty()
-                    bookManager.importSourcesFromText(text)
-                }
-            }
-            importing = false
-            result.onSuccess(::reportImport).onFailure {
-                snackbar?.showSnackbar(resources.getString(R.string.book_sources_import_failed))
-            }
+        if (uri != null) request = ImportRequest {
+            val raw = context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+            SourceLink.parse(raw.trim()) ?: SourceLink(SourceKind.BOOK, raw)
         }
     }
 
@@ -254,9 +235,6 @@ fun BookSourcesScreen(
                     .widthIn(max = XmLayout.ContentWidth)
                     .fillMaxSize(),
             ) {
-                if (importing) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-                }
                 val motion = MaterialTheme.motionScheme
                 AnimatedVisibility(
                     visible = searching && !batch.active && sources.isNotEmpty(),
@@ -429,7 +407,7 @@ fun BookSourcesScreen(
         val clipboardUrl = remember {
             val cm = context.getSystemService(ClipboardManager::class.java)
             val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
-            if (clip.startsWith("http://", true) || clip.startsWith("https://", true)) clip else ""
+            if (SourceLink.parse(clip) != null || clip.startsWith("http://", true) || clip.startsWith("https://", true)) clip else ""
         }
         var urlInput by remember { mutableStateOf(clipboardUrl) }
         val focus = remember { FocusRequester() }
@@ -437,14 +415,7 @@ fun BookSourcesScreen(
             val target = urlInput.trim()
             if (target.isEmpty()) return
             showUrlDialog = false
-            importing = true
-            scope.launch {
-                val res = bookManager.importSourcesFromUrl(target)
-                importing = false
-                res.onSuccess(::reportImport).onFailure {
-                    snackbar?.showSnackbar(resources.getString(R.string.book_sources_import_failed))
-                }
-            }
+            request = ImportRequest(target, SourceKind.BOOK)
         }
         XmAlertDialog(
             onDismissRequest = { showUrlDialog = false },
@@ -507,16 +478,7 @@ fun BookSourcesScreen(
                     onClick = {
                         val raw = textInput
                         showPasteDialog = false
-                        importing = true
-                        scope.launch {
-                            val res = withContext(Dispatchers.IO) {
-                                runCatching { bookManager.importSourcesFromText(raw) }
-                            }
-                            importing = false
-                            res.onSuccess(::reportImport).onFailure {
-                                snackbar?.showSnackbar(resources.getString(R.string.book_sources_import_failed))
-                            }
-                        }
+                        request = ImportRequest(raw, SourceKind.BOOK)
                     },
                 )
             },
