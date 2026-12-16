@@ -90,7 +90,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 @Composable
-fun XmApp(requestPlayer: Boolean = false, consumeRequest: () -> Unit = {}) {
+fun XmApp(
+    requestPlayer: Boolean = false,
+    consumeRequest: () -> Unit = {},
+    pendingLocalBook: android.net.Uri? = null,
+    consumeLocalBook: () -> Unit = {},
+) {
     val application = LocalContext.current.applicationContext as XmApplication
     val accounts: AccountViewModel = viewModel(
         factory = AccountViewModel.factory(application.accounts, application.login, application.playback, application.profile),
@@ -175,6 +180,7 @@ fun XmApp(requestPlayer: Boolean = false, consumeRequest: () -> Unit = {}) {
         arbiter = remember(application) { application.arbiter },
         bookManager = application.books,
         readAloud = application.bookReadAloud, requestPlayer = requestPlayer, consumeRequest = consumeRequest,
+        pendingLocalBook = pendingLocalBook, consumeLocalBook = consumeLocalBook,
         bookSearchPage = { viewModel(viewModelStoreOwner = routeStores.owner(AppRoute.BookSearch.contentKey)) },
         updates = application.updates,
         contentPreference = preference,
@@ -218,6 +224,8 @@ internal fun XmAppContent(
     readAloud: BookReadAloudController? = null,
     requestPlayer: Boolean = false,
     consumeRequest: () -> Unit = {},
+    pendingLocalBook: android.net.Uri? = null,
+    consumeLocalBook: () -> Unit = {},
     bookManager: BookManager? = null,
     bookSearchPage: @Composable () -> BookSearchViewModel = { viewModel() },
 ) {
@@ -404,6 +412,35 @@ internal fun XmAppContent(
     fun closeBookReader() {
         if (activeBookReader == null || bookReaderClosing) return
         bookReaderClosing = true
+    }
+
+    val appContext = LocalContext.current
+    val appResources = androidx.compose.ui.platform.LocalResources.current
+    val appSnackbar = io.github.marckuku.listentime.ui.components.LocalAppSnackbar.current
+    LaunchedEffect(pendingLocalBook, bookManager) {
+        val uri = pendingLocalBook ?: return@LaunchedEffect
+        val manager = bookManager ?: return@LaunchedEffect
+        consumeLocalBook()
+        val result = importLocalBookUri(appContext, manager, uri)
+        result.onSuccess { info ->
+            if (Destination.Book in tabs(contentPreference)) {
+                onSelect(Destination.Book)
+            }
+            stack.removeAll { it is AppRoute.BookReader }
+            bookReaderClosing = false
+            bookOpenFromShelf = false
+            bookOpenRect = null
+            manager.warmCacheSync(info.book, info.book.durChapterIndex)
+            navigator.push(AppRoute.BookReader(encodeBookRoute(info.book), info.book.durChapterIndex))
+            val msg = if (info.alreadyOnShelf) {
+                appResources.getString(R.string.book_local_opened_existing, info.book.name)
+            } else {
+                appResources.getString(R.string.book_local_imported_single, info.book.name)
+            }
+            appSnackbar?.showSnackbar(msg)
+        }.onFailure {
+            appSnackbar?.showSnackbar(appResources.getString(R.string.book_local_import_failed))
+        }
     }
 
     val colors = ShortNavigationBarItemDefaults.colors(

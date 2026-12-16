@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -108,17 +109,138 @@ import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlin.math.roundToInt
 
-private val BookCoverPalettes = listOf(
-    Color(0xFF4A6272) to Color(0xFF283842),
-    Color(0xFF77564B) to Color(0xFF422D27),
-    Color(0xFF4D644B) to Color(0xFF283626),
-    Color(0xFF59506C) to Color(0xFF302A3E),
-    Color(0xFF816346) to Color(0xFF4B3725),
-    Color(0xFF386F73) to Color(0xFF183E45),
+private data class BookCoverPalette(
+    val bgTop: Color,
+    val bgBottom: Color,
+    val ink: Color,
+    val sub: Color,
+    val accent: Color,
+    val watermark: Color,
+    val glow: Color,
+    val edge: Color,
+)
+
+private val BookCoverLightPalettes = listOf(
+    // 竹影浅青
+    BookCoverPalette(
+        bgTop = Color(0xFFEAF3EE), bgBottom = Color(0xFFDCEBE3),
+        ink = Color(0xFF1D372C), sub = Color(0x9E1D372C),
+        accent = Color(0xFF2D8A68), watermark = Color(0x121D372C),
+        glow = Color(0xADFFFFFF), edge = Color(0x262D644E),
+    ),
+    // 宣纸暖白
+    BookCoverPalette(
+        bgTop = Color(0xFFF7F2E8), bgBottom = Color(0xFFEDE4D4),
+        ink = Color(0xFF32281F), sub = Color(0x9932281F),
+        accent = Color(0xFFB0784E), watermark = Color(0x124E3824),
+        glow = Color(0xB8FFFFFF), edge = Color(0x29786048),
+    ),
+    // 月白雾蓝
+    BookCoverPalette(
+        bgTop = Color(0xFFECF2F8), bgBottom = Color(0xFFDDE7F2),
+        ink = Color(0xFF213346), sub = Color(0x99213346),
+        accent = Color(0xFF4B7AA3), watermark = Color(0x1221374E),
+        glow = Color(0xB3FFFFFF), edge = Color(0x263C5C7C),
+    ),
+    // 杏粉陶纸
+    BookCoverPalette(
+        bgTop = Color(0xFFF8EFEA), bgBottom = Color(0xFFEFE1D9),
+        ink = Color(0xFF442C24), sub = Color(0x99442C24),
+        accent = Color(0xFFB96B52), watermark = Color(0x125C3226),
+        glow = Color(0xB3FFFFFF), edge = Color(0x26885848),
+    ),
+    // 暮烟浅紫
+    BookCoverPalette(
+        bgTop = Color(0xFFF1EEF8), bgBottom = Color(0xFFE4DFF0),
+        ink = Color(0xFF312944), sub = Color(0x99312944),
+        accent = Color(0xFF7A66A6), watermark = Color(0x123C2E5C),
+        glow = Color(0xB3FFFFFF), edge = Color(0x26605084),
+    ),
+    // 青瓷雾绿
+    BookCoverPalette(
+        bgTop = Color(0xFFE8F4F3), bgBottom = Color(0xFFD8EAE8),
+        ink = Color(0xFF1D3939), sub = Color(0x991D3939),
+        accent = Color(0xFF2D8582), watermark = Color(0x121C4242),
+        glow = Color(0xADFFFFFF), edge = Color(0x26306868),
+    ),
+    // 麦芽浅驼
+    BookCoverPalette(
+        bgTop = Color(0xFFF5F0E4), bgBottom = Color(0xFFEAE0CD),
+        ink = Color(0xFF3B3123), sub = Color(0x993B3123),
+        accent = Color(0xFF9E7F4E), watermark = Color(0x12544226),
+        glow = Color(0xB3FFFFFF), edge = Color(0x297E6846),
+    ),
+    // 云灰素纸
+    BookCoverPalette(
+        bgTop = Color(0xFFF0F3F5), bgBottom = Color(0xFFE3E8EC),
+        ink = Color(0xFF2A323A), sub = Color(0x992A323A),
+        accent = Color(0xFF5B6E82), watermark = Color(0x112A3644),
+        glow = Color(0xB8FFFFFF), edge = Color(0x26546270),
+    ),
+)
+
+private val BookCoverDarkPalettes = listOf(
+    // 松烟青（深）
+    BookCoverPalette(
+        bgTop = Color(0xFF1E2F28), bgBottom = Color(0xFF15221D),
+        ink = Color(0xFFE4F0EA), sub = Color(0xA8E4F0EA),
+        accent = Color(0xFF68CCA0), watermark = Color(0x13AAEBCD),
+        glow = Color(0x2468CCA0), edge = Color(0x218CD2B4),
+    ),
+    // 暖墨宣纸（深）
+    BookCoverPalette(
+        bgTop = Color(0xFF2D2722), bgBottom = Color(0xFF211C18),
+        ink = Color(0xFFF0E9DE), sub = Color(0xA8F0E9DE),
+        accent = Color(0xFFD8A679), watermark = Color(0x13F5DCBE),
+        glow = Color(0x21D8A679), edge = Color(0x1FDCC3A5),
+    ),
+    // 夜雾蓝（深）
+    BookCoverPalette(
+        bgTop = Color(0xFF202A36), bgBottom = Color(0xFF161E28),
+        ink = Color(0xFFE6EEF6), sub = Color(0xA8E6EEF6),
+        accent = Color(0xFF84B4DC), watermark = Color(0x13AFD2F5),
+        glow = Color(0x2484B4DC), edge = Color(0x21A0C3E6),
+    ),
+    // 陶土褐（深）
+    BookCoverPalette(
+        bgTop = Color(0xFF332420), bgBottom = Color(0xFF251A17),
+        ink = Color(0xFFF4EAE4), sub = Color(0xA8F4EAE4),
+        accent = Color(0xFFDF977E), watermark = Color(0x13F5C3AF),
+        glow = Color(0x24DF977E), edge = Color(0x1FE1B4A5),
+    ),
+    // 暮烟紫（深）
+    BookCoverPalette(
+        bgTop = Color(0xFF2A2535), bgBottom = Color(0xFF1E1A27),
+        ink = Color(0xFFECE8F6), sub = Color(0xA8ECE8F6),
+        accent = Color(0xFFB39EE0), watermark = Color(0x13CDBEF5),
+        glow = Color(0x24B39EE0), edge = Color(0x21BEAFE6),
+    ),
+    // 青黛碧（深）
+    BookCoverPalette(
+        bgTop = Color(0xFF1C2E2F), bgBottom = Color(0xFF142122),
+        ink = Color(0xFFE3F0F0), sub = Color(0xA8E3F0F0),
+        accent = Color(0xFF6DC6C2), watermark = Color(0x13A5E6E4),
+        glow = Color(0x246DC6C2), edge = Color(0x2191D2D0),
+    ),
+    // 胡桃驼（深）
+    BookCoverPalette(
+        bgTop = Color(0xFF2E2921), bgBottom = Color(0xFF211D17),
+        ink = Color(0xFFF1EAE0), sub = Color(0xA8F1EAE0),
+        accent = Color(0xFFCAAE7B), watermark = Color(0x13EBD7AF),
+        glow = Color(0x21CAAE7B), edge = Color(0x1FD7C39B),
+    ),
+    // 岩灰蓝（深）
+    BookCoverPalette(
+        bgTop = Color(0xFF252A30), bgBottom = Color(0xFF1B1F24),
+        ink = Color(0xFFE9EEF2), sub = Color(0xA8E9EEF2),
+        accent = Color(0xFF96AABF), watermark = Color(0x13C3D2E1),
+        glow = Color(0x2196AABF), edge = Color(0x21AFBECB),
+    ),
 )
 
 /**
- * Editorial portrait book cover with soft elevation and refined typographic fallback when no cover image is available.
+ * Editorial portrait book cover with soft paper (light) / mineral dark-paper (dark) fallback,
+ * subtle physical spine crease and oversized letterpress first-character watermark.
  */
 @Composable
 internal fun BookCover(
@@ -128,90 +250,175 @@ internal fun BookCover(
     cornerRadius: Dp = 10.dp,
     elevation: Dp = 2.dp,
     author: String? = null,
-    fallbackTopPadding: Dp = 8.dp,
+    formatTag: String? = null,
+    @Suppress("UNUSED_PARAMETER") fallbackTopPadding: Dp = 0.dp,
 ) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(cornerRadius)
-    val palette = remember(title) {
-        BookCoverPalettes[title.hashCode().mod(BookCoverPalettes.size)]
+    val palette = remember(title, isDark) {
+        val list = if (isDark) BookCoverDarkPalettes else BookCoverLightPalettes
+        list[title.hashCode().mod(list.size)]
     }
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    val watermarkChar = remember(title) {
+        title.trim().firstOrNull()?.toString().orEmpty()
+    }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .then(
                 if (elevation > 0.dp) {
                     Modifier.shadow(
                         elevation = elevation,
                         shape = shape,
-                        ambientColor = Color.Black.copy(alpha = 0.18f),
-                        spotColor = Color.Black.copy(alpha = 0.22f),
+                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.16f),
                     )
                 } else {
                     Modifier
                 },
             )
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(palette.first, palette.second)))
-            .border(BorderStroke(0.5.dp, borderColor), shape),
+            .background(Brush.linearGradient(listOf(palette.bgTop, palette.bgBottom)))
+            .border(BorderStroke(0.6.dp, palette.edge), shape),
     ) {
-        // Fine arcs along the lower edge suggest the contours of a landscape.
-        Box(Modifier.matchParentSize().drawBehind {
-            val stroke = Stroke(width = 0.8.dp.toPx())
-            repeat(7) { index ->
-                drawCircle(
-                    Color.White.copy(alpha = 0.13f),
-                    radius = size.width * (0.68f + index * 0.055f),
-                    center = Offset(size.width * 0.18f, size.height * 1.48f),
-                    style = stroke,
+        val compact = maxWidth < 72.dp
+
+        // Subtle luminous top-right wash & right page edge highlight.
+        Box(
+            Modifier
+                .matchParentSize()
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(palette.glow, Color.Transparent),
+                            center = Offset(size.width * 0.86f, size.height * 0.12f),
+                            radius = size.maxDimension * 0.62f,
+                        ),
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = if (isDark) 0.08f else 0.22f),
+                        start = Offset(size.width - 0.75.dp.toPx(), 0f),
+                        end = Offset(size.width - 0.75.dp.toPx(), size.height),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                },
+        )
+
+        // Subtle oversized letterpress watermark bled softly at bottom-right.
+        if (watermarkChar.isNotEmpty()) {
+            Text(
+                text = watermarkChar,
+                fontSize = if (compact) 46.sp else 84.sp,
+                lineHeight = if (compact) 46.sp else 84.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Serif,
+                color = palette.watermark,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = if (compact) 5.dp else 8.dp, y = if (compact) 11.dp else 18.dp),
+            )
+        }
+
+        // Physical book spine crease on the left edge.
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(if (compact) 5.dp else 7.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to (if (isDark) Color.Black.copy(alpha = 0.28f) else Color(0x1A403628)),
+                        0.55f to (if (isDark) Color.Black.copy(alpha = 0.08f) else Color(0x06403628)),
+                        0.66f to Color.White.copy(alpha = if (isDark) 0.15f else 0.78f),
+                        0.80f to Color.White.copy(alpha = if (isDark) 0.04f else 0.22f),
+                        1.0f to Color.Transparent,
+                    ),
+                ),
+        )
+
+        if (compact) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 9.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 1.24.em),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.5.sp, maxFontSize = 11.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = palette.ink,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        })
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxHeight()
-                .width(5.dp)
-                .background(Color.Black.copy(alpha = 0.14f)),
-        )
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 5.dp)
-                .fillMaxHeight()
-                .width(1.dp)
-                .background(Color.White.copy(alpha = 0.10f)),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 10.dp, end = 6.dp, top = fallbackTopPadding, bottom = 8.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge.copy(lineHeight = 1.3.em),
-                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp),
-                modifier = Modifier.weight(1f, fill = false),
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Serif,
-                color = Color.White.copy(alpha = 0.92f),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            if (!author.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = author,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.80f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge.copy(lineHeight = 1.28.em),
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = 11.sp,
+                            maxFontSize = if (title.length > 5) 13.5.sp else 15.sp,
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = palette.ink,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Box(
+                        Modifier
+                            .size(width = 16.dp, height = 2.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent.copy(alpha = 0.85f)),
+                    )
+                }
+
+                val cleanAuthor = author?.trim().orEmpty()
+                val cleanTag = formatTag?.trim().orEmpty()
+                if (cleanAuthor.isNotEmpty() || cleanTag.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Text(
+                            text = cleanAuthor,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = palette.sub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (cleanTag.isNotEmpty()) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = cleanTag,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 0.05.em,
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.sub.copy(alpha = 0.72f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
+
         if (!coverUrl.isNullOrBlank()) {
             AsyncImage(
                 model = coverUrl,

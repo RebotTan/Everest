@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.marckuku.listentime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.2.3"
+        versionCode = 16
+        versionName = "0.2.4"
     }
 
     androidResources {

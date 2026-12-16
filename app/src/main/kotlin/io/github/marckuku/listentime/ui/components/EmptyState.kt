@@ -6,9 +6,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,8 +27,9 @@ import io.github.marckuku.listentime.core.designsystem.XmLayout
 
 /**
  * What a page shows when it has nothing to list, or when loading failed: an optional soft badge, one line, and at most
- * one action. Every page uses this shape, so a reader recognises the state before reading the words.
+ * one primary action (with an optional secondary action when two starting paths are genuinely peer).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EmptyState(
     text: String,
@@ -34,6 +38,8 @@ fun EmptyState(
     detail: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
     inList: Boolean = false,
 ) {
     val dockHeight = LocalDockHeight.current
@@ -64,7 +70,17 @@ fun EmptyState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
         }
-        if (actionLabel != null && onAction != null) {
+        val hasPrimary = actionLabel != null && onAction != null
+        val hasSecondary = secondaryActionLabel != null && onSecondaryAction != null
+        if (hasPrimary && hasSecondary) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(onClick = onAction) { Text(actionLabel) }
+                FilledTonalButton(onClick = onSecondaryAction) { Text(secondaryActionLabel) }
+            }
+        } else if (hasPrimary) {
             FilledTonalButton(onClick = onAction) { Text(actionLabel) }
         }
     }

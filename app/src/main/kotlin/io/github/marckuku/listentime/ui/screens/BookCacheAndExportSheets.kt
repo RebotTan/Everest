@@ -447,6 +447,7 @@ internal fun BookExportSheet(
                         chapters = chapters,
                         chapterCache = bookManager.chapterCache,
                         format = chosenFormat,
+                        chapterReader = { ch -> bookManager.readCachedChapterContent(book.bookUrl, ch) },
                         transform = if (!purify) null else { chapter, raw ->
                             bookManager.contentProcessor.process(book, chapter, raw, exportConfig)
                         },
