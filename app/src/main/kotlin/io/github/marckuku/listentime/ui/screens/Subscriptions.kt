@@ -3,7 +3,6 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -14,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,6 +24,7 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.*
 import io.github.marckuku.listentime.core.book.model.*
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
+import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.ui.components.*
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.*
@@ -48,7 +49,9 @@ internal fun Subscriptions(manager: BookManager) {
     val context = LocalContext.current
     var view by rememberSaveable { mutableStateOf(FeedView.SOURCES) }
     var openUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    val source = feeds.find { it.sourceUrl == openUrl && it.enabled }
+    val source = feeds.find { it.sourceUrl == openUrl }
+    val sourceList = rememberLazyListState()
+    val focus = LocalFocusManager.current
     var article by remember { mutableStateOf<RssArticle?>(null) }
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -92,7 +95,8 @@ internal fun Subscriptions(manager: BookManager) {
                     FeedView.SOURCES -> R.string.rss_sources
                     FeedView.FAVORITES -> R.string.player_favorite
                     FeedView.HISTORY -> R.string.rss_history
-                }), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                }), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (view == FeedView.SOURCES) {
                     IconButton({ view = FeedView.FAVORITES }) {
                         Icon(XmIcons.Outlined.Star, stringResource(R.string.player_favorite))
@@ -100,14 +104,17 @@ internal fun Subscriptions(manager: BookManager) {
                     IconButton({ view = FeedView.HISTORY }) {
                         Icon(XmIcons.Outlined.History, stringResource(R.string.rss_history))
                     }
-                    IconButton({ adding = true }) { Icon(XmIcons.Outlined.Add, stringResource(R.string.rss_import)) }
+                    TopGlassIconButton(XmIcons.Outlined.Add, stringResource(R.string.rss_import), { adding = true })
                 }
             }
             if (view != FeedView.SOURCES) {
                 val rows = if (view == FeedView.FAVORITES) records.favorites else records.history
                 if (rows.isEmpty()) FeedMessage(R.string.rss_empty)
                 else LazyColumn(contentPadding = PaddingValues(bottom = bottom)) {
-                    items(rows, key = { it.id }) { ArticleRow(it, false, ::read) }
+                    itemsIndexed(rows, key = { _, item -> item.id }) { index, item ->
+                        if (index > 0) MediaHairlineDivider(startIndent = XmLayout.PagePadding)
+                        ArticleRow(item, false, ::read)
+                    }
                 }
             } else if (feeds.isEmpty()) {
                 EmptyState(text = stringResource(R.string.rss_no_sources), icon = XmIcons.Outlined.Link,
@@ -115,32 +122,43 @@ internal fun Subscriptions(manager: BookManager) {
             } else {
                 val groups = remember(feeds) { feeds.flatMap { it.groups() }.distinct() }
                 LaunchedEffect(groups) { if (group !in groups) group = null }
-                XmTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    placeholder = stringResource(R.string.rss_search_sources), leadingIcon = XmIcons.Outlined.Search)
-                if (groups.isNotEmpty()) LazyRow(contentPadding = PaddingValues(16.dp, 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                XmTextField(
+                    query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding),
+                    placeholder = stringResource(R.string.rss_search_sources),
+                    leadingIcon = XmIcons.Outlined.Search,
+                    trailingIcon = if (query.isEmpty()) null else ({
+                        IconButton({ query = "" }) { Icon(XmIcons.Outlined.Close, stringResource(R.string.search_clear)) }
+                    }),
+                    onImeAction = { focus.clearFocus() },
+                )
+                if (groups.isNotEmpty()) LazyRow(
+                    contentPadding = PaddingValues(XmLayout.PagePadding, 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     item { BrowsePillChip(stringResource(R.string.book_sources_all_groups), group == null, { group = null }) }
                     items(groups) { label -> BrowsePillChip(label, group == label, { group = label }) }
+                } else Spacer(Modifier.height(8.dp))
+                val filtered = remember(feeds, group, query) {
+                    val term = query.trim()
+                    feeds.filter { feed ->
+                        (group == null || group in feed.groups()) &&
+                            (feed.sourceName.contains(term, true) || feed.sourceUrl.contains(term, true) ||
+                                feed.sourceGroup.orEmpty().contains(term, true))
+                    }
                 }
-                val filtered = feeds.filter { (group == null || group in it.groups()) &&
-                    (it.sourceName.contains(query.trim(), true) || it.sourceUrl.contains(query.trim(), true)) }
                 if (filtered.isEmpty()) FeedMessage(R.string.rss_empty)
-                LazyColumn(contentPadding = PaddingValues(bottom = bottom)) {
-                    items(filtered, key = { it.sourceUrl }) { feed ->
-                        Row(Modifier.fillMaxWidth().clickable(enabled = feed.enabled) { openUrl = feed.sourceUrl }
-                            .padding(start = 16.dp, end = 4.dp).heightIn(min = 66.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(feed.sourceName, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                                Text(feed.sourceGroup?.takeIf { it.isNotBlank() } ?: feed.sourceUrl,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            XmSwitch(feed.enabled, { enabled ->
-                                save { store.edit(feed.sourceUrl) { it.copy(enabled = enabled) } }
-                            })
-                            IconButton({ editing = feed }) { Icon(XmIcons.Outlined.MoreVert, stringResource(R.string.action_more)) }
-                        }
+                LazyColumn(
+                    state = sourceList,
+                    modifier = Modifier.weight(1f).softScrollEdges(sourceList),
+                    contentPadding = PaddingValues(bottom = bottom),
+                ) {
+                    itemsIndexed(filtered, key = { _, feed -> feed.sourceUrl }) { index, feed ->
+                        if (index > 0) MediaHairlineDivider(startIndent = XmLayout.PagePadding + 48.dp)
+                        FeedRow(
+                            feed,
+                            onOpen = { focus.clearFocus(); openUrl = feed.sourceUrl },
+                            onManage = { focus.clearFocus(); editing = feed },
+                        )
                     }
                 }
             }
@@ -195,6 +213,41 @@ internal fun Subscriptions(manager: BookManager) {
     request?.let { SourceImportSheet(manager, it) { request = null } }
 }
 
+private fun displayHost(url: String): String? =
+    android.net.Uri.parse(url).host?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+
+@Composable
+private fun FeedRow(feed: RssSource, onOpen: () -> Unit, onManage: () -> Unit) {
+    val website = feed.singleUrl || !feed.startHtml.isNullOrBlank()
+    val subtitle = remember(feed) {
+        val host = displayHost(feed.sourceUrl)?.takeUnless { it.equals(feed.sourceName, ignoreCase = true) }
+        (feed.groups() + listOfNotNull(host)).distinct().joinToString(" · ")
+    }
+    Row(
+        Modifier.fillMaxWidth().quietClickable(onLongClick = onManage, onClick = onOpen)
+            .heightIn(min = 68.dp).padding(start = XmLayout.PagePadding, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsToneBadge(
+            icon = if (website) XmIcons.Outlined.Language else XmIcons.Outlined.MenuBook,
+            tone = if (website) SettingsTone.Listen else SettingsTone.Book,
+        )
+        Column(
+            Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(feed.sourceName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onManage) {
+            Icon(XmIcons.Outlined.MoreHoriz, stringResource(R.string.action_more),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @Composable
 private fun FeedMessage(label: Int) {
     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -204,13 +257,19 @@ private fun FeedMessage(label: Int) {
 
 @Composable
 private fun ArticleRow(item: RssArticle, read: Boolean, open: (RssArticle) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { open(item) }.padding(16.dp, 12.dp),
+    Row(Modifier.fillMaxWidth().quietClickable { open(item) }.heightIn(min = 56.dp)
+        .padding(XmLayout.PagePadding, 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(item.title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium,
                 color = if (read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-            Text(item.date.ifBlank { item.link }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            val subtitle = remember(item) {
+                listOfNotNull(displayHost(item.link) ?: displayHost(item.origin), item.date.takeIf { it.isNotBlank() })
+                    .joinToString(" · ")
+            }
+            if (subtitle.isNotEmpty()) Text(subtitle, Modifier.padding(top = 3.dp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
         }
         if (item.image.startsWith("http")) AsyncImage(item.image, null,
             Modifier.padding(start = 12.dp).size(58.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop)
@@ -297,7 +356,10 @@ private fun FeedArticles(
         val shown = if (remote || query.isBlank()) rows else rows.filter { it.title.contains(query.trim(), true) }
         val readIds = remember(history) { history.mapTo(hashSetOf()) { it.id } }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
-            items(shown, key = { it.id }) { ArticleRow(it, it.id in readIds, read) }
+            itemsIndexed(shown, key = { _, item -> item.id }) { index, item ->
+                if (index > 0) MediaHairlineDivider(startIndent = XmLayout.PagePadding)
+                ArticleRow(item, item.id in readIds, read)
+            }
             item {
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
                 else {
