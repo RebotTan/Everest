@@ -7,16 +7,12 @@ import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.EaseOutCubic
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,11 +42,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
@@ -59,10 +50,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +63,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -105,11 +93,11 @@ import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.quietSelectable
 import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
-import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
+import io.github.marckuku.listentime.ui.components.SlidingPagerTabs
+import io.github.marckuku.listentime.ui.components.SlidingSegments
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import java.io.File
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -142,7 +130,7 @@ internal fun presetDisplayName(preset: ReaderThemePreset): String {
 }
 
 /**
- * 3-tab reader settings sheet with full custom theme preset creation (text color, bg color, bg image) and ordering.
+ * 4-tab reader settings sheet with full custom theme preset creation (text color, bg color, bg image) and ordering.
  */
 @Composable
 internal fun BookReaderSettingsSheet(
@@ -162,7 +150,6 @@ internal fun BookReaderSettingsSheet(
         R.string.book_reader_tab_margins,
     )
     val pagerState = rememberPagerState(initialPage = 0) { tabLabels.size }
-    val pagerScope = rememberCoroutineScope()
 
     BookPanelSheet(
         onDismiss = onDismiss,
@@ -171,82 +158,12 @@ internal fun BookReaderSettingsSheet(
     ) {
         val motion = MaterialTheme.motionScheme
         val animations = rememberAnimationsEnabled()
-        val raisedSurface = sheetRaisedSurfaceColor()
         Column(Modifier.fillMaxWidth()) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-            ) {
-                CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                    ) {
-                        val tabCount = tabLabels.size
-                        val tabWidth = maxWidth / tabCount
-                        val rawPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                            .coerceIn(0f, (tabCount - 1).toFloat())
-                        val tabHeight = 36.dp
-                        Surface(
-                            color = raisedSurface,
-                            shape = CircleShape,
-                            shadowElevation = 1.dp,
-                            modifier = Modifier
-                                .offset(x = tabWidth * rawPage)
-                                .width(tabWidth)
-                                .height(tabHeight),
-                        ) {}
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectableGroup(),
-                        ) {
-                            val selectedColor = MaterialTheme.colorScheme.onSurface
-                            val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            tabLabels.forEachIndexed { idx, labelRes ->
-                                val selected = pagerState.currentPage == idx
-                                val activeFraction = (1f - abs(rawPage - idx)).coerceIn(0f, 1f)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(tabHeight)
-                                        .clip(CircleShape)
-                                        .quietSelectable(
-                                            selected = selected,
-                                            role = Role.Tab,
-                                            onClick = {
-                                                pagerScope.launch {
-                                                    if (animations) {
-                                                        pagerState.animateScrollToPage(
-                                                            idx,
-                                                            animationSpec = tween(260, easing = EaseOutCubic),
-                                                        )
-                                                    } else {
-                                                        pagerState.scrollToPage(idx)
-                                                    }
-                                                }
-                                            },
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = stringResource(labelRes),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (activeFraction > 0.5f) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = lerp(unselectedColor, selectedColor, activeFraction),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            SlidingPagerTabs(
+                pager = pagerState,
+                labels = tabLabels.map { stringResource(it) },
+                modifier = Modifier.padding(horizontal = 18.dp),
+            )
             val panelBg = MaterialTheme.colorScheme.surfaceContainerLow
             SettlingPager(
                 state = pagerState,
@@ -1000,24 +917,11 @@ private fun ThemePresetEditorSheet(
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f),
                     )
-                    SingleChoiceSegmentedButtonRow {
-                        SegmentedButton(
-                            selected = !useImageBg,
-                            onClick = { useImageBg = false },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2),
-                            icon = {},
-                        ) {
-                            Text(stringResource(R.string.book_preset_bg_solid))
-                        }
-                        SegmentedButton(
-                            selected = useImageBg,
-                            onClick = { useImageBg = true },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2),
-                            icon = {},
-                        ) {
-                            Text(stringResource(R.string.book_preset_bg_image))
-                        }
-                    }
+                    SlidingSegments(
+                        labels = listOf(stringResource(R.string.book_preset_bg_solid), stringResource(R.string.book_preset_bg_image)),
+                        selected = if (useImageBg) 1 else 0,
+                        modifier = Modifier.weight(2f),
+                    ) { useImageBg = it == 1 }
                 }
                 Spacer(Modifier.height(10.dp))
                 if (!useImageBg) {
