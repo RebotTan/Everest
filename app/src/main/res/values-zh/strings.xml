@@ -2,7 +2,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="tab_discover">听书</string>
     <string name="tab_library">听过</string>
-    <string name="downloads_title">下载</string>
+    <string name="downloads_title">下载管理</string>
     <string name="tab_me">我的</string>
 
     <string name="mini_player_idle">未在播放</string>
@@ -120,6 +120,7 @@
     <string name="appearance_color_orange">橙色</string>
     <string name="appearance_color_pink">粉色</string>
     <string name="appearance_color_yellow">黄色</string>
+    <string name="appearance_custom_title">自定义主题色</string>
     <string name="appearance_color_custom">自定义</string>
     <string name="appearance_color_apply">应用</string>
     <string name="appearance_color_preview">文字预览</string>
@@ -158,6 +159,7 @@
     <string name="update_available_body">当前版本 %1$s。</string>
     <string name="update_later">稍后</string>
     <string name="update_ignore">忽略此版本</string>
+    <string name="update_accelerate">国内加速</string>
     <string name="update_download">下载更新</string>
     <string name="update_cancel">取消下载</string>
     <string name="update_downloading">正在下载 %1$d%%</string>
@@ -429,7 +431,8 @@
     <string name="downloads_done">已下载</string>
     <string name="downloads_tab_done">已下载</string>
     <string name="downloads_tab_active">下载中</string>
-    <string name="downloads_tab_count">%1$s %2$d</string>
+    <string name="downloads_tab_count">%1$s (%2$d)</string>
+    <string name="downloads_storage_title">离线下载空间</string>
     <string name="downloads_storage_used">下载占用 %1$s</string>
     <string name="downloads_storage_free">剩余 %1$s</string>
     <string name="downloads_progress_size">%1$s / %2$s</string>
@@ -934,7 +937,24 @@
     <string name="book_cover_more">%1$s，更多操作</string>
     <string name="book_cover_change">更换封面</string>
     <string name="book_cover_pick">本地选图</string>
-    <string name="book_cover_reset">恢复原封面</string>
+    <string name="book_cover_original">书源原封面</string>
+    <string name="book_cover_default">默认封面</string>
+    <string name="book_cover_current">当前封面</string>
+    <string name="book_cover_presets">常用</string>
+    <string name="book_cover_online">书源封面</string>
+    <string name="book_cover_scope">搜索范围</string>
+    <string name="book_cover_stop">停止搜索</string>
+    <string name="book_cover_range">书源范围 (%1$d)</string>
+    <string name="book_cover_filter">搜索名称</string>
+    <string name="book_cover_create">新建图集</string>
+    <string name="book_cover_album_empty">图集里还没有图片</string>
+    <string name="book_cover_album_name">图集名称</string>
+    <string name="book_cover_rename">重命名图集</string>
+    <string name="book_cover_add">添加图片</string>
+    <string name="book_cover_delete_album">删除图集？</string>
+    <string name="book_cover_delete_image">移除图片？</string>
+    <string name="book_cover_remove_confirm">此操作只影响图集「%1$s」，已选用的书籍封面会保留。</string>
+    <string name="book_cover_write_error">保存失败，请重试</string>
     <string name="book_cover_empty">暂无其他封面</string>
     <string name="book_cover_error">无法读取图片</string>
     <string name="book_cover_search">搜索封面</string>
@@ -1223,4 +1243,24 @@
     <string name="batch_stop">停止</string>
     <string name="batch_account_action">对选中的 %2$d 项%1$s？</string>
     <string name="batch_account_body">更改会同步到当前账号。全选仅包含已加载的内容。\n\n%1$s</string>
+    <string name="rss_title">订阅</string>
+    <string name="rss_sources">订阅源</string>
+    <string name="rss_history">阅读记录</string>
+    <string name="rss_import">添加订阅</string>
+    <string name="rss_hint">粘贴订阅源、RSS 或网页地址</string>
+    <string name="rss_invalid">未识别到可用的订阅源</string>
+    <string name="rss_empty">暂无内容</string>
+    <string name="rss_no_sources">添加订阅源，浏览文章和常用网站</string>
+    <string name="rss_search_sources">搜索订阅源</string>
+    <string name="rss_search">搜索文章</string>
+    <string name="rss_refresh">刷新</string>
+    <string name="rss_error">加载失败，请重试</string>
+    <string name="rss_more">加载更多</string>
+    <string name="rss_unstar">取消收藏</string>
+    <string name="source_summary">新增 %1$d · 更新 %2$d · 跳过 %3$d</string>
+    <string name="source_confirm">导入 (%1$d)</string>
+    <string name="source_add">新增</string>
+    <string name="source_update">更新</string>
+    <string name="rss_imported">已导入 %1$d 个订阅源</string>
+    <string name="source_imported">已导入 %1$d 个书源</string>
 </resources>

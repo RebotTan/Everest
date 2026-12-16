@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -106,12 +107,15 @@ fun BookDetailScreen(
     val shelfSynced = remember(shelfBooks, book.bookUrl) {
         shelfBooks.firstOrNull { it.bookUrl == book.bookUrl }
     }
-    val displayBook = shelfSynced ?: book
+    // A selection made before adding the book is a draft, including an explicit reset to null.
+    var draftCover by rememberSaveable(book.bookUrl) { mutableStateOf(book.customCoverUrl) }
+    val displayBook = shelfSynced ?: remember(book, draftCover) { book.copy(customCoverUrl = draftCover) }
 
     var chapters by remember(book.bookUrl) { mutableStateOf<List<BookChapter>>(emptyList()) }
     var loadingChapters by remember(book.bookUrl) { mutableStateOf(true) }
     var loadError by remember(book.bookUrl) { mutableStateOf(false) }
     var reversed by remember { mutableStateOf(false) }
+    var showCover by rememberSaveable(book.bookUrl) { mutableStateOf(false) }
     var showSwitchSheet by remember { mutableStateOf(false) }
     var showCacheSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
@@ -162,9 +166,11 @@ fun BookDetailScreen(
             BookDetailHero(
                 book = displayBook,
                 onShelf = onShelf,
+                onChangeCover = { showCover = true },
                 onRead = { onRead(displayBook, displayBook.durChapterIndex) },
                 onToggleShelf = {
                     if (onShelf) {
+                        draftCover = null
                         bookManager.removeFromShelf(displayBook.bookUrl)
                         scope.launch {
                             snackbar?.showSnackbar(resources.getString(R.string.book_detail_removed_shelf))
@@ -249,6 +255,14 @@ fun BookDetailScreen(
         }
     }
 
+    if (showCover) {
+        BookCoverSheet(displayBook, bookManager, onSelect = { path ->
+            val saved = !onShelf || bookManager.shelfStore.setCover(displayBook.bookUrl, path)
+            if (saved) draftCover = path
+            saved
+        }) { showCover = false }
+    }
+
     if (showSwitchSheet) {
         BookSwitchSourceSheet(
             book = displayBook,
@@ -300,6 +314,7 @@ private fun BookDetailHero(
     book: Book,
     onShelf: Boolean,
     onRead: () -> Unit,
+    onChangeCover: () -> Unit,
     onToggleShelf: () -> Unit,
     onSwitchSource: () -> Unit,
 ) {
@@ -320,7 +335,8 @@ private fun BookDetailHero(
                     title = book.name,
                     coverUrl = book.displayCoverUrl,
                     author = book.author,
-                    modifier = Modifier.size(width = 108.dp, height = 150.dp),
+                    modifier = Modifier.size(width = 108.dp, height = 150.dp)
+                        .pressable(onClick = onChangeCover, onClickLabel = stringResource(R.string.book_cover_change)),
                     cornerRadius = 8.dp,
                     elevation = 4.dp,
                 )

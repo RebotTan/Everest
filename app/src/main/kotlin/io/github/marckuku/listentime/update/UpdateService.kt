@@ -4,11 +4,14 @@ import android.content.Context
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,9 +25,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /** A published release newer than the installed app. */
 data class UpdateRelease(
@@ -86,6 +89,7 @@ class UpdateService(context: Context, private val clock: () -> Long = System::cu
 
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
+    private var activeCall: Call? = null
 
     /**
      * The automatic check: once a day while 自动检查更新 is on. A check that already ran today, whether it found
@@ -131,31 +135,54 @@ class UpdateService(context: Context, private val clock: () -> Long = System::cu
     }
 
     /** Downloads the release on offer, [downloadJob] following [state]. */
-    fun download() {
+    fun download(accelerated: Boolean) {
         val release = mutable.value.release ?: return
         if (downloadJob?.isActive == true) return
+        // Only use third-party mirrors when GitHub provided the expected hash.
+        val urls = if (accelerated && release.digest != null) {
+            MirrorPrefixes.map { it + release.assetUrl }
+        } else listOf(release.assetUrl)
         downloadJob = scope.launch {
-            publish(UpdateDownload.Running(release, null))
-            val folder = File(app.cacheDir, UpdatesFolder).apply { mkdirs() }
-            withContext(Dispatchers.IO) { dropOldFiles(folder) }
+            val folder = File(app.cacheDir, UpdatesFolder)
             val target = File(folder, release.assetName)
-            val part = File(folder, release.assetName + PartSuffix)
-            try {
-                downloadTo(release, part) { progress -> publish(UpdateDownload.Running(release, progress)) }
-                publish(UpdateDownload.Verifying(release))
-                // Reading a whole APK back to hash it belongs off the main thread, where this job starts.
-                withContext(Dispatchers.IO) {
-                    verify(release, part)
-                    if (!part.renameTo(target)) throw IOException("rename failed")
+            var mismatch = false
+            for (url in urls) {
+                ensureActive()
+                publish(UpdateDownload.Running(release, null))
+                val request = Request.Builder().url(url).header("User-Agent", "$UserAgent/$versionLabel").build()
+                val call = downloadClient.newCall(request)
+                activeCall = call
+                try {
+                    withContext(Dispatchers.IO) {
+                        folder.mkdirs()
+                        dropOldFiles(folder)
+                        // A cancelled request may still be unwinding when a new download starts.
+                        val part = File(folder, UUID.randomUUID().toString() + PartSuffix)
+                        try {
+                            downloadTo(call, part, release.size) { progress ->
+                                ensureActive()
+                                withContext(Dispatchers.Main.immediate) {
+                                    publish(UpdateDownload.Running(release, progress))
+                                }
+                            }
+                            withContext(Dispatchers.Main.immediate) { publish(UpdateDownload.Verifying(release)) }
+                            verify(release, part)
+                            ensureActive()
+                            if (!part.renameTo(target)) throw IOException("rename failed")
+                        } finally {
+                            part.delete()
+                        }
+                    }
+                    publish(UpdateDownload.Ready(release, target))
+                    return@launch
+                } catch (error: Exception) {
+                    ensureActive()
+                    if (error is MismatchException) mismatch = true
+                } finally {
+                    if (activeCall === call) activeCall = null
                 }
-                publish(UpdateDownload.Ready(release, target))
-            } catch (cancelled: CancellationException) {
-                part.delete()
-                throw cancelled
-            } catch (error: Exception) {
-                part.delete()
-                publish(UpdateDownload.Failed(release, mismatch = error is MismatchException))
             }
+            publish(UpdateDownload.Failed(release, mismatch))
         }
     }
 
@@ -191,15 +218,11 @@ class UpdateService(context: Context, private val clock: () -> Long = System::cu
         mutable.value = mutable.value.copy(autoCheck = on)
     }
 
-    /** After a failed download, from the dialog's retry. */
-    fun retry() {
-        mutable.value = mutable.value.copy(download = null)
-        download()
-    }
-
-    /** After the listener closed a failed download, or cancelled one in progress. */
+    /** Cancelling the coroutine alone cannot interrupt a blocking connect or socket read. */
     fun closeDownload() {
         downloadJob?.cancel()
+        activeCall?.cancel()
+        activeCall = null
         downloadJob = null
         mutable.value = mutable.value.copy(download = null)
     }
@@ -236,36 +259,32 @@ class UpdateService(context: Context, private val clock: () -> Long = System::cu
         release
     }
 
-    private suspend fun downloadTo(release: UpdateRelease, part: File, onProgress: (Float?) -> Unit) =
-        withContext(Dispatchers.IO) {
-            val request = Request.Builder()
-                .url(release.assetUrl)
-                .header("User-Agent", "$UserAgent/$versionLabel")
-                .build()
-            downloadClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("download failed")
-                val total = response.body.contentLength().takeIf { it > 0L }
-                response.body.byteStream().use { input ->
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(BufferSize)
-                        var done = 0L
-                        var reportedAt = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            done += read
-                            val now = clock()
-                            if (now - reportedAt >= ProgressIntervalMs) {
-                                reportedAt = now
-                                onProgress(total?.let { (done.toFloat() / it).coerceIn(0f, 1f) })
-                            }
+    private suspend fun downloadTo(call: Call, part: File, expectedSize: Long, onProgress: suspend (Float?) -> Unit) {
+        call.execute().use { response ->
+            if (!response.isSuccessful) throw IOException("download failed")
+            val total = response.body.contentLength().takeIf { it > 0L }
+            response.body.byteStream().use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(BufferSize)
+                    var done = 0L
+                    var reportedAt = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        done += read
+                        if (expectedSize > 0 && done > expectedSize) throw MismatchException()
+                        val now = clock()
+                        if (now - reportedAt >= ProgressIntervalMs) {
+                            reportedAt = now
+                            onProgress(total?.let { (done.toFloat() / it).coerceIn(0f, 1f) })
                         }
-                        output.flush()
                     }
+                    output.flush()
                 }
             }
         }
+    }
 
     /**
      * A file is installed only when it is the APK GitHub published: same size, the same SHA-256 when GitHub publishes
@@ -321,9 +340,11 @@ class UpdateService(context: Context, private val clock: () -> Long = System::cu
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS)
             .build()
 
+        val MirrorPrefixes = listOf("https://gh-proxy.org/", "https://ghfast.top/")
         val downloadClient: OkHttpClient = OkHttpClient.Builder()
             .followRedirects(true).followSslRedirects(true)
-            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.MINUTES)
             .build()
     }
 }

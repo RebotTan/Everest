@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -56,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -302,61 +300,6 @@ internal fun BookTtsManagerSheet(
     }
 }
 
-@Composable
-private fun TtsModeSegmentedSwitch(
-    selected: TtsEngineType,
-    httpCount: Int,
-    onSelect: (TtsEngineType) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val palette = rememberSettingsSplicedPalette()
-    val raised = sheetRaisedSurfaceColor()
-    val tabs = listOf(
-        TtsEngineType.Http to if (httpCount > 0) {
-            stringResource(R.string.book_tts_http_section_count, httpCount)
-        } else {
-            stringResource(R.string.narration_network_voice)
-        },
-        TtsEngineType.System to stringResource(R.string.book_tts_engine_system),
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(palette.softSurface)
-            .selectableGroup()
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        tabs.forEach { (type, label) ->
-            val active = selected == type
-            val tabBg = animateUiColor(if (active) raised else raised.copy(alpha = 0f), "ttsTabBg")
-            val tabFg = animateUiColor(if (active) scheme.onSurface else scheme.onSurfaceVariant, "ttsTabFg")
-            val tabElev = animateUiDp(if (active) 1.dp else 0.dp, "ttsTabElev")
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 38.dp)
-                    .shadow(tabElev, CircleShape)
-                    .clip(CircleShape)
-                    .background(tabBg)
-                    .quietSelectable(selected = active, role = Role.Tab) { onSelect(type) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 13.5.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = tabFg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
 private fun filterVoices(sources: List<HttpTtsSource>, query: String): List<HttpTtsSource> =
     if (query.isBlank()) sources else sources.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
@@ -381,6 +324,7 @@ private fun BookTtsManagerBody(
     val palette = rememberSettingsSplicedPalette()
     val cardBg = if (inSheet) sheetRaisedSurfaceColor() else palette.cardSurface
     val animated = rememberAnimationsEnabled()
+    val tabMotion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     val sheetPager = rememberPagerState(
         initialPage = if (settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty()) 0 else 1,
@@ -423,7 +367,7 @@ private fun BookTtsManagerBody(
     fun switchToHttpTab() {
         if (inSheet && sheetPager.currentPage != 0) {
             scope.launch {
-                if (animated) sheetPager.animateScrollToPage(0) else sheetPager.scrollToPage(0)
+                if (animated) sheetPager.animateScrollToPage(0, animationSpec = tabMotion) else sheetPager.scrollToPage(0)
             }
         }
     }
@@ -632,15 +576,13 @@ private fun BookTtsManagerBody(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TtsModeSegmentedSwitch(
-                selected = if (sheetPager.currentPage == 0) TtsEngineType.Http else TtsEngineType.System,
-                httpCount = httpSources.size,
-                onSelect = { target ->
-                    val page = if (target == TtsEngineType.Http) 0 else 1
-                    scope.launch {
-                        if (animated) sheetPager.animateScrollToPage(page) else sheetPager.scrollToPage(page)
-                    }
-                },
+            SlidingPagerTabs(
+                pager = sheetPager,
+                labels = listOf(
+                    if (httpSources.isNotEmpty()) stringResource(R.string.book_tts_http_section_count, httpSources.size)
+                    else stringResource(R.string.narration_network_voice),
+                    stringResource(R.string.book_tts_engine_system),
+                ),
             )
             SettlingPager(
                 state = sheetPager,

@@ -1,6 +1,5 @@
 package io.github.marckuku.listentime.core.book.store
 
-import android.graphics.Bitmap
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
 import io.github.marckuku.listentime.core.book.model.BookJson
@@ -55,19 +54,21 @@ class BookSourceStore(private val rootDir: File) {
         }.getOrDefault(emptyList())
     }
 
-    private fun writeLocked(list: List<BookSource>) {
-        mutable.value = list
-        runCatching {
+    private fun writeLocked(list: List<BookSource>, importing: Boolean = false) {
+        val result = runCatching {
             atomicWrite(file, BookJson.encodeToString(ListSerializer(BookSource.serializer()), list))
         }
+        if (importing) result.getOrThrow()
+        mutable.value = list
     }
 
     fun get(sourceUrl: String): BookSource? = mutable.value.firstOrNull { it.bookSourceUrl == sourceUrl }
 
     fun enabledTextSources(): List<BookSource> = mutable.value.filter { it.enabled && it.isTextSource() }
 
-    fun importJson(rawJson: String): BookSourceImportResult {
-        val parsed = BookSource.parseList(rawJson)
+    fun importJson(rawJson: String) = importSources(BookSource.parseList(rawJson))
+
+    fun importSources(parsed: List<BookSource>): BookSourceImportResult {
         if (parsed.isEmpty()) return BookSourceImportResult(0, 0, 0)
         synchronized(lock) {
             val current = mutable.value.associateBy { it.bookSourceUrl }.toMutableMap()
@@ -89,7 +90,7 @@ class BookSourceStore(private val rootDir: File) {
                     updated++
                 }
             }
-            writeLocked(current.values.toList())
+            writeLocked(current.values.toList(), importing = true)
             return BookSourceImportResult(added, updated, skipped)
         }
     }
@@ -168,20 +169,6 @@ class BookshelfStore(private val rootDir: File) {
     }
 
     fun find(bookUrl: String): Book? = mutable.value.firstOrNull { it.bookUrl == bookUrl }
-
-    /** Called on IO with a downsampled image. Publish only after the whole file is written. */
-    fun importCover(bookUrl: String, bitmap: Bitmap): Boolean {
-        val dir = File(rootDir, "covers").apply { mkdirs() }
-        val file = File.createTempFile("cover-", ".jpg", dir)
-        var saved = false
-        try {
-            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
-            saved = setCover(bookUrl, file.absolutePath)
-            return saved
-        } finally {
-            if (!saved) file.delete()
-        }
-    }
 
     fun setCover(bookUrl: String, cover: String?): Boolean = synchronized(lock) {
         val old = find(bookUrl) ?: return@synchronized false

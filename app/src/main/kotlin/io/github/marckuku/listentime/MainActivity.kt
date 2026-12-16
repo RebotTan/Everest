@@ -1,5 +1,8 @@
 package io.github.marckuku.listentime
 
+import io.github.marckuku.listentime.core.book.SourceLink
+import io.github.marckuku.listentime.ui.screens.ImportRequest
+import io.github.marckuku.listentime.ui.screens.SourceImportSheet
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
@@ -39,8 +42,17 @@ class MainActivity : AppCompatActivity() {
 
     private val openPlayer = mutableStateOf(false)
 
+    private val pendingImport = mutableStateOf<ImportRequest?>(null)
+
+    private fun handleImport(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) {
+            SourceLink.parse(intent.dataString.orEmpty())?.let { pendingImport.value = ImportRequest(it) }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleImport(intent)
         if (intent.action == OpenPlayerAction) openPlayer.value = true
     }
 
@@ -48,6 +60,7 @@ class MainActivity : AppCompatActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         openPlayer.value = savedInstanceState == null && intent.action == OpenPlayerAction
+        if (savedInstanceState == null) handleImport(intent)
         enableEdgeToEdge()
         setContent {
             val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -86,6 +99,9 @@ class MainActivity : AppCompatActivity() {
                 textScale = appearance.textScale,
             ) {
                 XmApp(openPlayer.value) { openPlayer.value = false }
+                pendingImport.value?.let { request ->
+                    SourceImportSheet((application as XmApplication).books, request) { pendingImport.value = null }
+                }
             }
         }
     }

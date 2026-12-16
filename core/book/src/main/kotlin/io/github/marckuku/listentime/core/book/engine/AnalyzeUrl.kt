@@ -9,6 +9,7 @@ import io.github.marckuku.listentime.core.book.model.RuleDataInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -85,6 +86,7 @@ class AnalyzeUrl(
     private val callTimeout: Long? = null,
     coroutineContext: CoroutineContext = EmptyCoroutineContext,
     headerMapF: Map<String, String>? = null,
+    private val coverLookup: Boolean = false,
 ) : JsExtensions {
 
     private val scriptContext: CoroutineContext = coroutineContext.minusKey(ContinuationInterceptor)
@@ -323,21 +325,29 @@ class AnalyzeUrl(
         var lastError: Exception? = null
         val attempts = retry + 1
         val request = buildRequest()
-        val client = BookHttpClient.clientFor(enabledCookieJar, callTimeout)
+        val baseClient = BookHttpClient.clientFor(enabledCookieJar, callTimeout)
+        val client = if (coverLookup) baseClient.newBuilder()
+            .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .build() else baseClient
         for (attempt in 0 until attempts) {
             coroutineContext.ensureActive()
             try {
                 BookRateLimiter.acquire(source)
-                client.newCall(request).execute().use { resp ->
-                    val text = BookNetworkUtils.decodeResponse(resp, charset)
-                    val headers = resp.headers.toMultimap()
-                    return@withContext StrResponse(
-                        url = resp.request.url.toString(),
-                        body = text,
-                        code = resp.code,
-                        headersMap = headers,
-                        isRedirect = resp.priorResponse?.isRedirect == true,
-                    )
+                val call = client.newCall(request)
+                return@withContext suspendCancellableCoroutine<StrResponse> { continuation ->
+                    continuation.invokeOnCancellation { call.cancel() }
+                    continuation.resumeWith(runCatching {
+                        call.execute().use { resp ->
+                            StrResponse(
+                                url = resp.request.url.toString(),
+                                body = BookNetworkUtils.decodeResponse(resp, charset),
+                                code = resp.code,
+                                headersMap = resp.headers.toMultimap(),
+                                isRedirect = resp.priorResponse?.isRedirect == true,
+                            )
+                        }
+                    })
                 }
             } catch (e: Exception) {
                 coroutineContext.ensureActive()

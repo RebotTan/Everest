@@ -24,6 +24,7 @@ object WebBook {
         source: BookSource,
         keyword: String,
         page: Int = 1,
+        coverLookup: Boolean = false,
     ): List<SearchBook> {
         val searchUrl = source.searchUrl?.trim().orEmpty()
         if (searchUrl.isEmpty()) return emptyList()
@@ -32,6 +33,7 @@ object WebBook {
         val analyzeUrl = AnalyzeUrl(
             mUrl = searchUrl,
             key = keyword,
+            coverLookup = coverLookup,
             page = page,
             baseUrl = source.bookSourceUrl,
             source = source,
@@ -45,7 +47,7 @@ object WebBook {
         }
         val body = res.body
         if (body.isNullOrBlank()) return emptyList()
-        return parseSearchList(source, ruleData, res.url, body, res.isRedirect)
+        return parseSearchList(source, ruleData, res.url, body, res.isRedirect, coverLookup)
     }
 
     internal suspend fun parseSearchList(
@@ -54,6 +56,7 @@ object WebBook {
         responseUrl: String,
         body: String,
         isRedirect: Boolean,
+        firstOnly: Boolean = false,
     ): List<SearchBook> {
         val analyzeRule = AnalyzeRule(ruleData, source)
             .setContent(body, responseUrl)
@@ -97,7 +100,7 @@ object WebBook {
         val items = ArrayList<SearchBook>(elements.size)
         val seenUrls = HashSet<String>()
 
-        for (item in elements) {
+        for (item in if (firstOnly && reverse) elements.asReversed() else elements) {
             coroutineContext.ensureActive()
             val itemRule = AnalyzeRule(RuleData(), source)
                 .setContent(item, responseUrl)
@@ -134,6 +137,7 @@ object WebBook {
                     latestChapterTitle = lastChapter,
                 ),
             )
+            if (firstOnly) break
         }
         return if (reverse) items.reversed() else items
     }
