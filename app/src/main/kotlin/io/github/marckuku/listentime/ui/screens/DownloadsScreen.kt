@@ -73,8 +73,17 @@ import io.github.marckuku.listentime.download.downloadErrorMessage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The downloaded episodes of one album, newest album first. */
-private class DownloadedAlbum(val id: String, val episodes: List<DownloadTask>) {
+private sealed interface DownloadEntry {
+    val createdAt: Long
+}
+
+private class DownloadedSong(val task: DownloadTask) : DownloadEntry {
+    override val createdAt = task.createdAt
+}
+
+/** Sort an album by its newest download, keeping episodes in playback order inside it. */
+private class DownloadedAlbum(val id: String, val episodes: List<DownloadTask>) : DownloadEntry {
+    override val createdAt = episodes.maxOf { it.createdAt }
     val title: String get() = episodes.first().albumTitle
     val coverUrl: String? get() = episodes.firstNotNullOfOrNull { it.coverUrl }
     val bytes: Long get() = episodes.sumOf { it.bytes }
@@ -118,7 +127,7 @@ fun DownloadsScreen(
     val albums = remember(done) {
         done.filter { it.kind == ContentKind.Episode }.groupBy { it.albumId }
             .map { (id, episodes) -> DownloadedAlbum(id, episodes.sortedBy { it.index ?: Int.MAX_VALUE }) }
-            .sortedByDescending { album -> album.episodes.maxOf { it.createdAt } }
+            .sortedByDescending { it.createdAt }
     }
     val songs = remember(done) { done.filter { it.kind == ContentKind.Song }.sortedByDescending { it.createdAt } }
     fun playSongs(start: DownloadTask? = null) {
@@ -319,24 +328,13 @@ private fun DonePage(
             }
         }
         when (shown) {
-            DoneFilter.All -> {
-                val mixed = remember(albums, songs) {
-                    (albums.flatMap { it.episodes } + songs).sortedByDescending { it.createdAt }
+            DoneFilter.All, DoneFilter.Books -> {
+                val entries = remember(albums, songs, shown) {
+                    if (shown == DoneFilter.Books) albums
+                    else (albums + songs.map(::DownloadedSong)).sortedByDescending { it.createdAt }
                 }
-                val list = rememberLazyListState()
-                LazyColumn(Modifier.fillMaxSize().softScrollEdges(list), state = list, contentPadding = downloadPadding(batch)) {
-                    items(mixed, key = { it.taskId }) { task ->
-                        val song = task.kind == ContentKind.Song
-                        DoneMediaRow(
-                            task, batch, task.trackId == (if (song) nowPlaying.songKey else nowPlaying.trackId),
-                            onPlay = { onPlay(task) },
-                            onDelete = { if (song) onDeleteSong(task) else onDeleteEpisode(task) },
-                            mixed = true,
-                        )
-                    }
-                }
+                AlbumList(entries, batch, nowPlaying, onPlay, onOpenAlbum, onDeleteEpisode, onDeleteAlbum, onDeleteSong)
             }
-            DoneFilter.Books -> AlbumList(albums, batch, nowPlaying, onPlay, onOpenAlbum, onDeleteEpisode, onDeleteAlbum)
             DoneFilter.Music -> SongList(songs, batch, nowPlaying, onPlayAll = onPlayAllSongs, onPlay = onPlay, onDelete = onDeleteSong)
         }
     }
@@ -345,18 +343,32 @@ private fun DonePage(
 /** Albums, each opening in place into its episodes. Tapping an episode plays it from the downloaded file. */
 @Composable
 private fun AlbumList(
-    albums: List<DownloadedAlbum>,
+    entries: List<DownloadEntry>,
     batch: BatchSelection<String>,
     nowPlaying: NowPlaying,
     onPlay: (DownloadTask) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onDeleteEpisode: (DownloadTask) -> Unit,
     onDeleteAlbum: (DownloadedAlbum) -> Unit,
+    onDeleteSong: (DownloadTask) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
     val list = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize().softScrollEdges(list), state = list, contentPadding = downloadPadding(batch)) {
-        for (album in albums) {
+        for (entry in entries) {
+            val album = when (entry) {
+                is DownloadedAlbum -> entry
+                is DownloadedSong -> {
+                    val task = entry.task
+                    item(key = "song-${task.taskId}") {
+                        DoneMediaRow(
+                            task, batch, task.trackId == nowPlaying.songKey,
+                            onPlay = { onPlay(task) }, onDelete = { onDeleteSong(task) }, mixed = true,
+                        )
+                    }
+                    continue
+                }
+            }
             val open = album.id in expanded
             item(key = "album-${album.id}") {
                 AlbumRow(
@@ -413,7 +425,6 @@ private fun DoneMediaRow(task: DownloadTask, batch: BatchSelection<String>, play
         Row(Modifier.fillMaxWidth().then(click).padding(start = XmLayout.PagePadding, end = 4.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (song) MusicCover(task.coverUrl, Modifier.size(CoverSize))
-            else if (mixed) Cover(task.coverUrl, Modifier.size(CoverSize), RoundedCornerShape(10.dp))
             else Text(task.index?.toString().orEmpty(), Modifier.width(CoverSize), style = MaterialTheme.typography.labelLarge.tabular(),
                 color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -421,9 +432,9 @@ private fun DoneMediaRow(task: DownloadTask, batch: BatchSelection<String>, play
                     color = if (playing) scheme.primary else scheme.onSurface,
                     fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = if (song) 1 else 2, overflow = TextOverflow.Ellipsis)
-                val detail = if (song || mixed) task.albumTitle.takeIf { it.isNotBlank() }
+                val detail = if (song) task.albumTitle.takeIf { it.isNotBlank() }
                     else task.durationSeconds.takeIf { it > 0 }?.let { formatDuration(it) }
-                val kind = if (mixed) stringResource(if (song) R.string.tab_music else R.string.tab_discover) else null
+                val kind = if (mixed) stringResource(R.string.tab_music) else null
                 Text(listOfNotNull(kind, detail, Formatter.formatShortFileSize(LocalContext.current, task.bytes)).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall.tabular(), color = scheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
