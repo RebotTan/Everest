@@ -180,6 +180,14 @@ class LocalBookStore(private val rootDir: File) {
                 lower.endsWith(".txt") || mimeType?.startsWith("text/", ignoreCase = true) == true ->
                     if (isZipMagic) Book.LOCAL_FORMAT_EPUB else Book.LOCAL_FORMAT_TXT
                 isZipMagic -> Book.LOCAL_FORMAT_EPUB
+                mimeType.isNullOrBlank() || mimeType.equals("application/octet-stream", ignoreCase = true) -> {
+                    val isUtf16Bom = headLen >= 2 && (
+                        (head[0] == 0xFF.toByte() && head[1] == 0xFE.toByte()) ||
+                            (head[0] == 0xFE.toByte() && head[1] == 0xFF.toByte())
+                        )
+                    val hasNull = (0 until headLen).any { head[it] == 0.toByte() }
+                    if (isUtf16Bom || !hasNull) Book.LOCAL_FORMAT_TXT else null
+                }
                 else -> null
             }
         }

@@ -88,12 +88,13 @@ import io.github.marckuku.listentime.update.UpdateService
 import io.github.marckuku.listentime.ui.screens.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @Composable
 fun XmApp(
     requestPlayer: Boolean = false,
     consumeRequest: () -> Unit = {},
-    pendingLocalBook: android.net.Uri? = null,
+    pendingLocalBook: PendingLocalBook? = null,
     consumeLocalBook: () -> Unit = {},
 ) {
     val application = LocalContext.current.applicationContext as XmApplication
@@ -224,7 +225,7 @@ internal fun XmAppContent(
     readAloud: BookReadAloudController? = null,
     requestPlayer: Boolean = false,
     consumeRequest: () -> Unit = {},
-    pendingLocalBook: android.net.Uri? = null,
+    pendingLocalBook: PendingLocalBook? = null,
     consumeLocalBook: () -> Unit = {},
     bookManager: BookManager? = null,
     bookSearchPage: @Composable () -> BookSearchViewModel = { viewModel() },
@@ -417,29 +418,33 @@ internal fun XmAppContent(
     val appContext = LocalContext.current
     val appResources = androidx.compose.ui.platform.LocalResources.current
     val appSnackbar = io.github.marckuku.listentime.ui.components.LocalAppSnackbar.current
+    val localImportScope = rememberCoroutineScope()
     LaunchedEffect(pendingLocalBook, bookManager) {
-        val uri = pendingLocalBook ?: return@LaunchedEffect
+        val request = pendingLocalBook ?: return@LaunchedEffect
         val manager = bookManager ?: return@LaunchedEffect
         consumeLocalBook()
-        val result = importLocalBookUri(appContext, manager, uri)
-        result.onSuccess { info ->
-            if (Destination.Book in tabs(contentPreference)) {
-                onSelect(Destination.Book)
+        // Launch in a scope decoupled from pendingLocalBook so clearing it does not cancel the import.
+        localImportScope.launch {
+            val result = importLocalBookUri(appContext, manager, request.uri, request.mimeType)
+            result.onSuccess { info ->
+                if (Destination.Book in tabs(contentPreference)) {
+                    onSelect(Destination.Book)
+                }
+                stack.removeAll { it == AppRoute.Player || it is AppRoute.BookReader }
+                bookReaderClosing = false
+                bookOpenFromShelf = false
+                bookOpenRect = null
+                manager.warmCacheSync(info.book, info.book.durChapterIndex)
+                navigator.push(AppRoute.BookReader(encodeBookRoute(info.book), info.book.durChapterIndex))
+                val msg = if (info.alreadyOnShelf) {
+                    appResources.getString(R.string.book_local_opened_existing, info.book.name)
+                } else {
+                    appResources.getString(R.string.book_local_imported_single, info.book.name)
+                }
+                appSnackbar?.showSnackbar(msg)
+            }.onFailure {
+                appSnackbar?.showSnackbar(appResources.getString(R.string.book_local_import_failed))
             }
-            stack.removeAll { it is AppRoute.BookReader }
-            bookReaderClosing = false
-            bookOpenFromShelf = false
-            bookOpenRect = null
-            manager.warmCacheSync(info.book, info.book.durChapterIndex)
-            navigator.push(AppRoute.BookReader(encodeBookRoute(info.book), info.book.durChapterIndex))
-            val msg = if (info.alreadyOnShelf) {
-                appResources.getString(R.string.book_local_opened_existing, info.book.name)
-            } else {
-                appResources.getString(R.string.book_local_imported_single, info.book.name)
-            }
-            appSnackbar?.showSnackbar(msg)
-        }.onFailure {
-            appSnackbar?.showSnackbar(appResources.getString(R.string.book_local_import_failed))
         }
     }
 
