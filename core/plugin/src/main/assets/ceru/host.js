@@ -485,17 +485,19 @@
         if (!item || typeof item !== "object") return null;
         const ref = item.ref || {};
         const meta = item.metadata || {};
+        const pl = item.playlist || {};
+        const ch = item.chart || {};
         const id = String(ref.id || item.id || "");
         if (!id) return null;
         return {
             id: id,
             title: String(item.title || item.name || ""),
-            artwork: String(meta.artworkUrl || item.artworkUrl || item.cover || item.coverImg || item.img || ""),
-            artist: String(meta.creator || item.subtitle || item.author || item.creator || ""),
-            description: String(meta.description || item.description || ""),
-            playCount: meta.playCount || item.playCount || undefined,
-            worksNum: meta.trackCount || item.trackCount || undefined,
-            _ceruRef: ref && ref.id ? ref : { pluginId: manifest.id, providerId: providerId, kind: "playlist", id: id }
+            artwork: String(pl.artworkUrl || ch.artworkUrl || meta.artworkUrl || item.artworkUrl || item.cover || item.coverImg || item.img || ""),
+            artist: String(pl.author || meta.creator || item.subtitle || item.author || item.creator || ""),
+            description: String(pl.description || ch.updateFrequency || meta.description || item.description || ""),
+            playCount: pl.playCount || meta.playCount || item.playCount || undefined,
+            worksNum: pl.trackCount || meta.trackCount || item.trackCount || undefined,
+            _ceruRef: ref && ref.id ? ref : { pluginId: manifest.id, providerId: providerId, kind: "playlist", id: id, scope: "provider" }
         };
     }
 
@@ -736,23 +738,55 @@
             const fn = (impl.playlists && impl.playlists.categories) || impl.getPlaylistCategories;
             if (typeof fn !== "function") return JSON.stringify({ missing: true });
             const res = await fn(op);
-            const rawGroups = Array.isArray(res) ? res : ((res && (res.groups || res.categories || res.data)) || []);
+            const rawItems = res && Array.isArray(res.items) ? res.items : null;
             const groups = [];
             const pinned = [];
-            rawGroups.forEach(function (grp) {
-                if (!grp) return;
-                if (Array.isArray(grp.items || grp.tags || grp.children)) {
-                    const list = (grp.items || grp.tags || grp.children).map(function (t) {
-                        const ref = t.ref || {};
-                        return { id: String(ref.id || t.id || t.name || t.title || ""), title: String(t.title || t.name || ""), _ceruRef: ref };
-                    }).filter(function (t) { return t.id; });
-                    if (list.length) groups.push({ title: String(grp.title || grp.name || ""), data: list });
-                } else {
-                    const ref = grp.ref || {};
-                    const tag = { id: String(ref.id || grp.id || grp.name || grp.title || ""), title: String(grp.title || grp.name || ""), _ceruRef: ref };
-                    if (tag.id) pinned.push(tag);
+            if (rawItems) {
+                const byGroup = {};
+                const groupOrder = [];
+                rawItems.forEach(function (item) {
+                    if (!item) return;
+                    const ref = item.ref || {};
+                    const id = String(ref.id || item.id || item.name || item.title || "");
+                    const title = String(item.title || item.name || "");
+                    if (!id || !title) return;
+                    const tag = { id: id, title: title, _ceruRef: ref && ref.id ? ref : { pluginId: manifest.id, providerId: pid, kind: "playlist-category", id: id, scope: "provider" } };
+                    const groupName = String((item.extensions && item.extensions.group) || item.subtitle || (manifest && manifest.name) || "");
+                    if (item.extensions && item.extensions.hot) pinned.push(tag);
+                    if (!byGroup[groupName]) {
+                        byGroup[groupName] = [];
+                        groupOrder.push(groupName);
+                    }
+                    byGroup[groupName].push(tag);
+                });
+                groupOrder.forEach(function (gName) {
+                    if (byGroup[gName].length) groups.push({ title: gName, data: byGroup[gName] });
+                });
+                if (!pinned.length) {
+                    rawItems.slice(0, 8).forEach(function (item) {
+                        const ref = item && item.ref || {};
+                        const id = String(ref.id || (item && (item.id || item.name || item.title)) || "");
+                        const title = String((item && (item.title || item.name)) || "");
+                        if (id && title) pinned.push({ id: id, title: title, _ceruRef: ref && ref.id ? ref : { pluginId: manifest.id, providerId: pid, kind: "playlist-category", id: id, scope: "provider" } });
+                    });
                 }
-            });
+            } else {
+                const rawGroups = Array.isArray(res) ? res : ((res && (res.groups || res.categories || res.data)) || []);
+                rawGroups.forEach(function (grp) {
+                    if (!grp) return;
+                    if (Array.isArray(grp.items || grp.tags || grp.children)) {
+                        const list = (grp.items || grp.tags || grp.children).map(function (t) {
+                            const ref = t.ref || {};
+                            return { id: String(ref.id || t.id || t.name || t.title || ""), title: String(t.title || t.name || ""), _ceruRef: ref };
+                        }).filter(function (t) { return t.id; });
+                        if (list.length) groups.push({ title: String(grp.title || grp.name || ""), data: list });
+                    } else {
+                        const ref = grp.ref || {};
+                        const tag = { id: String(ref.id || grp.id || grp.name || grp.title || ""), title: String(grp.title || grp.name || ""), _ceruRef: ref };
+                        if (tag.id) pinned.push(tag);
+                    }
+                });
+            }
             return JSON.stringify({ value: { pinned: pinned.slice(0, 8), data: groups } });
         }
 
@@ -763,12 +797,26 @@
             const tag = args[0] || {};
             const page = Number(args[1] || 1);
             const key = String(tag.id || "default");
-            const cursor = page <= 1 ? undefined : sheetCursors[key];
-            const tagRef = tag._ceruRef && tag._ceruRef.id
+            const cursor = page <= 1 ? "1" : (sheetCursors[key] || String(page));
+            let tagRef = tag._ceruRef && tag._ceruRef.id
                 ? tag._ceruRef
-                : { pluginId: manifest.id, providerId: pid, kind: "category", id: String(tag.id || "") };
-            const res = await fn(tagRef, cursor, op);
-            const items = ((res && res.items) || []).map(function (it) { return sheetToMusicSheet(it, pid); }).filter(Boolean);
+                : { pluginId: manifest.id, providerId: pid, kind: "playlist-category", id: String(tag.id || "hot"), scope: "provider" };
+            let res = await fn(tagRef, cursor, op);
+            let items = ((res && res.items) || []).map(function (it) { return sheetToMusicSheet(it, pid); }).filter(Boolean);
+            // Some Ceru v3 providers (e.g. Migu) require a real category ref from playlists.categories() for the default tab.
+            if (!items.length && page <= 1 && !tag.id) {
+                const catFn = (impl.playlists && impl.playlists.categories) || impl.getPlaylistCategories;
+                if (typeof catFn === "function") {
+                    try {
+                        const cats = await catFn(op);
+                        const first = cats && Array.isArray(cats.items) && cats.items[0];
+                        if (first && first.ref) {
+                            res = await fn(first.ref, "1", op);
+                            items = ((res && res.items) || []).map(function (it) { return sheetToMusicSheet(it, pid); }).filter(Boolean);
+                        }
+                    } catch (e) {}
+                }
+            }
             sheetCursors[key] = res && res.nextCursor || null;
             return JSON.stringify({ value: { isEnd: !(res && res.nextCursor), data: items } });
         }
@@ -780,14 +828,27 @@
             const sheet = args[0] || {};
             const page = Number(args[1] || 1);
             const key = "sheet:" + String(sheet.id || "");
-            const cursor = page <= 1 ? undefined : detailCursors[key];
-            const ref = sheet._ceruRef || { pluginId: manifest.id, providerId: pid, kind: "playlist", id: String(sheet.id || "") };
+            const cursor = page <= 1 ? undefined : (detailCursors[key] || String(page));
+            const ref = sheet._ceruRef || { pluginId: manifest.id, providerId: pid, kind: "playlist", id: String(sheet.id || ""), scope: "provider" };
             const res = await fn(ref, cursor, op);
             const trackItems = (res && (res.tracks && res.tracks.items || res.items || res.musicList)) || [];
             const songs = trackItems.map(function (it) { return trackToMusicItem(it, pid); }).filter(Boolean);
             const nextCursor = (res && res.tracks && res.tracks.nextCursor) || (res && res.nextCursor) || null;
             detailCursors[key] = nextCursor;
-            const sheetItem = res && (res.playlist || res.item) ? sheetToMusicSheet(res.playlist || res.item, pid) : null;
+            let sheetItem = null;
+            if (res && (res.playlist || res.item || res.name)) {
+                if (res.item) {
+                    sheetItem = sheetToMusicSheet(res.item, pid);
+                } else {
+                    const pl = res.playlist || {};
+                    sheetItem = sheetToMusicSheet({
+                        id: String(sheet.id || ""),
+                        title: String(res.name || pl.title || sheet.title || ""),
+                        playlist: pl,
+                        ref: ref
+                    }, pid);
+                }
+            }
             return JSON.stringify({ value: { isEnd: !nextCursor, sheetItem: sheetItem, musicList: songs } });
         }
 
@@ -826,8 +887,8 @@
             const sheet = args[0] || {};
             const page = Number(args[1] || 1);
             const key = "chart:" + String(sheet.id || "");
-            const cursor = page <= 1 ? undefined : detailCursors[key];
-            const ref = sheet._ceruRef || { pluginId: manifest.id, providerId: pid, kind: "chart", id: String(sheet.id || "") };
+            const cursor = page <= 1 ? undefined : (detailCursors[key] || String(page));
+            const ref = sheet._ceruRef || { pluginId: manifest.id, providerId: pid, kind: "chart", id: String(sheet.id || ""), scope: "provider" };
             const res = await fn(ref, cursor, op);
             const trackItems = (res && (res.items || res.tracks && res.tracks.items)) || [];
             const songs = trackItems.map(function (it) { return trackToMusicItem(it, pid); }).filter(Boolean);

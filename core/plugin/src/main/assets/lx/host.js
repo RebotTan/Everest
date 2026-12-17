@@ -159,7 +159,7 @@
             url: String(url || ""),
             method: String(opts.method || "GET").toUpperCase(),
             headers: headers,
-            timeout: typeof opts.timeout === "number" && opts.timeout > 0 ? opts.timeout : 20000,
+            timeout: typeof opts.timeout === "number" && opts.timeout > 0 ? Math.min(opts.timeout, 60000) : 30000,
             binary: !!opts.binary
         };
         if (opts.body !== undefined && opts.body !== null) {
@@ -214,6 +214,7 @@
                 statusCode: reply.status || 0,
                 statusMessage: reply.statusText || "",
                 headers: respHeaders,
+                bytes: req.binary ? (body ? body.length : 0) : rawText.length,
                 body: body,
                 raw: rawText
             };
