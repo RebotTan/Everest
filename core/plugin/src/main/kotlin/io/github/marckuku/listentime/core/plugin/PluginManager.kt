@@ -137,6 +137,7 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private val folder = File(context.applicationContext.filesDir, "plugins")
     private val index = AtomicFile(File(folder, "index.json"))
     private val lock = Mutex()
+    private val writeLock = Mutex()
     private val hosts = mutableMapOf<String, PluginHost>()
     private var metas = mapOf<String, PluginMeta>()
     private var records = listOf<Pair<String, PluginInfo>>()
@@ -379,11 +380,21 @@ class PluginManager(context: Context, client: OkHttpClient) {
     suspend fun setEnabled(platform: String, enabled: Boolean) = editMeta(platform) { it.copy(disabled = !enabled) }
 
     /** Enables or disables [platforms] together, saved once. */
-    suspend fun setEnabled(platforms: Collection<String>, enabled: Boolean) = lock.withLock {
+    suspend fun setEnabled(platforms: Collection<String>, enabled: Boolean) {
         val names = platforms.toSet()
-        metas = metas.mapValues { (platform, meta) -> if (platform in names) meta.copy(disabled = !enabled) else meta }
-        if (!enabled) records.filter { it.second.platform in names }.forEach { (file, _) -> hosts.remove(file)?.close() }
-        save()
+        val staleHosts = mutableListOf<PluginHost>()
+        val snapshot = lock.withLock {
+            metas = metas.mapValues { (platform, meta) -> if (platform in names) meta.copy(disabled = !enabled) else meta }
+            if (!enabled) {
+                records.filter { it.second.platform in names }.forEach { (file, _) ->
+                    hosts.remove(file)?.let(staleHosts::add)
+                }
+            }
+            publish()
+            encodeIndexSnapshot()
+        }
+        staleHosts.forEach { it.close() }
+        writeSnapshot(snapshot)
     }
 
     /** Uninstalls [platforms] together, saved once. */
@@ -401,12 +412,20 @@ class PluginManager(context: Context, client: OkHttpClient) {
         editMeta(platform) { it.copy(alternative = alternative?.takeIf { name -> name != platform }) }
 
     /** Enables or disables an entire protocol ecosystem on demand. */
-    suspend fun setProtocolEnabled(protocol: PluginProtocol, enabled: Boolean) = lock.withLock {
-        protocols = protocols.withProtocol(protocol, enabled)
-        if (!enabled) {
-            records.filter { it.second.protocol == protocol }.forEach { (file, _) -> hosts.remove(file)?.close() }
+    suspend fun setProtocolEnabled(protocol: PluginProtocol, enabled: Boolean) {
+        val staleHosts = mutableListOf<PluginHost>()
+        val snapshot = lock.withLock {
+            protocols = protocols.withProtocol(protocol, enabled)
+            if (!enabled) {
+                records.filter { it.second.protocol == protocol }.forEach { (file, _) ->
+                    hosts.remove(file)?.let(staleHosts::add)
+                }
+            }
+            publish()
+            encodeIndexSnapshot()
         }
-        save()
+        staleHosts.forEach { it.close() }
+        writeSnapshot(snapshot)
     }
 
     /** Updates global playback resolver routing configuration. */
@@ -432,14 +451,22 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private fun displayNameOf(platform: String): String =
         mutablePlugins.value.orEmpty().firstOrNull { it.platform == platform }?.displayName ?: platform
 
-    private suspend fun editMeta(platform: String, change: (PluginMeta) -> PluginMeta) = lock.withLock {
-        val meta = metas[platform] ?: return@withLock
-        val updated = change(meta)
-        metas = metas + (platform to updated)
-        if (updated.variables != meta.variables || updated.disabled) {
-            records.filter { it.second.platform == platform }.forEach { (file, _) -> hosts.remove(file)?.close() }
+    private suspend fun editMeta(platform: String, change: (PluginMeta) -> PluginMeta) {
+        val staleHosts = mutableListOf<PluginHost>()
+        val snapshot = lock.withLock {
+            val meta = metas[platform] ?: return
+            val updated = change(meta)
+            metas = metas + (platform to updated)
+            if (updated.variables != meta.variables || updated.disabled) {
+                records.filter { it.second.platform == platform }.forEach { (file, _) ->
+                    hosts.remove(file)?.let(staleHosts::add)
+                }
+            }
+            publish()
+            encodeIndexSnapshot()
         }
-        save()
+        staleHosts.forEach { it.close() }
+        writeSnapshot(snapshot)
     }
 
     // Storage
@@ -466,28 +493,28 @@ class PluginManager(context: Context, client: OkHttpClient) {
             .sortedBy { it.meta.order }
     }
 
-    private suspend fun save() {
-        publish()
-        val text = buildJsonObject {
-            put("version", 2)
-            put("runtimeVersion", CurrentRuntimeVersion)
-            put("plugins", buildJsonArray { records.forEach { (file, info) -> add(encode(file, info)) } })
-            put("meta", JsonObject(metas.mapValues { (_, meta) -> encode(meta) }))
-            put("subscriptions", buildJsonArray {
-                mutableSubscriptions.value.forEach { add(buildJsonObject { put("name", it.name); put("url", it.url) }) }
-            })
-            put("protocols", buildJsonObject {
-                put("musicFree", protocols.musicFree)
-                put("lx", protocols.lx)
-                put("ceru", protocols.ceru)
-            })
-            put("resolverConfig", buildJsonObject {
-                put("autoResolve", routing.effectiveDefault != ResolverConfig.RouteOwn)
-                put("defaultResolver", routing.defaultResolver)
-                put("fallbackOwn", routing.fallbackOwn)
-                put("platformRoutes", JsonObject(routing.platformRoutes.mapValues { JsonPrimitive(it.value) }))
-            })
-        }.toString()
+    private fun encodeIndexSnapshot(): String = buildJsonObject {
+        put("version", 2)
+        put("runtimeVersion", CurrentRuntimeVersion)
+        put("plugins", buildJsonArray { records.forEach { (file, info) -> add(encode(file, info)) } })
+        put("meta", JsonObject(metas.mapValues { (_, meta) -> encode(meta) }))
+        put("subscriptions", buildJsonArray {
+            mutableSubscriptions.value.forEach { add(buildJsonObject { put("name", it.name); put("url", it.url) }) }
+        })
+        put("protocols", buildJsonObject {
+            put("musicFree", protocols.musicFree)
+            put("lx", protocols.lx)
+            put("ceru", protocols.ceru)
+        })
+        put("resolverConfig", buildJsonObject {
+            put("autoResolve", routing.effectiveDefault != ResolverConfig.RouteOwn)
+            put("defaultResolver", routing.defaultResolver)
+            put("fallbackOwn", routing.fallbackOwn)
+            put("platformRoutes", JsonObject(routing.platformRoutes.mapValues { JsonPrimitive(it.value) }))
+        })
+    }.toString()
+
+    private suspend fun writeSnapshot(text: String) = writeLock.withLock {
         withContext(Dispatchers.IO) {
             folder.mkdirs()
             val stream = index.startWrite()
@@ -498,6 +525,11 @@ class PluginManager(context: Context, client: OkHttpClient) {
                 index.failWrite(stream)
             }
         }
+    }
+
+    private suspend fun save() {
+        publish()
+        writeSnapshot(encodeIndexSnapshot())
     }
 
     private fun read() {

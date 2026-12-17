@@ -102,8 +102,9 @@ class PluginsViewModel(private val app: XmApplication, private val manager: Plug
     }
 
     fun setAggregateScope(platforms: Set<String>) {
-        mutableAggregateScope.value = platforms
-        preferences.edit().putStringSet(AggregateScopeKey, platforms).apply()
+        val copy = platforms.toSet()
+        mutableAggregateScope.value = copy
+        preferences.edit().putStringSet(AggregateScopeKey, HashSet(copy)).apply()
     }
 
     fun installFiles(uris: List<Uri>) = work(update = false) { progress ->

@@ -243,7 +243,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
                                     if (hasAnyResolver) {
                                         SettingsPillButton(
                                             label = stringResource(R.string.plugin_resolver_routing),
-                                            primary = false,
+                                            neutral = true,
                                             onClick = { showRouting = true },
                                         )
                                     }
@@ -1049,7 +1049,7 @@ private fun ResolverRoutingSheet(
     onUpdate: ((ResolverConfig) -> ResolverConfig) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val palette = rememberSettingsSplicedPalette()
+    val raised = sheetRaisedSurfaceColor()
     val scheme = MaterialTheme.colorScheme
     val platformKeys = remember(resolvers) {
         resolvers.flatMap { it.info.resolverSources.keys }.distinct()
@@ -1058,16 +1058,20 @@ private fun ResolverRoutingSheet(
     var pickingPlatform by rememberSaveable { mutableStateOf<String?>(null) }
 
     val defaultLabel = when (val def = config.effectiveDefault) {
-        ResolverConfig.RouteAuto -> stringResource(R.string.plugin_resolver_route_auto)
+        ResolverConfig.RouteAuto -> {
+            if (resolvers.size == 1) resolvers.first().displayName
+            else stringResource(R.string.plugin_resolver_route_auto)
+        }
         ResolverConfig.RouteOwn -> stringResource(R.string.plugin_resolver_route_own)
         else -> resolvers.firstOrNull { it.platform == def }?.displayName
-            ?: stringResource(R.string.plugin_resolver_route_auto)
+            ?: if (resolvers.size == 1) resolvers.first().displayName else stringResource(R.string.plugin_resolver_route_auto)
     }
+    val followDefaultWithLabel = stringResource(R.string.plugin_resolver_route_default_with, defaultLabel)
 
     FloatingSheet(onDismiss = onDismiss, scrollable = true, verticalSpacing = 12.dp) { dismiss ->
         FloatingSheetHeader(title = stringResource(R.string.plugin_resolver_routing), onDismiss = dismiss)
         Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-            Surface(modifier = Modifier.fillMaxWidth(), shape = splicedItemShape(0, 2), color = palette.cardSurface) {
+            Surface(modifier = Modifier.fillMaxWidth(), shape = splicedItemShape(0, 2), color = raised) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1076,6 +1080,7 @@ private fun ResolverRoutingSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    SettingsToneBadge(icon = XmIcons.Outlined.SwapVert, tone = SettingsTone.Listen)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(stringResource(R.string.plugin_resolver_default), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Text(stringResource(R.string.plugin_resolver_default_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
@@ -1083,7 +1088,7 @@ private fun ResolverRoutingSheet(
                     Text(defaultLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
                 }
             }
-            Surface(modifier = Modifier.fillMaxWidth(), shape = splicedItemShape(1, 2), color = palette.cardSurface) {
+            Surface(modifier = Modifier.fillMaxWidth(), shape = splicedItemShape(1, 2), color = raised) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1092,6 +1097,7 @@ private fun ResolverRoutingSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    SettingsToneBadge(icon = XmIcons.Outlined.Refresh, tone = SettingsTone.Music)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(stringResource(R.string.plugin_resolver_fallback), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Text(stringResource(R.string.plugin_resolver_fallback_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
@@ -1106,16 +1112,15 @@ private fun ResolverRoutingSheet(
                 platformKeys.forEachIndexed { index, key ->
                     val route = config.platformRoutes[key] ?: ResolverConfig.RouteDefault
                     val routeLabel = when (route) {
-                        ResolverConfig.RouteDefault -> stringResource(R.string.plugin_resolver_route_default)
+                        ResolverConfig.RouteDefault -> followDefaultWithLabel
                         ResolverConfig.RouteAuto -> stringResource(R.string.plugin_resolver_route_auto)
                         ResolverConfig.RouteOwn -> stringResource(R.string.plugin_resolver_route_own)
-                        else -> resolvers.firstOrNull { it.platform == route }?.displayName
-                            ?: stringResource(R.string.plugin_resolver_route_default)
+                        else -> resolvers.firstOrNull { it.platform == route }?.displayName ?: followDefaultWithLabel
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = splicedItemShape(index, platformKeys.size),
-                        color = palette.cardSurface,
+                        color = raised,
                     ) {
                         Row(
                             modifier = Modifier
@@ -1126,7 +1131,14 @@ private fun ResolverRoutingSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(platformKeyDisplayName(key), fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                            Text(routeLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
+                            Text(
+                                text = routeLabel,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (route == ResolverConfig.RouteDefault) scheme.onSurfaceVariant else scheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -1136,14 +1148,19 @@ private fun ResolverRoutingSheet(
 
     if (pickingDefault) {
         val options = buildList {
-            add(SettingsChoiceOption(ResolverConfig.RouteAuto, stringResource(R.string.plugin_resolver_route_auto)))
+            if (resolvers.size > 1) {
+                add(SettingsChoiceOption(ResolverConfig.RouteAuto, stringResource(R.string.plugin_resolver_route_auto)))
+            }
             resolvers.forEach { add(SettingsChoiceOption(it.platform, it.displayName)) }
             add(SettingsChoiceOption(ResolverConfig.RouteOwn, stringResource(R.string.plugin_resolver_route_own)))
         }
+        val effectiveSelected = if (resolvers.size == 1 && config.effectiveDefault == ResolverConfig.RouteAuto) {
+            resolvers.first().platform
+        } else config.effectiveDefault
         SettingsChoiceDialog(
             title = stringResource(R.string.plugin_resolver_default),
             options = options,
-            selected = config.effectiveDefault,
+            selected = effectiveSelected,
             onSelect = { chosen ->
                 pickingDefault = false
                 onUpdate {
@@ -1160,8 +1177,10 @@ private fun ResolverRoutingSheet(
     pickingPlatform?.let { key ->
         val matching = resolvers.filter { key in it.info.resolverSources.keys }
         val options = buildList {
-            add(SettingsChoiceOption(ResolverConfig.RouteDefault, stringResource(R.string.plugin_resolver_route_default)))
-            add(SettingsChoiceOption(ResolverConfig.RouteAuto, stringResource(R.string.plugin_resolver_route_auto)))
+            add(SettingsChoiceOption(ResolverConfig.RouteDefault, followDefaultWithLabel))
+            if (matching.size > 1) {
+                add(SettingsChoiceOption(ResolverConfig.RouteAuto, stringResource(R.string.plugin_resolver_route_auto)))
+            }
             matching.forEach { add(SettingsChoiceOption(it.platform, it.displayName)) }
             add(SettingsChoiceOption(ResolverConfig.RouteOwn, stringResource(R.string.plugin_resolver_route_own)))
         }

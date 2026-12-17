@@ -167,11 +167,17 @@ class PluginHost internal constructor(
     private val lock = Mutex()
     private var engine: QuickJs? = null
     private var loaded: PluginInfo? = null
+    /** Active in-flight JS evaluations; native QuickJs must not be closed until this drops to 0. */
+    private var activeCalls = 0
+    private var closed = false
 
     val hash: String = sha256(code)
 
     /** Runs the plugin's code once and reports what it declared. Later calls return the same result. */
-    suspend fun load(): PluginInfo = lock.withLock { loaded ?: mount().also { loaded = it } }
+    suspend fun load(): PluginInfo = lock.withLock {
+        if (closed) return@withLock failed("closed")
+        loaded ?: mount().also { loaded = it }
+    }
 
     /**
      * Calls [method] with [args] passed as JSON. Null when the plugin has no such method, as MusicFree treats a
@@ -180,7 +186,12 @@ class PluginHost internal constructor(
     suspend fun call(method: String, args: List<JsonElement>): JsonElement? {
         val info = load()
         if (!info.usable || method !in info.methods) return null
-        val js = lock.withLock { engine } ?: return null
+        val js = lock.withLock {
+            if (closed) return null
+            val instance = engine ?: return null
+            activeCalls++
+            instance
+        }
         val reply = try {
             // A plugin that never answers must not hold the caller forever; the timeout interrupts the evaluation.
             withTimeoutOrNull(CallTimeoutMs) {
@@ -188,16 +199,35 @@ class PluginHost internal constructor(
             } ?: throw PluginCallException("timeout")
         } catch (failure: QuickJsException) {
             throw PluginCallException(failure.message, failure)
+        } finally {
+            val dispose = lock.withLock {
+                activeCalls--
+                if (closed && activeCalls == 0) {
+                    val stale = engine
+                    engine = null
+                    loaded = null
+                    stale
+                } else null
+            }
+            dispose?.close()
         }
         val root = Json.parseToJsonElement(reply).jsonObject
         if (root.containsKey("missing")) return null
         return root["value"] ?: JsonNull
     }
 
-    suspend fun close() = lock.withLock {
-        engine?.close()
-        engine = null
-        loaded = null
+    /** Marks the host closed and destroys native QuickJs only once no in-flight JS evaluation is active. */
+    suspend fun close() {
+        val dispose = lock.withLock {
+            closed = true
+            if (activeCalls == 0) {
+                val stale = engine
+                engine = null
+                loaded = null
+                stale
+            } else null
+        }
+        dispose?.close()
     }
 
     private suspend fun mount(): PluginInfo {

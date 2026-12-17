@@ -559,7 +559,10 @@
     <string name="music_search_all_title">All (combined)</string>
     <string name="music_search_scope">Scope</string>
     <string name="music_search_scope_title">Search scope</string>
-    <string name="music_search_scope_note">Selected sources are searched together when All is chosen.</string>
+    <string name="music_search_scope_selected">%1$d of %2$d selected</string>
+    <string name="music_search_scope_all">Select all</string>
+    <string name="music_search_scope_top5">Top 5</string>
+    <string name="music_search_scope_apply">Apply (%1$d)</string>
     <string name="music_empty_resolvers_only">Playback resolver ready — add a music catalog plugin to browse and search</string>
     <string name="plugins_title">Plugins</string>
     <string name="plugins_empty">No plugins yet</string>
@@ -627,6 +630,7 @@
     <string name="plugin_resolver_fallback_desc">Try backup resolvers, then the original catalog source</string>
     <string name="plugin_resolver_per_platform">Per platform</string>
     <string name="plugin_resolver_route_default">Follow default</string>
+    <string name="plugin_resolver_route_default_with">Follow default (%1$s)</string>
     <string name="plugin_resolver_route_auto">Auto (by order)</string>
     <string name="plugin_resolver_route_own">Original source</string>
     <string name="music_platform_wy">NetEase</string>

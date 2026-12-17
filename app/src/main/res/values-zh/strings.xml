@@ -522,7 +522,10 @@
     <string name="music_search_all_title">全部（聚合）</string>
     <string name="music_search_scope">范围</string>
     <string name="music_search_scope_title">聚合搜索范围</string>
-    <string name="music_search_scope_note">选择「全部」时并发搜索以上勾选的来源。</string>
+    <string name="music_search_scope_selected">已选 %1$d / %2$d 个来源</string>
+    <string name="music_search_scope_all">全选</string>
+    <string name="music_search_scope_top5">仅前 5 个</string>
+    <string name="music_search_scope_apply">应用（%1$d 个来源）</string>
     <string name="music_empty_resolvers_only">已有播放解析，还需导入曲库插件才能搜索与浏览</string>
     <string name="plugins_title">插件</string>
     <string name="plugins_empty">还没有插件</string>
@@ -588,6 +591,7 @@
     <string name="plugin_resolver_fallback_desc">依次尝试备用解析源，最后回退原曲库自带解析</string>
     <string name="plugin_resolver_per_platform">按平台单独指定</string>
     <string name="plugin_resolver_route_default">跟随默认</string>
+    <string name="plugin_resolver_route_default_with">跟随默认（%1$s）</string>
     <string name="plugin_resolver_route_auto">自动（按顺序）</string>
     <string name="plugin_resolver_route_own">仅用原来源</string>
     <string name="music_platform_wy">网易云</string>
