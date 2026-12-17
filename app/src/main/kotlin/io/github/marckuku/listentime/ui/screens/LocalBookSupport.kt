@@ -61,6 +61,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class PendingLocalBook(
+    val uri: Uri,
+    val mimeType: String? = null,
+    val token: Long = System.nanoTime(),
+)
+
 internal val LocalBookMimeTypes = arrayOf(
     "text/plain",
     "application/epub+zip",
@@ -78,13 +84,14 @@ internal suspend fun importLocalBookUri(
     context: Context,
     bookManager: BookManager,
     uri: Uri,
+    fallbackMimeType: String? = null,
 ): Result<LocalImportResult> = withContext(Dispatchers.IO) {
     runCatching {
         val resolver = context.contentResolver
         val displayName = queryDisplayName(context, uri)
             ?: uri.lastPathSegment?.substringAfterLast('/')
             ?: "book.txt"
-        val mimeType = resolver.getType(uri)
+        val mimeType = resolver.getType(uri)?.takeIf { it.isNotBlank() } ?: fallbackMimeType
         val preface = context.getString(R.string.book_local_preface)
         val stream = resolver.openInputStream(uri) ?: error("Unable to open selected file")
         stream.use { input ->
