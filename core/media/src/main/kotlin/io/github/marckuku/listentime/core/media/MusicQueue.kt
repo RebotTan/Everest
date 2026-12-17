@@ -45,6 +45,8 @@ data class ResolvedSong(
     /** External resolver plugin that provided this link, null when played by the song's own plugin. */
     val resolverPlatform: String? = null,
     val resolverName: String? = null,
+    /** True when resolved via cross-source smart matching on another enabled catalog. */
+    val isCrossSource: Boolean = false,
 )
 
 /** Finds a song's source in one quality. Implemented by the app with the plugins, so playback does not know them. */
@@ -56,6 +58,16 @@ fun interface SongSourceResolver {
 /** Finds a song's best source across [qualities] (resolver-first, quality-order-second). */
 fun interface SongBestSourceResolver {
     suspend fun resolveBest(song: MusicItem, qualities: List<MusicQuality>): Pair<MusicQuality, ResolvedSong>?
+}
+
+/** Attempt-aware source resolver that skips previously failed URLs/scopes for stream-level failover. */
+fun interface SongAttemptResolver {
+    suspend fun resolveAttempt(
+        song: MusicItem,
+        qualities: List<MusicQuality>,
+        failedUrls: Set<String>,
+        failedScopes: Set<String>,
+    ): Pair<MusicQuality, ResolvedSong>?
 }
 
 /** MusicFree's `getMusicInfo`: the song with what its plugin adds once it plays, such as a larger cover. */
@@ -81,6 +93,7 @@ data class MusicPlaybackState(
     val errorCode: String? = null,
     val resolverPlatform: String? = null,
     val resolverName: String? = null,
+    val isCrossSource: Boolean = false,
 )
 
 /**

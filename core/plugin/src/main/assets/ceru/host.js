@@ -269,6 +269,7 @@
     const providers = {};
     const providerOrder = [];
     const importers = {};
+    const actions = {};
     const searchCursors = {};
     const sheetCursors = {};
     const detailCursors = {};
@@ -401,7 +402,13 @@
                 register: function () { return function () {}; }
             },
             actions: {
-                register: function () { return function () {}; }
+                register: function (id, impl) {
+                    const key = String(id || "");
+                    if (key && typeof impl === "function") {
+                        actions[key] = impl;
+                    }
+                    return function () { delete actions[key]; };
+                }
             },
             hooks: {
                 register: function () { return function () {}; },
@@ -451,34 +458,80 @@
         return avail[avail.length - 1] || "128k";
     }
 
+    function splitArtistTitle(raw) {
+        const text = String(raw || "").trim();
+        if (!text) return null;
+        const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(text);
+        if (!m) return null;
+        return { artist: m[1].trim(), title: m[2].trim() };
+    }
+
+    function isPlaceholderTitle(s) {
+        const t = String(s || "").trim();
+        return !t || t === "未知曲目" || t === "未知歌曲" || t === "未知" || t.toLowerCase() === "unknown";
+    }
+
+    function isPlaceholderArtist(s) {
+        const t = String(s || "").trim();
+        return !t || t === "未知" || t === "未知歌手" || t.toLowerCase() === "unknown";
+    }
+
     function trackToMusicItem(item, providerId) {
         if (!item || typeof item !== "object") return null;
         const ref = item.ref || {};
         const meta = item.metadata || {};
-        const id = String(ref.id || item.id || item.songmid || "");
+        const refData = (ref.data && typeof ref.data === "object") ? ref.data : {};
+        const original = (refData.song && typeof refData.song === "object") ? refData.song : {};
+        const id = String(ref.id || item.id || item.songmid || original.songmid || original.id || "");
         if (!id) return null;
-        const artists = Array.isArray(meta.artists)
+
+        let title = String(item.title || item.name || original.name || original.title || "").trim();
+        let artists = Array.isArray(meta.artists)
             ? meta.artists.map(function (a) { return typeof a === "string" ? a : (a && (a.name || a.title) || ""); }).filter(Boolean).join(" / ")
-            : String(item.subtitle || item.artist || item.singer || "");
+            : String(item.subtitle || item.artist || item.singer || original.singer || original.artist || "").trim();
+
+        const rawFileName = original.filename || original.fileName || original.ori_audio_name || refData.filename || item.filename || "";
+        if ((isPlaceholderTitle(title) || isPlaceholderArtist(artists)) && rawFileName) {
+            const parsed = splitArtistTitle(rawFileName);
+            if (parsed) {
+                if (isPlaceholderTitle(title) && parsed.title) title = parsed.title;
+                if (isPlaceholderArtist(artists) && parsed.artist) artists = parsed.artist;
+            } else if (isPlaceholderTitle(title)) {
+                title = String(rawFileName).trim();
+            }
+        }
+
         const album = meta.album && typeof meta.album === "object"
-            ? String(meta.album.title || meta.album.name || "")
-            : String(meta.album || item.album || item.albumName || "");
+            ? String(meta.album.title || meta.album.name || original.albumName || "")
+            : String(meta.album || item.album || item.albumName || original.albumName || "");
+        const albumId = (meta.album && meta.album.id) || original.albumId || refData.albumId || item.albumId || undefined;
         const durationMs = Number(meta.durationMs || item.durationMs || 0);
-        const duration = durationMs > 0 ? Math.round(durationMs / 1000) : Number(item.duration || 0);
-        return {
+        const duration = durationMs > 0 ? Math.round(durationMs / 1000) : Number(item.duration || original._interval || 0);
+        const hash = meta.hash || original.hash || refData.hash || refData.FileHash || item.hash || undefined;
+        const out = {
             id: id,
-            songmid: id,
-            hash: meta.hash || item.hash || undefined,
-            title: String(item.title || item.name || ""),
+            songmid: String(original.songmid || id),
+            hash: hash,
+            title: title,
             artist: artists,
             album: album,
-            albumId: meta.album && meta.album.id ? String(meta.album.id) : undefined,
-            artwork: String(meta.artworkUrl || item.artworkUrl || item.cover || item.img || ""),
+            albumId: albumId ? String(albumId) : undefined,
+            albumAudioId: original.albumAudioId || refData.albumAudioId || undefined,
+            artwork: String(meta.artworkUrl || item.artworkUrl || item.cover || item.img || original.img || ""),
             duration: duration,
             qualities: Array.isArray(meta.qualities) ? meta.qualities : undefined,
             _ceruRef: ref && ref.id ? ref : { pluginId: manifest.id, providerId: providerId, kind: "track", id: id },
             _ceruProviderId: ref.providerId || providerId
         };
+        if (original._types && typeof original._types === "object") out._types = original._types;
+        else if (refData._types && typeof refData._types === "object") out._types = refData._types;
+        if (Array.isArray(original.types)) out.types = original.types;
+        else if (Array.isArray(refData.types)) out.types = refData.types;
+        if (original.strMediaMid || refData.strMediaMid) out.strMediaMid = String(original.strMediaMid || refData.strMediaMid);
+        if (original.copyrightId || refData.copyrightId) out.copyrightId = String(original.copyrightId || refData.copyrightId);
+        if (original.contentId || refData.contentId) out.contentId = String(original.contentId || refData.contentId);
+        if (original.lrc) out.lrc = String(original.lrc);
+        return out;
     }
 
     function sheetToMusicSheet(item, providerId) {
@@ -509,31 +562,96 @@
         return "[" + (minutes < 10 ? "0" : "") + minutes + ":" + (seconds < 10 ? "0" : "") + seconds + "." + (centis < 10 ? "0" : "") + centis + "]";
     }
 
-    function crLyricToLrc(cr) {
-        if (!cr) return null;
-        if (typeof cr === "string") return { rawLrc: cr };
-        if (cr.rawLrc || cr.lyric) return { rawLrc: cr.rawLrc || cr.lyric, translation: cr.translation || cr.tlyric || null };
-        const lines = Array.isArray(cr.lines) ? cr.lines : [];
-        if (!lines.length) {
-            return cr.plainText ? { rawLrc: String(cr.plainText), translation: null } : null;
+    function sanitizeLyricText(value) {
+        return String(value == null ? "" : value)
+            .replace(/\(\s*-?\d+\s*,\s*-?\d+(?:\s*,\s*-?\d+)?\s*\)/g, "")
+            .replace(/<\s*-?\d+\s*,\s*-?\d+(?:\s*,\s*-?\d+)?\s*>/g, "")
+            .replace(/^\s*\[\d+\s*,\s*\d+\]\s*/, "")
+            .replace(/^\s*-?\d+\s*,\s*-?\d+(?:\s*,\s*-?\d+)?\s*$/, "")
+            .trim();
+    }
+
+    function sanitizeLyricWord(value) {
+        return String(value == null ? "" : value)
+            .replace(/\(\s*-?\d+\s*,\s*-?\d+(?:\s*,\s*-?\d+)?\s*\)/g, "")
+            .replace(/<\s*-?\d+\s*,\s*-?\d+(?:\s*,\s*-?\d+)?\s*>/g, "")
+            .replace(/^\s*\[\d+\s*,\s*\d+\]\s*/, "")
+            .replace(/^\s*-?\d+\s*,\s*-?\d+(?:\s*,\s*-?\d+)?\s*$/, "");
+    }
+
+    function crLyricToLrc(input) {
+        if (!input) return null;
+        if (typeof input === "string") {
+            const trimmed = input.trim();
+            return trimmed ? { rawLrc: trimmed, translation: null } : null;
         }
-        const mainLines = [];
-        const transLines = [];
-        let hasTrans = false;
-        lines.forEach(function (line) {
-            if (!line || !line.text) return;
-            const tag = msToLrcTag(line.startTimeMs);
-            mainLines.push(tag + String(line.text));
-            const t = line.translation || (Array.isArray(line.translations) && line.translations[0] && line.translations[0].text);
-            if (t) {
-                hasTrans = true;
-                transLines.push(tag + String(t));
+        const cr = (input.crlyric && typeof input.crlyric === "object")
+            ? input.crlyric
+            : ((input.document && typeof input.document === "object") ? input.document : input);
+        if (typeof cr === "string") {
+            const trimmed = cr.trim();
+            return trimmed ? { rawLrc: trimmed, translation: null } : null;
+        }
+        const lines = Array.isArray(cr.lines) ? cr.lines : [];
+        if (lines.length) {
+            const offsetMs = Number(cr.offsetMs) || 0;
+            const mainLines = [];
+            const transLines = [];
+            let hasTrans = false;
+            lines.forEach(function (line) {
+                if (!line || typeof line !== "object") return;
+                const words = Array.isArray(line.words) ? line.words : [];
+                let lineText = "";
+                if (words.length) {
+                    lineText = words.map(function (w) {
+                        return w && typeof w === "object" ? sanitizeLyricWord(w.text) : "";
+                    }).join("").trim();
+                }
+                if (!lineText) {
+                    lineText = sanitizeLyricText(line.text);
+                }
+                if (!lineText) return;
+                let startTimeMs = Number(line.startTimeMs);
+                if (!isFinite(startTimeMs)) {
+                    for (let i = 0; i < words.length; i++) {
+                        const ws = Number(words[i] && words[i].startTimeMs);
+                        if (isFinite(ws)) { startTimeMs = ws; break; }
+                    }
+                }
+                if (!isFinite(startTimeMs)) startTimeMs = 0;
+                const tag = msToLrcTag(Math.max(0, startTimeMs + offsetMs));
+                mainLines.push(tag + lineText);
+
+                let transText = "";
+                if (Array.isArray(line.translations) && line.translations[0] && line.translations[0].text) {
+                    transText = sanitizeLyricText(line.translations[0].text);
+                }
+                if (!transText && line.translation) {
+                    transText = sanitizeLyricText(line.translation);
+                }
+                if (!transText && words.length) {
+                    transText = words.map(function (w) {
+                        return w && typeof w === "object" ? sanitizeLyricText(w.translation) : "";
+                    }).filter(Boolean).join("");
+                }
+                if (transText) {
+                    hasTrans = true;
+                    transLines.push(tag + transText);
+                }
+            });
+            if (mainLines.length) {
+                return {
+                    rawLrc: mainLines.join("\n"),
+                    translation: hasTrans ? transLines.join("\n") : null
+                };
             }
-        });
-        return {
-            rawLrc: mainLines.join("\n"),
-            translation: hasTrans ? transLines.join("\n") : null
-        };
+        }
+        const raw = cr.rawLrc || cr.lyric || cr.plainText || cr.raw || cr.content || cr.text || input.rawLrc || input.lyric || "";
+        const trans = cr.translation || cr.tlyric || input.translation || input.tlyric || null;
+        const cleanRaw = String(raw || "").trim();
+        const cleanTrans = trans ? String(trans).trim() : null;
+        if (!cleanRaw && !cleanTrans) return null;
+        return { rawLrc: cleanRaw || null, translation: cleanTrans || null };
     }
 
     function detectMethods() {
@@ -551,6 +669,9 @@
             if (typeof tracks.lyrics === "function" || typeof impl.lyrics === "function" || typeof impl.getLyric === "function") {
                 methods.push("getLyric");
             }
+            if (typeof tracks.artworkHires === "function" || typeof actions["artwork.get"] === "function") {
+                methods.push("getMusicInfo");
+            }
             if (typeof playlists.categories === "function" || typeof impl.getPlaylistCategories === "function") {
                 methods.push("getRecommendSheetTags");
             }
@@ -566,6 +687,12 @@
             if (typeof charts.getTracks === "function" || typeof impl.getChartTracks === "function") {
                 methods.push("getTopListDetail");
             }
+        }
+        if (typeof actions["comments.hot"] === "function" || typeof actions["comments.get"] === "function") {
+            methods.push("getMusicComments");
+        }
+        if (typeof actions["album.list"] === "function") {
+            methods.push("getAlbumInfo");
         }
         if (Object.keys(importers).length > 0) {
             methods.push("importMusicSheet");
@@ -654,7 +781,15 @@
             result.supportedSearchType = searchTypes;
             result.defaultSearchType = searchTypes[0];
         }
-        // Also report resolver capabilities so Ceru resolver-only plugins integrate seamlessly with playback routing
+        // Report resolver capabilities and human-readable provider names for all declared providers
+        if (declared.length) {
+            result.providerNames = {};
+            declared.forEach(function (p) {
+                const pid = String(p && p.id || "");
+                const pname = String(p && p.name || "");
+                if (pid && pname) result.providerNames[pid] = pname;
+            });
+        }
         if (methods.indexOf("getMediaSource") >= 0 && declared.length) {
             result.resolverSources = {};
             declared.forEach(function (p) {
@@ -895,6 +1030,127 @@
             const nextCursor = (res && (res.nextCursor || res.tracks && res.tracks.nextCursor)) || null;
             detailCursors[key] = nextCursor;
             return JSON.stringify({ value: { isEnd: !nextCursor, musicList: songs } });
+        }
+
+        if (method === "getMusicInfo") {
+            const song = args[0] || {};
+            const ref = song._ceruRef || { pluginId: manifest.id, providerId: pid, kind: "track", id: String(song.id || song.songmid || ""), scope: "provider" };
+            const songPayload = {
+                songmid: String(song.songmid || song.id || ""),
+                hash: song.hash || undefined,
+                name: String(song.title || ""),
+                singer: String(song.artist || ""),
+                albumName: String(song.album || ""),
+                albumId: String(song.albumId || ""),
+                img: String(song.artwork || ""),
+                source: ref.providerId || pid,
+                pluginResource: ref
+            };
+            let artwork = String(song.artwork || "");
+            if (impl && impl.tracks && typeof impl.tracks.artworkHires === "function") {
+                try {
+                    const hires = await impl.tracks.artworkHires(ref, { song: songPayload, artworkUrl: artwork, targetSize: 800 }, op);
+                    if (typeof hires === "string" && hires) artwork = hires;
+                } catch (e) {}
+            }
+            if ((!artwork || artwork === String(song.artwork || "")) && typeof actions["artwork.get"] === "function") {
+                try {
+                    const fresh = await actions["artwork.get"]({ source: ref.providerId || pid, song: songPayload }, op);
+                    if (typeof fresh === "string" && fresh) artwork = fresh;
+                } catch (e) {}
+            }
+            if (artwork && artwork !== String(song.artwork || "")) {
+                return JSON.stringify({ value: { artwork: artwork } });
+            }
+            return JSON.stringify({ value: null });
+        }
+
+        if (method === "getMusicComments") {
+            const song = args[0] || {};
+            const page = Number(args[1] || 1);
+            const ref = song._ceruRef || { pluginId: manifest.id, providerId: pid, kind: "track", id: String(song.id || song.songmid || ""), scope: "provider" };
+            const songPayload = {
+                songmid: String(song.songmid || song.id || ""),
+                hash: song.hash || undefined,
+                name: String(song.title || ""),
+                singer: String(song.artist || ""),
+                albumName: String(song.album || ""),
+                albumId: String(song.albumId || ""),
+                source: ref.providerId || pid,
+                pluginResource: ref
+            };
+            const fn = (page <= 1 && typeof actions["comments.hot"] === "function")
+                ? actions["comments.hot"]
+                : (actions["comments.get"] || actions["comments.hot"]);
+            if (typeof fn !== "function") return JSON.stringify({ missing: true });
+            const res = await fn({ source: ref.providerId || pid, song: songPayload, page: page, limit: 20 }, op);
+            const rawList = (res && (res.comments || res.list || res.data)) || (Array.isArray(res) ? res : []);
+            function mapComment(c) {
+                if (!c || typeof c !== "object") return null;
+                const textVal = String(c.text || c.content || c.comment || "").trim();
+                if (!textVal) return null;
+                const repliesRaw = Array.isArray(c.reply) ? c.reply : (Array.isArray(c.replies) ? c.replies : []);
+                return {
+                    id: c.id != null ? String(c.id) : null,
+                    nickName: String(c.userName || c.nickName || c.nickname || (c.user && (c.user.name || c.user.nickname)) || ""),
+                    avatar: c.avatar || (c.user && c.user.avatar) || null,
+                    comment: textVal,
+                    like: c.likedCount != null ? Number(c.likedCount) : (c.like != null ? Number(c.like) : null),
+                    createAt: c.time != null ? Number(c.time) : (c.createAt != null ? Number(c.createAt) : null),
+                    location: c.location || null,
+                    replies: repliesRaw.map(mapComment).filter(Boolean)
+                };
+            }
+            const items = rawList.map(mapComment).filter(Boolean);
+            const maxPage = res && Number(res.maxPage || 0);
+            const isEnd = maxPage > 0 ? page >= maxPage : items.length < 20;
+            return JSON.stringify({ value: { isEnd: isEnd, data: items } });
+        }
+
+        if (method === "getAlbumInfo") {
+            if (typeof actions["album.list"] !== "function") return JSON.stringify({ missing: true });
+            const album = args[0] || {};
+            const page = Number(args[1] || 1);
+            const songRef = album._songRaw || album;
+            const ref = songRef._ceruRef || { pluginId: manifest.id, providerId: pid, kind: "track", id: String(songRef.id || songRef.songmid || ""), scope: "provider" };
+            const songPayload = {
+                songmid: String(songRef.songmid || songRef.id || ""),
+                hash: songRef.hash || undefined,
+                name: String(songRef.title || ""),
+                singer: String(songRef.artist || ""),
+                albumName: String(album.title || songRef.album || ""),
+                albumId: String(album.id || songRef.albumId || ""),
+                source: ref.providerId || pid,
+                pluginResource: ref
+            };
+            const res = await actions["album.list"]({ source: ref.providerId || pid, song: songPayload, page: page, limit: 30 }, op);
+            const rawTracks = (res && (res.list || res.items || (res.tracks && res.tracks.items))) || (Array.isArray(res) ? res : []);
+            const songs = rawTracks.map(function (it) {
+                if (it && it.ref && it.metadata) return trackToMusicItem(it, pid);
+                return trackToMusicItem({
+                    id: it.songmid || it.id || it.hash || "",
+                    title: it.name || it.title || "",
+                    artist: it.singer || it.artist || "",
+                    album: it.albumName || album.title || "",
+                    albumId: it.albumId || album.id || "",
+                    artwork: it.img || it.picUrl || album.artwork || "",
+                    duration: it._interval || 0,
+                    hash: it.hash,
+                    ref: it.pluginResource || { pluginId: manifest.id, providerId: pid, kind: "track", id: String(it.songmid || it.id || it.hash || ""), scope: "provider", data: { song: it } }
+                }, pid);
+            }).filter(Boolean);
+            const info = (res && res.info) || {};
+            const albumItem = {
+                id: String(album.id || info.id || ""),
+                title: String(info.name || info.title || album.title || ""),
+                artist: String(info.author || info.singer || album.artist || ""),
+                artwork: String(info.img || info.artworkUrl || album.artwork || ""),
+                description: String(info.desc || info.description || album.description || ""),
+                worksNum: Number(res && res.total || songs.length) || undefined
+            };
+            const total = Number(res && res.total || 0);
+            const isEnd = total > 0 ? page * 30 >= total : songs.length < 30;
+            return JSON.stringify({ value: { isEnd: isEnd, albumItem: albumItem, musicList: songs } });
         }
 
         if (method === "importMusicSheet") {

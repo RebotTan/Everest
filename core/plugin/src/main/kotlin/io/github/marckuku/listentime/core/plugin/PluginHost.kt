@@ -87,8 +87,10 @@ data class PluginInfo(
     val role: PluginRole = PluginRole.Catalog,
     /** Human-friendly label shown in UI; defaults to [platform] for MusicFree plugins. */
     val displayName: String = platform,
-    /** Platform keys (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`, ...) mapped to declared qualities when acting as resolver. */
+    /** Platform keys (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`, or any custom provider ID) mapped to declared qualities. */
     val resolverSources: Map<String, List<String>> = emptyMap(),
+    /** Human-readable provider names declared by multi-provider Ceru / LX plugins (`providerId -> name`). */
+    val providerNames: Map<String, String> = emptyMap(),
     val updateAlert: PluginUpdateAlert? = null,
 ) {
     val usable: Boolean get() = error == null && platform.isNotEmpty()
@@ -264,6 +266,10 @@ class PluginHost internal constructor(
             val list = (value as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             if (key.isNotBlank()) key to list else null
         }.toMap()
+        val providerNames = (root["providerNames"] as? JsonObject).orEmpty().mapNotNull { (key, value) ->
+            val label = (value as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (key.isNotBlank() && label != null) key to label else null
+        }.toMap()
         val updateAlert = (root["updateAlert"] as? JsonObject)?.let { obj ->
             val logText = (obj["log"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val url = (obj["updateUrl"] as? JsonPrimitive)?.contentOrNull
@@ -292,6 +298,7 @@ class PluginHost internal constructor(
             role = role,
             displayName = displayName,
             resolverSources = resolverSources,
+            providerNames = providerNames,
             updateAlert = updateAlert,
         )
     }

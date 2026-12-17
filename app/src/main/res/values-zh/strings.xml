@@ -589,6 +589,8 @@
     <string name="plugin_resolver_default_desc">支持的平台优先使用该解析源</string>
     <string name="plugin_resolver_fallback">解析失败时自动回退</string>
     <string name="plugin_resolver_fallback_desc">依次尝试备用解析源，最后回退原曲库自带解析</string>
+    <string name="plugin_resolver_cross_source">跨平台智能换源</string>
+    <string name="plugin_resolver_cross_source_desc">无法播放或仅试听时从其他音源匹配完整版</string>
     <string name="plugin_resolver_per_platform">按平台单独指定</string>
     <string name="plugin_resolver_route_default">跟随默认</string>
     <string name="plugin_resolver_route_default_with">跟随默认（%1$s）</string>
@@ -602,6 +604,11 @@
     <string name="music_platform_kw">酷我音乐</string>
     <string name="music_platform_mg">咪咕音乐</string>
     <string name="music_platform_qs">汽水音乐</string>
+    <string name="music_platform_bili">B站</string>
+    <string name="music_platform_yt">YouTube</string>
+    <string name="music_platform_bd">千千音乐</string>
+    <string name="music_platform_xm">虾米音乐</string>
+    <string name="music_platform_maoer">猫耳FM</string>
     <string name="subscription_add">添加订阅</string>
     <string name="subscription_name">名称</string>
     <string name="subscription_empty">还没有订阅</string>
@@ -635,6 +642,7 @@
     <string name="downloads_queued">已加入下载</string>
     <string name="downloads_downloading_percent">下载中 %1$d%%</string>
     <string name="music_source_value">来源：%1$s</string>
+    <string name="music_cross_source_value">换源：%1$s</string>
     <string name="music_resolver_value">解析：%1$s</string>
     <string name="music_source_sheet_title">曲目来源与解析</string>
     <string name="music_source_catalog_label">曲库来源</string>

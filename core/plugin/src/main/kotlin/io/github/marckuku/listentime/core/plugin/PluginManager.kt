@@ -58,15 +58,19 @@ data class ProtocolSettings(
     }
 }
 
-/** Global playback resolver routing preferences for LX and resolver plugins. */
+/** Global playback resolver & cross-source fallback preferences. */
 data class ResolverConfig(
-    /** Automatically route playback to enabled resolver plugins matching the song's platform key. */
+    /** Automatically route playback to enabled resolver plugins matching the song's source key. */
     val autoResolve: Boolean = true,
     /** Global default resolver: [RouteAuto] (by plugin order), [RouteOwn] (original source only), or a resolver's `platform` ID. */
     val defaultResolver: String = RouteAuto,
     /** Fall back to backup resolvers and finally the song's own catalog plugin if resolution fails. */
     val fallbackOwn: Boolean = true,
-    /** Per-platform key (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`) -> [RouteDefault], [RouteAuto], [RouteOwn], or a resolver's `platform` ID. */
+    /** When same-source playback fails or returns only a VIP preview clip, search and play a matching track from other enabled sources. */
+    val crossSourceFallback: Boolean = true,
+    /** Reject short preview clips (<= 45s for >= 60s songs) and continue to the next candidate source. */
+    val rejectPreviewClips: Boolean = true,
+    /** Per-source key (`wy`, `tx`, `kg`, `bili`, or any custom provider ID) -> [RouteDefault], [RouteAuto], [RouteOwn], or a resolver's `platform` ID. */
     val platformRoutes: Map<String, String> = emptyMap(),
 ) {
     /** Effective global mode, honoring legacy `autoResolve = false` as [RouteOwn]. */
@@ -163,7 +167,8 @@ class PluginManager(context: Context, client: OkHttpClient) {
             if (mutablePlugins.value == null) withContext(Dispatchers.IO) { read() }
             publish()
             if (savedRuntimeVersion < CurrentRuntimeVersion) {
-                records.filter { (_, info) -> info.error != null && info.protocol != PluginProtocol.MusicFree }
+                // Re-probe Ceru & LX plugins after runtime upgrades so newly supported methods and provider names take effect immediately.
+                records.filter { (_, info) -> info.protocol != PluginProtocol.MusicFree }
             } else emptyList()
         }
         if (toHeal.isEmpty()) {
@@ -510,6 +515,8 @@ class PluginManager(context: Context, client: OkHttpClient) {
             put("autoResolve", routing.effectiveDefault != ResolverConfig.RouteOwn)
             put("defaultResolver", routing.defaultResolver)
             put("fallbackOwn", routing.fallbackOwn)
+            put("crossSourceFallback", routing.crossSourceFallback)
+            put("rejectPreviewClips", routing.rejectPreviewClips)
             put("platformRoutes", JsonObject(routing.platformRoutes.mapValues { JsonPrimitive(it.value) }))
         })
     }.toString()
@@ -560,10 +567,26 @@ class PluginManager(context: Context, client: OkHttpClient) {
                 autoResolve = def != ResolverConfig.RouteOwn,
                 defaultResolver = def,
                 fallbackOwn = (r["fallbackOwn"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                crossSourceFallback = (r["crossSourceFallback"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                rejectPreviewClips = (r["rejectPreviewClips"] as? JsonPrimitive)?.booleanOrNull ?: true,
                 platformRoutes = (r["platformRoutes"] as? JsonObject).orEmpty()
                     .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
                     .toMap(),
             )
+        }
+        // Smoothly migrate any legacy per-plugin `alternative` setting into unified `platformRoutes` when unset.
+        if (metas.values.any { !it.alternative.isNullOrBlank() }) {
+            val migrated = routing.platformRoutes.toMutableMap()
+            records.forEach { (_, info) ->
+                val alt = metas[info.platform]?.alternative?.takeIf { it.isNotBlank() } ?: return@forEach
+                val key = normalizePlatformKey(info.platform) ?: normalizePlatformKey(info.displayName)
+                if (key != null && key !in migrated) {
+                    migrated[key] = alt
+                }
+            }
+            if (migrated != routing.platformRoutes) {
+                routing = routing.copy(platformRoutes = migrated)
+            }
         }
     }
 
@@ -590,6 +613,9 @@ class PluginManager(context: Context, client: OkHttpClient) {
                 buildJsonArray { qs.forEach { add(JsonPrimitive(it)) } }
             }))
         }
+        if (info.providerNames.isNotEmpty()) {
+            put("providerNames", JsonObject(info.providerNames.mapValues { JsonPrimitive(it.value) }))
+        }
         info.updateAlert?.let { alert ->
             put("updateAlert", buildJsonObject {
                 put("log", alert.log)
@@ -605,6 +631,10 @@ class PluginManager(context: Context, client: OkHttpClient) {
         val resolverSources = (row["resolverSources"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
             val list = (v as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             if (k.isNotBlank()) k to list else null
+        }.toMap()
+        val providerNames = (row["providerNames"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
+            val label = (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (k.isNotBlank() && label != null) k to label else null
         }.toMap()
         val updateAlert = (row["updateAlert"] as? JsonObject)?.let { alert ->
             val log = alert.text("log").orEmpty()
@@ -631,6 +661,7 @@ class PluginManager(context: Context, client: OkHttpClient) {
             role = PluginRole.fromCode(row.text("role")),
             displayName = row.text("displayName")?.takeIf { it.isNotBlank() } ?: platform,
             resolverSources = resolverSources,
+            providerNames = providerNames,
             updateAlert = updateAlert,
         )
     }
@@ -669,7 +700,7 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull
 
     private companion object {
-        const val CurrentRuntimeVersion = 2
+        const val CurrentRuntimeVersion = 3
     }
 }
 

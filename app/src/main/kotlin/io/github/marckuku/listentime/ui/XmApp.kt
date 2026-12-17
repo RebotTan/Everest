@@ -472,7 +472,10 @@ internal fun XmAppContent(
             CompositionLocalProvider(LocalDockHeight provides dockHeight) { entry.Content() }
         }
     }
-    CompositionLocalProvider(LocalBookCoverRegistry provides bookCoverRegistry) {
+    CompositionLocalProvider(
+        LocalBookCoverRegistry provides bookCoverRegistry,
+        io.github.marckuku.listentime.ui.components.LocalMusicLookup provides ::openLookup,
+    ) {
     Box(Modifier.fillMaxSize()) {
     NavigationSuiteScaffold(
         state = suite,

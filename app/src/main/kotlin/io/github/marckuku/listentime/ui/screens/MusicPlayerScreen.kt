@@ -245,7 +245,7 @@ internal fun MusicPlayerSheet(
     ) {
         val song = state.song
         if (song == null) return@XmSheet
-        val lyric = rememberSongLyric(song, deps.lyrics)
+        val lyric = rememberSongLyric(song, state.resolverPlatform, deps.lyrics)
         val pages = if (deps.lyrics.supportsComments(song.platform)) MusicPage.entries
         else listOf(MusicPage.Playing, MusicPage.Lyrics)
         val pager = rememberPagerState(initialPage = pages.indexOf(initialPage).coerceAtLeast(0)) { pages.size }
@@ -349,8 +349,14 @@ internal fun MusicPlayerSheet(
                                     state = state,
                                     queue = queue,
                                     music = music,
-                                    sourceLabel = state.resolverName?.let { stringResource(R.string.music_resolver_value, it) }
-                                        ?: stringResource(R.string.music_source_value, catalogName),
+                                    sourceLabel = when {
+                                        state.isCrossSource && !state.resolverName.isNullOrBlank() ->
+                                            stringResource(R.string.music_cross_source_value, state.resolverName!!)
+                                        !state.resolverName.isNullOrBlank() ->
+                                            stringResource(R.string.music_resolver_value, state.resolverName!!)
+                                        else ->
+                                            stringResource(R.string.music_source_value, catalogName)
+                                    },
                                     onOpenSource = { showSource = true },
                                     onOpenArtist = openArtist,
                                     onOpenAlbum = openAlbum,
@@ -794,11 +800,11 @@ private class LyricHolder {
 }
 
 @Composable
-private fun rememberSongLyric(song: MusicItem, lyrics: MusicLyrics): LyricHolder {
+private fun rememberSongLyric(song: MusicItem, activeResolverPlatform: String?, lyrics: MusicLyrics): LyricHolder {
     val holder = remember(song.key) { LyricHolder() }
-    LaunchedEffect(song.key, holder.version) {
+    LaunchedEffect(song.key, activeResolverPlatform, holder.version) {
         val source = try {
-            lyrics.lyric(song)
+            lyrics.lyric(song, activeResolverPlatform)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1228,12 +1234,15 @@ private fun LyricSearchSheet(song: MusicItem, deps: MusicPlayerDeps, onChosen: (
     var results by remember(song.key) { mutableStateOf<List<MusicItem>?>(null) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(song.key) {
-        val platforms = deps.lyrics.lyricSearchPlatforms()
+        val targets = deps.lyrics.lyricSearchTargets()
+        val firstArtist = io.github.marckuku.listentime.core.plugin.splitArtists(song.artist).firstOrNull().orEmpty()
+        val musicQuery = listOf(song.title.trim(), firstArtist).filter { it.isNotEmpty() }.joinToString(" ")
         results = coroutineScope {
-            platforms.map { platform ->
+            targets.map { (platform, searchType) ->
                 async {
                     try {
-                        deps.catalog.search(platform, song.title, 1, SearchType.Lyric).items.filterIsInstance<MusicItem>()
+                        val q = if (searchType == SearchType.Music && musicQuery.isNotBlank()) musicQuery else song.title
+                        deps.catalog.search(platform, q, 1, searchType).items.filterIsInstance<MusicItem>()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {

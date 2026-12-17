@@ -211,9 +211,9 @@ class XmApplication : Application(), PlaybackOwner {
     /** What 音乐 reads from the plugins: sheets, rankings, search and details. */
     val musicCatalog: MusicCatalog by lazy { MusicCatalog(plugins) }
 
-    /** Where a song plays from: downloads, the media cache, the alternative plugin or the song's plugin. */
+    /** Where a song plays from: downloads, resolvers, own catalog or cross-source match. */
     val musicSources: MusicSources by lazy {
-        MusicSources(this, plugins) { song -> downloads.completedSongFile(song) }
+        MusicSources(this, plugins, musicCatalog) { song -> downloads.completedSongFile(song) }
     }
 
     /** The quality songs play and download in: 默认播放音质 and 下载音质. */
@@ -223,7 +223,7 @@ class XmApplication : Application(), PlaybackOwner {
 
     /** Lyrics and comments of songs. */
     val musicLyrics: io.github.marckuku.listentime.core.plugin.MusicLyrics by lazy {
-        io.github.marckuku.listentime.core.plugin.MusicLyrics(this, plugins)
+        io.github.marckuku.listentime.core.plugin.MusicLyrics(this, plugins, musicCatalog)
     }
 
     /** 我喜欢, the user's own sheets and starred plugin sheets. */
@@ -240,16 +240,24 @@ class XmApplication : Application(), PlaybackOwner {
     override val music: MusicPlayback by lazy {
         val resolver = SongSourceResolver { song, quality ->
             musicSources.mediaSource(song, quality.key)?.let {
-                ResolvedSong(it.url, it.headers, it.localFile, resolverPlatform = it.resolverPlatform, resolverName = it.resolverName)
+                ResolvedSong(it.url, it.headers, it.localFile, resolverPlatform = it.resolverPlatform, resolverName = it.resolverName, isCrossSource = it.isCrossSource)
             }
         }
         val bestResolver = io.github.marckuku.listentime.core.media.SongBestSourceResolver { song, qualities ->
             musicSources.mediaSourceAcrossQualities(song, qualities.map { it.key })?.let { (qKey, src) ->
                 val matched = MusicQuality.fromKey(qKey) ?: qualities.first()
-                matched to ResolvedSong(src.url, src.headers, src.localFile, resolverPlatform = src.resolverPlatform, resolverName = src.resolverName)
+                matched to ResolvedSong(src.url, src.headers, src.localFile, resolverPlatform = src.resolverPlatform, resolverName = src.resolverName, isCrossSource = src.isCrossSource)
             }
         }
-        val info = io.github.marckuku.listentime.core.media.SongInfoResolver { song -> musicCatalog.musicInfo(song) }
+        val attemptResolver = io.github.marckuku.listentime.core.media.SongAttemptResolver { song, qualities, failedUrls, failedScopes ->
+            musicSources.resolveAttempt(song, qualities.map { it.key }, failedUrls, failedScopes)?.let { (qKey, src) ->
+                val matched = MusicQuality.fromKey(qKey) ?: qualities.first()
+                matched to ResolvedSong(src.url, src.headers, src.localFile, resolverPlatform = src.resolverPlatform, resolverName = src.resolverName, isCrossSource = src.isCrossSource)
+            }
+        }
+        val info = io.github.marckuku.listentime.core.media.SongInfoResolver { song ->
+            musicCatalog.musicInfo(song, music.state.value.resolverPlatform)
+        }
         MusicPlayback(
             this,
             resolver,
@@ -260,6 +268,26 @@ class XmApplication : Application(), PlaybackOwner {
             bestResolver = bestResolver,
             cacheScope = musicSources::expectedResolverScope,
             resolverNameOf = musicSources::resolverDisplayName,
+            attemptResolver = attemptResolver,
+            onSourceConfirmed = { song, q, src ->
+                musicSources.confirmPlayback(
+                    song,
+                    q.key,
+                    io.github.marckuku.listentime.core.plugin.MediaSource(
+                        url = src.url,
+                        headers = src.headers,
+                        quality = q.key,
+                        localFile = src.localFile,
+                        resolverPlatform = src.resolverPlatform,
+                        resolverName = src.resolverName,
+                        isCrossSource = src.isCrossSource,
+                    ),
+                )
+            },
+            onSourceInvalidated = { song, q, src ->
+                musicSources.invalidateCachedUrl(song, q.key, src.resolverPlatform)
+            },
+            isPreviewClip = musicSources::shouldRejectPreviewClip,
         )
     }
 

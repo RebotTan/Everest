@@ -318,8 +318,14 @@
         return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
     }
 
-    function stripPlatformPrefix(v) {
-        return String(v || "").replace(/^(qq|tx|netease|wy|kugou|kg|kuwo|kw|migu|mg|qishui|qs|bilibili|bili)[_:]/i, "");
+    function stripPlatformPrefix(v, sourceKey) {
+        let s = String(v || "").trim();
+        if (!s) return "";
+        if (sourceKey) {
+            const escaped = String(sourceKey).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            s = s.replace(new RegExp("^" + escaped + "[_:]", "i"), "");
+        }
+        return s.replace(/^(qq|tx|tencent|netease|wy|cloudmusic|kugou|kg|kuwo|kw|migu|mg|qishui|qs|soda|bilibili|bili|youtube|yt|baidu|bd|xiami|xm|5sing|maoer)[_:]/i, "");
     }
 
     function extractNestedSourceData(raw, sourceKey) {
@@ -329,7 +335,10 @@
             kg: ["kugou", "kg"],
             kw: ["kuwo", "kw"],
             mg: ["migu", "mg"],
-            qs: ["qishui", "qs", "soda"]
+            qs: ["qishui", "qs", "soda"],
+            bili: ["bilibili", "bili"],
+            bd: ["baidu", "bd"],
+            xm: ["xiami", "xm"]
         };
         let srcData = {};
         if (raw._src && typeof raw._src === "object") {
@@ -353,46 +362,126 @@
         const ceruData = raw._ceruRef && raw._ceruRef.data && typeof raw._ceruRef.data === "object"
             ? raw._ceruRef.data
             : {};
-        return Object.assign({}, srcData, ceruData);
+        const ceruSong = ceruData.song && typeof ceruData.song === "object" ? ceruData.song : {};
+        return Object.assign({}, srcData, ceruData, ceruSong);
+    }
+
+    function collectQualityMap(raw, d) {
+        const map = {};
+        function mergeEntry(type, entry) {
+            if (!type) return;
+            const t = String(type);
+            const cur = map[t] || {};
+            if (entry && typeof entry === "object") {
+                if (entry.hash && !cur.hash) cur.hash = String(entry.hash);
+                if (entry.size && !cur.size) cur.size = String(entry.size);
+            }
+            map[t] = cur;
+        }
+        function scanObj(obj) {
+            if (!obj || typeof obj !== "object") return;
+            Object.keys(obj).forEach(function (k) {
+                if (obj[k] && typeof obj[k] === "object") mergeEntry(k, obj[k]);
+            });
+        }
+        function scanArr(arr) {
+            if (!Array.isArray(arr)) return;
+            arr.forEach(function (item) {
+                if (typeof item === "string") mergeEntry(item, {});
+                else if (item && typeof item === "object" && item.type) mergeEntry(item.type, item);
+            });
+        }
+        scanObj(raw._types);
+        scanObj(raw.meta && raw.meta._qualitys);
+        scanObj(d._types);
+        scanArr(raw.types);
+        scanArr(raw.meta && raw.meta.qualitys);
+        scanArr(d.types);
+
+        const h128 = d.hash || d.FileHash || d.fileHash || raw.hash || raw.fileHash || (raw.meta && raw.meta.hash);
+        const h320 = d.hash320 || d["320hash"] || d.HQFileHash || d.hash_320 || raw.hash320 || raw["320hash"];
+        const hFlac = d.hashSq || d.sqhash || d.SQFileHash || d.hash_flac || raw.hashSq || raw.sqhash;
+        const hHigh = d.hashHigh || d.hash_high || d.ResFileHash || raw.hashHigh;
+        if (h128) mergeEntry("128k", { hash: stripPlatformPrefix(h128, "kg") });
+        if (h320) mergeEntry("320k", { hash: stripPlatformPrefix(h320, "kg") });
+        if (hFlac) mergeEntry("flac", { hash: stripPlatformPrefix(hFlac, "kg") });
+        if (hHigh) mergeEntry("flac24bit", { hash: stripPlatformPrefix(hHigh, "kg") });
+        return map;
     }
 
     function toLxMusicInfo(song, sourceKey, lxType) {
         const raw = song && typeof song === "object" ? song : {};
         const d = extractNestedSourceData(raw, sourceKey);
         const songmid = stripPlatformPrefix(
-            raw.songmid || raw.mid || d.mid || d.songmid || d.rid || d.trackId || d.contentId || d.hash || d.id || raw.musicId || raw.id || ""
+            raw.songmid || raw.mid || d.mid || d.songmid || d.rid || d.trackId || d.contentId || d.hash || d.audio_id || d.id || raw.musicId || raw.id || "",
+            sourceKey
         );
-        const q = String(lxType || "").toLowerCase();
-        const preferredHash = (q === "flac" || q === "flac24bit" || q === "hires" || q === "master")
-            ? (d.hashSq || d.hash320 || d.hash)
-            : (q === "320k" ? (d.hash320 || d.hash) : d.hash);
-        const baseHash = String(preferredHash || raw.hash || raw.fileHash || (raw.meta && raw.meta.hash) || songmid);
-        const hash = stripPlatformPrefix(baseHash);
+        const qualityMap = collectQualityMap(raw, d);
+        const q = String(lxType || "128k").toLowerCase();
+        const fallbackHash = stripPlatformPrefix(
+            (qualityMap["128k"] && qualityMap["128k"].hash)
+                || raw.hash || raw.fileHash || d.hash || d.FileHash || (raw.meta && raw.meta.hash) || songmid,
+            sourceKey
+        );
+        const preferredHash = (qualityMap[q] && qualityMap[q].hash)
+            || ((q === "flac24bit" || q === "hires" || q === "master")
+                ? ((qualityMap["flac24bit"] && qualityMap["flac24bit"].hash) || (qualityMap["flac"] && qualityMap["flac"].hash) || (qualityMap["320k"] && qualityMap["320k"].hash))
+                : (q === "flac"
+                    ? ((qualityMap["flac"] && qualityMap["flac"].hash) || (qualityMap["320k"] && qualityMap["320k"].hash))
+                    : (q === "320k" ? (qualityMap["320k"] && qualityMap["320k"].hash) : null)))
+            || fallbackHash;
+        const hash = stripPlatformPrefix(preferredHash, sourceKey);
+
+        if (q && !qualityMap[q]) {
+            qualityMap[q] = hash ? { hash: hash } : {};
+        } else if (q && qualityMap[q] && !qualityMap[q].hash && hash) {
+            qualityMap[q].hash = hash;
+        }
+        ["128k", "320k", "flac"].forEach(function (tier) {
+            if (!qualityMap[tier] && hash) qualityMap[tier] = { hash: hash };
+        });
+
+        const typesArr = Object.keys(qualityMap).map(function (t) {
+            const entry = qualityMap[t] || {};
+            const out = { type: t, size: entry.size || null };
+            if (entry.hash) out.hash = entry.hash;
+            return out;
+        });
+
         const mediaMid = String(raw.strMediaMid || d.strMediaMid || d.mediaMid || songmid);
-        const rid = stripPlatformPrefix(raw.rid || d.rid || songmid);
-        const trackId = stripPlatformPrefix(raw.trackId || d.trackId || songmid);
+        const rid = stripPlatformPrefix(raw.rid || d.rid || songmid, sourceKey);
+        const trackId = stripPlatformPrefix(raw.trackId || d.trackId || songmid, sourceKey);
         const contentId = String(raw.contentId || d.contentId || "");
         const copyrightId = String(raw.copyrightId || d.copyrightId || songmid);
         const songId = contentId || String(d.songId || songmid);
         const title = String(raw.title || raw.name || "");
         const singer = String(raw.artist || raw.singer || "");
         const albumName = String(raw.album || raw.albumName || "");
-        const albumId = String(raw.albumId || raw.albumid || raw.albummid || d.albumId || "");
+        const albumId = String(raw.albumId || raw.albumid || raw.albummid || d.albumId || d.album_id || "");
+        const albumAudioId = String(raw.albumAudioId || d.albumAudioId || d.album_audio_id || d.MixSongID || "");
         const duration = Number(raw.duration || 0);
         const interval = raw.interval ? String(raw.interval) : formatInterval(duration);
-        const qualityHashes = {};
-        if (d.hash) qualityHashes["128k"] = { hash: String(d.hash) };
-        if (d.hash320) qualityHashes["320k"] = { hash: String(d.hash320) };
-        if (d.hashSq) qualityHashes["flac"] = { hash: String(d.hashSq) };
+
         const meta = Object.assign({
             songId: songId,
             albumName: albumName,
+            albumId: albumId,
             picUrl: raw.artwork || raw.picUrl || raw.img || "",
-            hash: hash
+            hash: hash,
+            strMediaMid: mediaMid,
+            copyrightId: copyrightId,
+            albumAudioId: albumAudioId || undefined,
+            qualitys: typesArr,
+            _qualitys: qualityMap
         }, raw.meta || {});
-        if (Object.keys(qualityHashes).length && !meta._qualitys) {
-            meta._qualitys = qualityHashes;
-        }
+        if (!meta._qualitys || !Object.keys(meta._qualitys).length) meta._qualitys = qualityMap;
+        if (!Array.isArray(meta.qualitys) || !meta.qualitys.length) meta.qualitys = typesArr;
+        if (!meta.hash && hash) meta.hash = hash;
+        if (!meta.albumId && albumId) meta.albumId = albumId;
+        if (!meta.albumAudioId && albumAudioId) meta.albumAudioId = albumAudioId;
+        if (!meta.strMediaMid && mediaMid) meta.strMediaMid = mediaMid;
+        if (!meta.copyrightId && copyrightId) meta.copyrightId = copyrightId;
+
         return Object.assign({}, raw, {
             id: songmid,
             songmid: songmid,
@@ -408,8 +497,11 @@
             singer: singer,
             albumName: albumName,
             albumId: albumId,
+            albumAudioId: albumAudioId || undefined,
             interval: interval,
             source: sourceKey,
+            types: typesArr,
+            _types: qualityMap,
             meta: meta
         });
     }
@@ -497,6 +589,9 @@
         if (sourceKeys.some(function (k) { return sourcesMap[k].actions.indexOf("lyric") >= 0; })) {
             methods.push("getLyric");
         }
+        if (sourceKeys.some(function (k) { return sourcesMap[k].actions.indexOf("pic") >= 0; })) {
+            methods.push("getMusicInfo");
+        }
         if (pickSearchableSource()) {
             methods.push("search");
         }
@@ -510,8 +605,10 @@
         result.homepage = headerInfo.homepage || null;
         result.methods = methods;
         result.resolverSources = {};
+        result.providerNames = {};
         sourceKeys.forEach(function (k) {
             result.resolverSources[k] = sourcesMap[k].qualitys;
+            if (sourcesMap[k].name) result.providerNames[k] = sourcesMap[k].name;
         });
         if (updateAlertData) result.updateAlert = updateAlertData;
         return JSON.stringify(result);
@@ -566,6 +663,26 @@
                     translation: reply.tlyric || reply.translation || null
                 }
             });
+        }
+
+        if (method === "getMusicInfo") {
+            const song = args[0] || {};
+            const sourceKey = (args[1] && sourcesMap[args[1]] ? String(args[1]) : null)
+                || (song._lxSource && sourcesMap[song._lxSource] ? String(song._lxSource) : null)
+                || Object.keys(sourcesMap).find(function (k) { return sourcesMap[k].actions.indexOf("pic") >= 0; });
+            if (!sourceKey || sourcesMap[sourceKey].actions.indexOf("pic") < 0) return JSON.stringify({ missing: true });
+            const reply = await requestHandler({
+                source: sourceKey,
+                action: "pic",
+                info: { musicInfo: toLxMusicInfo(song, sourceKey) }
+            });
+            if (typeof reply === "string" && reply.trim()) {
+                return JSON.stringify({ value: { artwork: reply.trim() } });
+            }
+            if (reply && typeof reply === "object" && typeof reply.url === "string" && reply.url.trim()) {
+                return JSON.stringify({ value: { artwork: reply.url.trim() } });
+            }
+            return JSON.stringify({ value: null });
         }
 
         if (method === "search") {

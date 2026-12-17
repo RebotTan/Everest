@@ -628,6 +628,8 @@
     <string name="plugin_resolver_default_desc">Tried first for all supported platforms</string>
     <string name="plugin_resolver_fallback">Fallback when unavailable</string>
     <string name="plugin_resolver_fallback_desc">Try backup resolvers, then the original catalog source</string>
+    <string name="plugin_resolver_cross_source">Cross-source matching</string>
+    <string name="plugin_resolver_cross_source_desc">Match full tracks on other enabled sources when unavailable or preview-only</string>
     <string name="plugin_resolver_per_platform">Per platform</string>
     <string name="plugin_resolver_route_default">Follow default</string>
     <string name="plugin_resolver_route_default_with">Follow default (%1$s)</string>
@@ -641,6 +643,11 @@
     <string name="music_platform_kw">Kuwo</string>
     <string name="music_platform_mg">Migu</string>
     <string name="music_platform_qs">Soda Music</string>
+    <string name="music_platform_bili">Bilibili</string>
+    <string name="music_platform_yt">YouTube</string>
+    <string name="music_platform_bd">Qianqian</string>
+    <string name="music_platform_xm">Xiami</string>
+    <string name="music_platform_maoer">MissEvan</string>
     <string name="subscription_add">Add subscription</string>
     <string name="subscription_name">Name</string>
     <string name="subscription_empty">No subscriptions</string>
@@ -674,6 +681,7 @@
     <string name="downloads_queued">Added to downloads</string>
     <string name="downloads_downloading_percent">Downloading %1$d%%</string>
     <string name="music_source_value">Source: %1$s</string>
+    <string name="music_cross_source_value">Matched: %1$s</string>
     <string name="music_resolver_value">Resolver: %1$s</string>
     <string name="music_source_sheet_title">Source &amp; resolver</string>
     <string name="music_source_catalog_label">Catalog source</string>

@@ -11,10 +11,14 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -27,48 +31,19 @@ import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * Infers the standard LX/Ceru platform key (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`) from a song or its catalog plugin,
- * so resolver plugins can automatically match songs across MusicFree and Ceru without manual per-plugin wiring.
- */
-fun inferMusicPlatformKey(song: MusicItem, plugin: InstalledPlugin? = null): String? {
-    val explicit = song.raw.string("_lxSource")
-        ?: song.raw.string("source")
-        ?: song.raw.string("_ceruProviderId")
-    normalizePlatformKey(explicit)?.let { return it }
-    plugin?.let(::inferPluginPlatformKey)?.let { return it }
-    normalizePlatformKey(song.platform)?.let { return it }
-    return null
-}
-
-/** Infers the standard LX/Ceru platform key (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`) for an installed catalog plugin. */
-fun inferPluginPlatformKey(plugin: InstalledPlugin): String? =
-    normalizePlatformKey(plugin.platform) ?: normalizePlatformKey(plugin.displayName)
-
-internal fun normalizePlatformKey(raw: String?): String? {
-    val s = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-    val clean = s.removePrefix("ceru.").removePrefix("lx:")
-    return when {
-        clean == "wy" || "netease" in clean || "cloudmusic" in clean || "网易" in clean -> "wy" // ui-text: data
-        clean == "tx" || clean == "qq" || "qq音乐" in clean || "qqmusic" in clean || "腾讯" in clean -> "tx" // ui-text: data
-        clean == "kg" || "kugou" in clean || "酷狗" in clean -> "kg" // ui-text: data
-        clean == "kw" || "kuwo" in clean || "酷我" in clean -> "kw" // ui-text: data
-        clean == "mg" || "migu" in clean || "咪咕" in clean -> "mg" // ui-text: data
-        clean == "qs" || "qishui" in clean || "soda" in clean || "汽水" in clean -> "qs" // ui-text: data
-        clean in KnownShortKeys -> clean
-        else -> null
-    }
-}
-
-private val KnownShortKeys = setOf("wy", "tx", "kg", "kw", "mg", "qs")
-
-/**
- * Where a song plays from: downloaded file → resolver-isolated media cache → session resolver override / explicit
- * alternative / default & per-platform LX/Ceru resolver chain → song's own plugin (when fallback is enabled).
- * Both the link cache and the player's disk audio cache are scoped by resolver ID so switching resolvers takes effect immediately.
+ * Universal, platform-agnostic song source resolver:
+ * 1. Downloaded local file (plays offline without calling any plugin)
+ * 2. Same-source external resolver chain (session override → per-source route → default resolver → backup resolvers)
+ * 3. Song's own catalog plugin (primary for independent/self-hosted platforms; fallback when enabled)
+ * 4. Cross-source smart match (when enabled, matches title + artist + duration across other enabled catalogs)
+ *
+ * URLs are only committed to persistent [MediaSourceCache] after playback actually succeeds ([confirmPlayback]),
+ * preventing broken links or VIP trial clips from poisoning the cache.
  */
 class MusicSources(
     context: Context,
     private val manager: PluginManager,
+    private val catalog: MusicCatalog = MusicCatalog(manager),
     /** A finished download of the song, which plays without asking a plugin (MP-01). */
     private val localFile: (MusicItem) -> File? = { null },
 ) {
@@ -103,7 +78,7 @@ class MusicSources(
         return manager.plugins.value.orEmpty().firstOrNull { it.platform == scope }?.displayName
     }
 
-    /** Enabled resolver plugins that can resolve [song] (matched by inferred platform key). */
+    /** Enabled resolver plugins that can resolve [song] (matched by open canonical source key). */
     fun availableResolversFor(song: MusicItem): List<InstalledPlugin> {
         val installed = manager.plugins.value.orEmpty()
         val own = installed.firstOrNull { it.platform == song.platform }
@@ -116,15 +91,43 @@ class MusicSources(
         }
     }
 
+    /** Whether [actualDurationSec] should be rejected as a VIP preview clip according to user settings. */
+    fun shouldRejectPreviewClip(song: MusicItem, actualDurationSec: Double): Boolean =
+        manager.resolverConfig.value.rejectPreviewClips && isLikelyPreviewClip(song, actualDurationSec)
+
+    /** Commits a verified playable link into the persistent URL cache (skipped for cross-source and `no-store` plugins). */
+    suspend fun confirmPlayback(song: MusicItem, quality: String, source: MediaSource) {
+        if (source.localFile != null || source.isCrossSource) return
+        val own = manager.plugins.value.orEmpty().firstOrNull { it.platform == song.platform }
+        val cacheControl = (own?.info?.declared?.get("cacheControl") as? JsonPrimitive)?.contentOrNull ?: NoCache
+        if (cacheControl == NoStore) return
+        val scopePlatform = source.resolverPlatform ?: song.platform
+        cache.put("${song.key}::$scopePlatform", quality, source)
+    }
+
+    /** Removes a failed or preview-clip URL from the persistent URL cache so future attempts re-resolve cleanly. */
+    suspend fun invalidateCachedUrl(song: MusicItem, quality: String, resolverPlatform: String?) {
+        val scopePlatform = resolverPlatform ?: song.platform
+        cache.remove("${song.key}::$scopePlatform", quality)
+    }
+
     /**
-     * Resolves [song] across [qualities] in resolver-first order: the primary resolver tries all requested qualities
-     * before falling back to backup resolvers or the song's own catalog plugin, so a catalog's low-bitrate trial link
-     * cannot hijack a configured high-quality resolver.
+     * Resolves one playable attempt for [song] across [qualities], skipping any URLs in [failedUrls] and any scopes
+     * in [failedScopes]. Supports full stream-level failover and universal cross-source matching.
      */
-    suspend fun mediaSourceAcrossQualities(song: MusicItem, qualities: List<String>): Pair<String, MediaSource>? {
-        localFile(song)?.takeIf { withContext(Dispatchers.IO) { it.isFile } }?.let {
-            val q = qualities.firstOrNull() ?: DefaultQuality
-            return q to MediaSource(Uri.fromFile(it).toString(), emptyMap(), q, it)
+    suspend fun resolveAttempt(
+        song: MusicItem,
+        qualities: List<String>,
+        failedUrls: Set<String> = emptySet(),
+        failedScopes: Set<String> = emptySet(),
+        commitImmediately: Boolean = false,
+    ): Pair<String, MediaSource>? {
+        localFile(song)?.takeIf { withContext(Dispatchers.IO) { it.isFile } }?.let { file ->
+            val fileUrl = Uri.fromFile(file).toString()
+            if (fileUrl !in failedUrls) {
+                val q = qualities.firstOrNull() ?: DefaultQuality
+                return q to MediaSource(fileUrl, emptyMap(), q, file)
+            }
         }
         val installed = manager.plugins.value.orEmpty()
         val own = installed.firstOrNull { it.platform == song.platform }?.takeIf { it.enabled }
@@ -132,21 +135,125 @@ class MusicSources(
         val config = manager.resolverConfig.value
         val override = sessionOverrides[song.key]
         val candidates = buildCandidates(song, own, installed, platformKey, config, override)
-        if (candidates.isEmpty()) return null
 
         val cacheControl = (own?.info?.declared?.get("cacheControl") as? JsonPrimitive)?.contentOrNull ?: NoCache
         for (candidate in candidates) {
             val isExternal = candidate.platform != song.platform
+            val scopeKey = if (isExternal) candidate.platform else ResolverConfig.RouteOwn
+            if (scopeKey in failedScopes || candidate.platform in failedScopes) continue
             for (quality in qualities) {
-                val resolved = resolveCandidate(candidate, song, quality, platformKey, isExternal, cacheControl)
+                val resolved = resolveCandidate(
+                    candidate = candidate,
+                    song = song,
+                    quality = quality,
+                    platformKey = platformKey,
+                    isExternal = isExternal,
+                    cacheControl = cacheControl,
+                    failedUrls = failedUrls,
+                    commitImmediately = commitImmediately,
+                )
                 if (resolved != null) return quality to resolved
             }
+        }
+
+        // Tier 3: Universal cross-source smart match across other enabled searchable catalogs.
+        if (override == null && config.crossSourceFallback && !isPrivateOrDirectTrack(song) && song.title.isNotBlank()) {
+            resolveCrossSource(
+                original = song,
+                qualities = qualities,
+                installed = installed,
+                config = config,
+                failedUrls = failedUrls,
+                failedScopes = failedScopes,
+            )?.let { return it }
         }
         return null
     }
 
+    /** Convenience entry for downloads & one-shot callers (commits URLs immediately). */
+    suspend fun mediaSourceAcrossQualities(song: MusicItem, qualities: List<String>): Pair<String, MediaSource>? =
+        resolveAttempt(song, qualities, commitImmediately = true)
+
     suspend fun mediaSource(song: MusicItem, quality: String = DefaultQuality): MediaSource? =
-        mediaSourceAcrossQualities(song, listOf(quality))?.second
+        resolveAttempt(song, listOf(quality), commitImmediately = true)?.second
+
+    private suspend fun resolveCrossSource(
+        original: MusicItem,
+        qualities: List<String>,
+        installed: List<InstalledPlugin>,
+        config: ResolverConfig,
+        failedUrls: Set<String>,
+        failedScopes: Set<String>,
+    ): Pair<String, MediaSource>? {
+        val originalSourceKey = inferMusicPlatformKey(original, installed.firstOrNull { it.platform == original.platform })
+        val searchableCatalogs = installed.filter { plugin ->
+            plugin.enabled &&
+                plugin.isCatalog &&
+                plugin.platform != original.platform &&
+                SearchMethod in plugin.info.methods &&
+                plugin.platform !in failedScopes
+        }.sortedBy { plugin ->
+            // Prefer other platforms first when same platform already failed, while still allowing alternate-protocol catalogs of the same platform.
+            if (inferPluginPlatformKey(plugin) == originalSourceKey) 1 else 0
+        }.take(MaxCrossSourceCatalogs)
+        if (searchableCatalogs.isEmpty()) return null
+
+        val firstArtist = splitArtists(original.artist).firstOrNull().orEmpty()
+        val query = listOf(original.title.trim(), firstArtist).filter { it.isNotEmpty() }.joinToString(" ")
+        if (query.isBlank()) return null
+
+        val rankedMatches = withTimeoutOrNull(CrossSourceSearchTimeoutMs) {
+            coroutineScope {
+                searchableCatalogs.map { plugin ->
+                    async {
+                        try {
+                            val page = catalog.search(plugin.platform, query, 1, SearchType.Music)
+                            page.items.filterIsInstance<MusicItem>()
+                                .map { cand -> cand to scoreTrackMatch(original, cand) }
+                                .filter { (_, score) -> score >= CrossSourceMatchThreshold }
+                                .sortedByDescending { it.second }
+                                .take(2)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                }.awaitAll().flatten()
+            }
+        }.orEmpty().sortedByDescending { it.second }.take(MaxCrossSourceCandidates)
+
+        for ((matchedSong, _) in rankedMatches) {
+            val matchedOwn = installed.firstOrNull { it.platform == matchedSong.platform }?.takeIf { it.enabled } ?: continue
+            val matchedKey = inferMusicPlatformKey(matchedSong, matchedOwn)
+            val matchedCandidates = buildCandidates(
+                song = matchedSong,
+                own = matchedOwn,
+                installed = installed,
+                platformKey = matchedKey,
+                config = config,
+                override = null,
+            )
+            for (candidate in matchedCandidates) {
+                val isExternal = candidate.platform != matchedSong.platform
+                for (quality in qualities) {
+                    val resolved = resolveWith(candidate, matchedSong, quality, matchedKey, isExternal) ?: continue
+                    if (resolved.url in failedUrls) continue
+                    val displayLabel = if (isExternal) {
+                        "${matchedOwn.displayName} · ${candidate.displayName}"
+                    } else {
+                        matchedOwn.displayName
+                    }
+                    return quality to resolved.copy(
+                        resolverPlatform = "cross:${matchedSong.platform}:${candidate.platform}",
+                        resolverName = displayLabel,
+                        isCrossSource = true,
+                    )
+                }
+            }
+        }
+        return null
+    }
 
     private suspend fun resolveCandidate(
         candidate: InstalledPlugin,
@@ -155,17 +262,21 @@ class MusicSources(
         platformKey: String?,
         isExternal: Boolean,
         cacheControl: String,
+        failedUrls: Set<String>,
+        commitImmediately: Boolean,
     ): MediaSource? {
         val cacheKey = "${song.key}::${candidate.platform}"
-        val cached = cache.get(cacheKey, quality)
+        val cached = cache.get(cacheKey, quality)?.takeIf { it.url !in failedUrls }
         if (cached != null && (cacheControl == Cache || (cacheControl == NoCache && offline()))) {
             return cached.copy(
                 resolverPlatform = if (isExternal) candidate.platform else null,
                 resolverName = if (isExternal) candidate.displayName else null,
             )
         }
-        val resolved = resolveWith(candidate, song, quality, platformKey, isExternal) ?: return null
-        if (cacheControl != NoStore) cache.put(cacheKey, quality, resolved)
+        val resolved = resolveWith(candidate, song, quality, platformKey, isExternal)
+            ?.takeIf { it.url !in failedUrls }
+            ?: return null
+        if (commitImmediately && cacheControl != NoStore) cache.put(cacheKey, quality, resolved)
         return resolved
     }
 
@@ -191,18 +302,8 @@ class MusicSources(
             return list
         }
 
-        // 2. Per-plugin explicit alternative (existing MusicFree feature, also supports LX/Ceru resolvers)
-        val alt = own?.meta?.alternative?.let { altId ->
-            installed.firstOrNull { it.platform == altId && it.enabled && GetMediaSource in it.info.methods }
-        }
-        if (alt != null) {
-            list += alt
-            if (config.fallbackOwn) list += own
-            return list
-        }
-
-        // 3. Global default resolver & per-platform route (LX / resolver plugins)
-        if (platformKey != null) {
+        // 2. Global default resolver & per-source route (supports ANY open sourceKey)
+        if (platformKey != null && !isPrivateOrDirectTrack(song)) {
             val perPlatform = config.platformRoutes[platformKey]
             val route = when {
                 perPlatform == null || perPlatform == ResolverConfig.RouteDefault -> config.effectiveDefault
@@ -221,7 +322,6 @@ class MusicSources(
                     matchingResolvers.forEach { list += it }
                 }
                 else -> {
-                    // Preferred default or platform-pinned resolver first
                     installed.firstOrNull {
                         it.platform == route &&
                             it.enabled &&
@@ -229,7 +329,6 @@ class MusicSources(
                             GetMediaSource in it.info.methods &&
                             (it.info.resolverSources.isEmpty() || it.matchesPlatformKey(platformKey))
                     }?.let { list += it }
-                    // Then backup resolvers in user sort order if fallback is enabled
                     if (config.fallbackOwn) {
                         matchingResolvers.filter { it.platform != route }.forEach { list += it }
                     }
@@ -237,7 +336,7 @@ class MusicSources(
             }
         }
 
-        // 4. Song's own catalog plugin (either primary when no resolver matched, or fallback when enabled)
+        // 3. Song's own catalog plugin (always primary when no resolver matched, or fallback when enabled)
         if (own != null && (list.isEmpty() || config.fallbackOwn) && list.none { it.platform == own.platform }) {
             list += own
         }
@@ -261,7 +360,10 @@ class MusicSources(
             add(song.raw)
             add(JsonPrimitive(quality))
             if (parser.protocol == PluginProtocol.Lx && platformKey != null) {
-                add(JsonPrimitive(platformKey))
+                val exactKey = parser.info.resolverSources.keys.firstOrNull {
+                    normalizePlatformKey(it) == platformKey || it.equals(platformKey, true)
+                } ?: platformKey
+                add(JsonPrimitive(exactKey))
             }
         }
         var attempts = if (isExternal) 1 else 2
@@ -325,15 +427,19 @@ class MusicSources(
     private companion object {
         const val DefaultQuality = "standard"
         const val GetMediaSource = "getMediaSource"
+        const val SearchMethod = "search"
         const val Cache = "cache"
         const val NoCache = "no-cache"
         const val NoStore = "no-store"
         const val RetryDelayMs = 150L
+        const val MaxCrossSourceCatalogs = 5
+        const val MaxCrossSourceCandidates = 4
+        const val CrossSourceSearchTimeoutMs = 6_000L
     }
 }
 
 /**
- * MusicFree's media cache: the links plugins gave, per song+resolver and quality, kept across launches.
+ * Media link cache: the links plugins gave, per song+resolver and quality, kept across launches.
  * When it holds 800 entries the oldest half is dropped.
  */
 private class MediaSourceCache(file: File) {
@@ -358,6 +464,19 @@ private class MediaSourceCache(file: File) {
             put("headers", JsonObject(source.headers.mapValues { JsonPrimitive(it.value) }))
             source.headers[UserAgent]?.let { put("userAgent", it) }
         }))
+        persistLocked(all)
+    }
+
+    suspend fun remove(key: String, quality: String) = lock.withLock {
+        val all = load()
+        val previous = all[key] ?: return@withLock
+        if (quality !in previous) return@withLock
+        val updated = JsonObject(previous - quality)
+        if (updated.isEmpty()) all.remove(key) else all[key] = updated
+        persistLocked(all)
+    }
+
+    private suspend fun persistLocked(all: LinkedHashMap<String, JsonObject>) {
         withContext(Dispatchers.IO) {
             val stream = try { file.startWrite() } catch (_: Exception) { return@withContext }
             try {
