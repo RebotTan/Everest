@@ -241,7 +241,9 @@ class XmApplication : Application(), PlaybackOwner {
     /** Songs share the player with 听书; starting one stops the other. */
     override val music: MusicPlayback by lazy {
         val resolver = SongSourceResolver { song, quality ->
-            musicSources.mediaSource(song, quality.key)?.let { ResolvedSong(it.url, it.headers, it.localFile) }
+            musicSources.mediaSource(song, quality.key)?.let {
+                ResolvedSong(it.url, it.headers, it.localFile, resolverPlatform = it.resolverPlatform, resolverName = it.resolverName)
+            }
         }
         val info = io.github.marckuku.listentime.core.media.SongInfoResolver { song -> musicCatalog.musicInfo(song) }
         MusicPlayback(this, resolver, musicMediaCache, info, listens, musicQuality)

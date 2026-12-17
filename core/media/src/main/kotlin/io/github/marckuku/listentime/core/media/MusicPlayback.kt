@@ -424,6 +424,33 @@ class MusicPlayback(
         true
     }
 
+    /**
+     * Re-resolves the current song fresh (ignoring disk cache) after the user switches its playback resolver,
+     * keeping the current position and play state.
+     */
+    suspend fun reloadCurrentSource(): Boolean = withContext(Dispatchers.Main.immediate) {
+        val current = mutableState.value
+        val song = current.song ?: return@withContext false
+        val player = engine.value ?: return@withContext false
+        val request = revision
+        val preferred = current.quality ?: preferredQuality()
+        var found: Pair<MusicQuality, ResolvedSong>? = null
+        for (candidate in qualityOrder(preferred)) {
+            val resolved = resolve(song, candidate)
+            if (request != revision) return@withContext false
+            if (resolved != null) {
+                found = candidate to resolved
+                break
+            }
+        }
+        val (quality, source) = found ?: return@withContext false
+        if (request != revision) return@withContext false
+        val position = if (isCurrent(player)) player.currentPosition.coerceAtLeast(0) else current.positionMs
+        load(request, player, song, quality, source, position, play = true)
+        remember()
+        true
+    }
+
     /** 听书 took the player: the music queue stops and is not brought back at the next launch. */
     internal fun stopForEpisode() {
         sessionVersion++
@@ -589,6 +616,8 @@ class MusicPlayback(
             song, if (play) PlaybackPhase.Buffering else PlaybackPhase.Paused, wantsToPlay = play,
             positionMs = positionMs, durationMs = (song.durationSeconds * 1_000).toLong().coerceAtLeast(0),
             quality = quality,
+            resolverPlatform = source.resolverPlatform,
+            resolverName = source.resolverName,
         )
         publish(player)
     }

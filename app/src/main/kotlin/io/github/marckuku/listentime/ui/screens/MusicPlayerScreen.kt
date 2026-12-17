@@ -108,11 +108,15 @@ import io.github.marckuku.listentime.core.model.MusicAlbum
 import io.github.marckuku.listentime.core.model.MusicArtist
 import io.github.marckuku.listentime.core.model.MusicItem
 import io.github.marckuku.listentime.core.model.PluginMedia
+import io.github.marckuku.listentime.core.plugin.InstalledPlugin
 import io.github.marckuku.listentime.core.plugin.LyricLine
 import io.github.marckuku.listentime.core.plugin.LyricSource
 import io.github.marckuku.listentime.core.plugin.MusicCatalog
 import io.github.marckuku.listentime.core.plugin.MusicComment
 import io.github.marckuku.listentime.core.plugin.MusicLyrics
+import io.github.marckuku.listentime.core.plugin.MusicSources
+import io.github.marckuku.listentime.core.plugin.PluginManager
+import io.github.marckuku.listentime.core.plugin.ResolverConfig
 import io.github.marckuku.listentime.core.plugin.SearchType
 import io.github.marckuku.listentime.core.plugin.parseLrc
 import io.github.marckuku.listentime.library.ListPage
@@ -185,6 +189,8 @@ class MusicPlayerDeps(
     val lyrics: MusicLyrics,
     val catalog: MusicCatalog,
     val library: MusicLibrary,
+    val sources: MusicSources? = null,
+    val plugins: PluginManager? = null,
 )
 
 /** The music player's pages, in the order they swipe. 评论 is left out when the song's plugin has no comments. */
@@ -249,7 +255,15 @@ internal fun MusicPlayerSheet(
         var showQuality by remember { mutableStateOf(false) }
         var showSleep by remember { mutableStateOf(false) }
         var showSpeed by remember { mutableStateOf(false) }
+        var showSource by remember(song.key) { mutableStateOf(false) }
         var showSearch by remember(song.key) { mutableStateOf(false) }
+        val installedPlugins = deps.plugins?.plugins?.collectAsStateWithLifecycle()?.value.orEmpty()
+        val catalogName = installedPlugins.firstOrNull { it.platform == song.platform }?.displayName ?: song.platform
+        val availableResolvers = remember(song.key, installedPlugins) {
+            deps.sources?.availableResolversFor(song).orEmpty()
+        }
+        val resolverSwitched = stringResource(R.string.music_resolver_switched)
+        val resolverFailed = stringResource(R.string.music_resolver_failed)
         // A song carries only names: the page that opens finds the plugin's own artist or album first.
         val artists = remember(song.key) { io.github.marckuku.listentime.core.plugin.splitArtists(song.artist) }
         val canArtist = artists.isNotEmpty() && deps.catalog.canFindArtist(song.platform)
@@ -335,6 +349,9 @@ internal fun MusicPlayerSheet(
                                     state = state,
                                     queue = queue,
                                     music = music,
+                                    sourceLabel = state.resolverName?.let { stringResource(R.string.music_resolver_value, it) }
+                                        ?: stringResource(R.string.music_source_value, catalogName),
+                                    onOpenSource = { showSource = true },
                                     onOpenArtist = openArtist,
                                     onOpenAlbum = openAlbum,
                                     onOpenQueue = { showQueue = true },
@@ -387,6 +404,24 @@ internal fun MusicPlayerSheet(
         if (showSpeed) {
             PlayerSpeedSheet(speed, onSpeed = music::setSpeed, onDismiss = { showSpeed = false }, scope = null)
         }
+        if (showSource) {
+            val currentOverride = deps.sources?.songResolverOverride(song.key)
+            val activeResolver = currentOverride ?: state.resolverPlatform ?: ResolverConfig.RouteOwn
+            MusicSourceResolverSheet(
+                catalogName = catalogName,
+                activeResolver = activeResolver,
+                resolvers = availableResolvers,
+                onSelect = { chosen ->
+                    showSource = false
+                    deps.sources?.setSongResolverOverride(song.key, chosen)
+                    scope.launch {
+                        val ok = music.reloadCurrentSource()
+                        showMessage(if (ok) resolverSwitched else resolverFailed)
+                    }
+                },
+                onDismiss = { showSource = false },
+            )
+        }
         if (showSleep) {
             PlayerSleepSheet(
                 timer = sleep,
@@ -422,6 +457,8 @@ private fun MusicControls(
     state: MusicPlaybackState,
     queue: MusicQueueState,
     music: MusicPlayback,
+    sourceLabel: String,
+    onOpenSource: () -> Unit,
     onOpenArtist: (() -> Unit)?,
     onOpenAlbum: (() -> Unit)?,
     onOpenQueue: () -> Unit,
@@ -448,7 +485,8 @@ private fun MusicControls(
         }
         MusicGlassActions(
             song = song,
-            platform = song.platform,
+            sourceLabel = sourceLabel,
+            onOpenSource = onOpenSource,
             onOpenArtist = onOpenArtist,
             onOpenAlbum = onOpenAlbum,
             onOpenQuality = onOpenQuality,
@@ -521,7 +559,8 @@ private fun MusicTransport(
 @Composable
 private fun MusicGlassActions(
     song: MusicItem,
-    platform: String,
+    sourceLabel: String,
+    onOpenSource: () -> Unit,
     onOpenArtist: (() -> Unit)?,
     onOpenAlbum: (() -> Unit)?,
     onOpenQuality: () -> Unit,
@@ -576,7 +615,7 @@ private fun MusicGlassActions(
                     more = false
                     action()
                 }
-                val count = 5
+                val count = 6
                 XmMenuItem(
                     stringResource(R.string.music_view_artist), pick { onOpenArtist?.invoke() }, 0, count,
                     icon = XmIcons.Outlined.Person, enabled = onOpenArtist != null,
@@ -591,26 +630,95 @@ private fun MusicGlassActions(
                     icon = if (sleepActive) XmIcons.Filled.Timer else XmIcons.Outlined.Timer,
                 )
                 XmMenuItem(stringResource(R.string.player_speed), pick(onOpenSpeed), 4, count, icon = XmIcons.Outlined.Speed)
-                // Where the song came from: worth saying, but there is nothing to press.
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        XmIcons.Outlined.Link, contentDescription = null, Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        stringResource(R.string.music_source_value, platform),
-                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                XmMenuItem(sourceLabel, pick(onOpenSource), 5, count, icon = XmIcons.Outlined.Link)
             }
         }
     }
     if (adding) AddToSheetSheet(listOf(song), onDismiss = { adding = false })
     if (downloading) SongDownloadSheet(song, onDismiss = { downloading = false })
+}
+
+/** Shows the song's catalog source and lets the user switch playback resolver and replay on the spot. */
+@Composable
+private fun MusicSourceResolverSheet(
+    catalogName: String,
+    activeResolver: String,
+    resolvers: List<InstalledPlugin>,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    FloatingSheet(onDismiss = onDismiss, scrollable = true, verticalSpacing = 12.dp) { dismiss ->
+        FloatingSheetHeader(title = stringResource(R.string.music_source_sheet_title), onDismiss = dismiss)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = splicedItemShape(0, 1),
+            color = sheetRaisedSurfaceColor(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.music_source_catalog_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                Text(
+                    text = catalogName,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (resolvers.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.music_source_switch_resolver),
+                modifier = Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurfaceVariant,
+            )
+            val rows = resolvers.map { it.platform to it.displayName } + (ResolverConfig.RouteOwn to stringResource(R.string.plugin_resolver_route_own))
+            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                rows.forEachIndexed { index, (id, label) ->
+                    val selected = id == activeResolver
+                    val rowBg = animateUiColor(if (selected) scheme.primaryContainer else sheetRaisedSurfaceColor(), "resolverRowBg")
+                    val rowFg = animateUiColor(if (selected) scheme.onPrimaryContainer else scheme.onSurface, "resolverRowFg")
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = splicedItemShape(index, rows.size),
+                        color = rowBg,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .quietClickable(role = Role.RadioButton) {
+                                    dismiss()
+                                    if (!selected) onSelect(id)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = rowFg,
+                            )
+                            if (selected) {
+                                Icon(XmIcons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp), tint = rowFg)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 低品质 to 超高品质 inside a v4.0 FloatingSheet with M3E spliced radio rows. */

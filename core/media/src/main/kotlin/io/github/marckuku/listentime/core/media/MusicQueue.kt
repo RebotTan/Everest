@@ -36,9 +36,16 @@ enum class MusicPlayMode(val key: String) {
 }
 
 /** Where a song plays from: a link with the headers it needs (user agent included), or a downloaded file. */
-data class ResolvedSong(val url: String, val headers: Map<String, String> = emptyMap(), val localFile: File? = null,
+data class ResolvedSong(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val localFile: File? = null,
     /** The whole song is on disk already: it plays from there and needs no link. */
-    val cached: Boolean = false)
+    val cached: Boolean = false,
+    /** External resolver plugin that provided this link, null when played by the song's own plugin. */
+    val resolverPlatform: String? = null,
+    val resolverName: String? = null,
+)
 
 /** Finds a song's source in one quality. Implemented by the app with the plugins, so playback does not know them. */
 fun interface SongSourceResolver {
@@ -67,6 +74,8 @@ data class MusicPlaybackState(
     /** The quality the song plays in, once a source was found. */
     val quality: MusicQuality? = null,
     val errorCode: String? = null,
+    val resolverPlatform: String? = null,
+    val resolverName: String? = null,
 )
 
 /**

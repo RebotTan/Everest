@@ -54,7 +54,14 @@ data class ImportedSheet(val songs: List<MusicItem>, val title: String?) {
 }
 
 /** Where a song plays from: a link with the headers it needs, or a downloaded [localFile]. */
-data class MediaSource(val url: String, val headers: Map<String, String>, val quality: String?, val localFile: java.io.File? = null)
+data class MediaSource(
+    val url: String,
+    val headers: Map<String, String>,
+    val quality: String?,
+    val localFile: java.io.File? = null,
+    val resolverPlatform: String? = null,
+    val resolverName: String? = null,
+)
 
 /**
  * What 音乐 asks plugins for, with the same rules as MusicFree's `PluginMethodsWrapper`: a missing method is an empty

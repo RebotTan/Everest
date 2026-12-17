@@ -39,24 +39,68 @@ data class PluginMeta(
     val alternative: String? = null,
 )
 
+/** On-demand toggles for each supported plugin ecosystem. All enabled by default for zero-friction import. */
+data class ProtocolSettings(
+    val musicFree: Boolean = true,
+    val lx: Boolean = true,
+    val ceru: Boolean = true,
+) {
+    fun isEnabled(protocol: PluginProtocol): Boolean = when (protocol) {
+        PluginProtocol.MusicFree -> musicFree
+        PluginProtocol.Lx -> lx
+        PluginProtocol.Ceru -> ceru
+    }
+
+    fun withProtocol(protocol: PluginProtocol, enabled: Boolean): ProtocolSettings = when (protocol) {
+        PluginProtocol.MusicFree -> copy(musicFree = enabled)
+        PluginProtocol.Lx -> copy(lx = enabled)
+        PluginProtocol.Ceru -> copy(ceru = enabled)
+    }
+}
+
+/** Global playback resolver routing preferences for LX and resolver plugins. */
+data class ResolverConfig(
+    /** Automatically route playback to enabled resolver plugins matching the song's platform key. */
+    val autoResolve: Boolean = true,
+    /** Fall back to the next resolver and finally the song's own catalog plugin if resolution fails. */
+    val fallbackOwn: Boolean = true,
+    /** Per-platform key (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`) -> `"auto"`, `"own"`, or a resolver's `platform` ID. */
+    val platformRoutes: Map<String, String> = emptyMap(),
+) {
+    companion object {
+        const val RouteAuto = "auto"
+        const val RouteOwn = "own"
+    }
+}
+
 /** An installed plugin as the 插件 page lists it. */
-data class InstalledPlugin(val file: String, val info: PluginInfo, val meta: PluginMeta) {
+data class InstalledPlugin(
+    val file: String,
+    val info: PluginInfo,
+    val meta: PluginMeta,
+    val protocolEnabled: Boolean = true,
+) {
     val platform: String get() = info.platform
-    val enabled: Boolean get() = !meta.disabled && info.usable
+    val displayName: String get() = info.name
+    val protocol: PluginProtocol get() = info.protocol
+    val role: PluginRole get() = info.role
+    val isResolver: Boolean get() = info.role == PluginRole.Resolver || info.resolverSources.isNotEmpty()
+    val isCatalog: Boolean get() = info.role == PluginRole.Catalog
+    val enabled: Boolean get() = protocolEnabled && !meta.disabled && info.usable
 }
 
 data class PluginSubscription(val name: String, val url: String)
 
 /** The outcome of installing one plugin file or link. */
 sealed interface InstallResult {
-    data class Installed(val platform: String, val version: String? = null) : InstallResult
+    data class Installed(val platform: String, val version: String? = null, val displayName: String = platform) : InstallResult
     /** The same code is installed already; nothing changed. */
-    data class AlreadyInstalled(val platform: String, val version: String? = null) : InstallResult
+    data class AlreadyInstalled(val platform: String, val version: String? = null, val displayName: String = platform) : InstallResult
     data class Failed(val reason: InstallFailure, val source: String) : InstallResult
 }
 
 /** Error codes; the app turns them into text. */
-enum class InstallFailure { CannotParse, LowerVersion, BadLink, Network, Unknown }
+enum class InstallFailure { CannotParse, LowerVersion, BadLink, Network, UnsupportedDesktop, ProtocolDisabled, Unknown }
 
 /** How far a batch has got: [done] of [total] finished, [current] the file, link or plugin being installed. [total] is 0 while the links are still being read. */
 fun interface InstallProgress {
@@ -77,9 +121,9 @@ fun linkName(source: String): String {
 private const val MaxSourceBytes = 8 * 1024 * 1024
 
 /**
- * Installed plugins, their per-platform meta and the subscriptions, following MusicFree's rules for install, update
- * and remove. Plugin files live in `files/plugins`; what loading each one reported is kept in the index,
- * so the list shows without running any plugin, and a plugin runs only when it is first called.
+ * Installed plugins across MusicFree, LX Music, and CeruMusic v2/v3, their per-platform meta, protocol toggles,
+ * resolver routing, and subscriptions. Plugin files live in `files/plugins`; what loading each one reported is kept
+ * in the index, so the list shows without running any plugin, and a plugin runs only when it is first called.
  */
 class PluginManager(context: Context, client: OkHttpClient) {
     private val runtime = PluginRuntime(context, client)
@@ -90,6 +134,8 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private val hosts = mutableMapOf<String, PluginHost>()
     private var metas = mapOf<String, PluginMeta>()
     private var records = listOf<Pair<String, PluginInfo>>()
+    private var protocols = ProtocolSettings()
+    private var routing = ResolverConfig()
 
     private val mutablePlugins = MutableStateFlow<List<InstalledPlugin>?>(null)
     /** Installed plugins in the user's order; null until the index is read. */
@@ -98,15 +144,21 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private val mutableSubscriptions = MutableStateFlow<List<PluginSubscription>>(emptyList())
     val subscriptions: StateFlow<List<PluginSubscription>> = mutableSubscriptions.asStateFlow()
 
+    private val mutableProtocols = MutableStateFlow(ProtocolSettings())
+    val protocolSettings: StateFlow<ProtocolSettings> = mutableProtocols.asStateFlow()
+
+    private val mutableResolverConfig = MutableStateFlow(ResolverConfig())
+    val resolverConfig: StateFlow<ResolverConfig> = mutableResolverConfig.asStateFlow()
+
     suspend fun start() = lock.withLock { if (mutablePlugins.value == null) withContext(Dispatchers.IO) { read() }; publish() }
 
     /** The running plugin for [platform], loaded on first use. Null when it is missing, broken or disabled. */
     suspend fun host(platform: String): PluginHost? = lock.withLock {
         val (file, info) = records.firstOrNull { it.second.platform == platform } ?: return null
-        if (!info.usable || metas[platform]?.disabled == true) return null
+        if (!info.usable || metas[platform]?.disabled == true || !protocols.isEnabled(info.protocol)) return null
         hosts.getOrPut(file) {
             val code = withContext(Dispatchers.IO) { File(folder, file).readText() }
-            runtime.host(code) { metas[platform]?.variables.orEmpty() }
+            runtime.host(code, info.protocol, info.platform) { metas[platform]?.variables.orEmpty() }
         }
     }
 
@@ -123,11 +175,13 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private suspend fun installLinks(links: List<String>, progress: InstallProgress): List<InstallResult> {
         progress.report(0, 0, null)
         val failures = mutableListOf<InstallResult>()
-        val urls = links.flatMap { resolve(it.trim(), failures) }
-        return batch(urls, progress, ::linkName) { installCode(it) } + failures
+        val candidates = links.flatMap { resolve(it.trim(), failures) }
+        return batch(candidates, progress, { linkName(it.primary) }) { installCode(it) } + failures
     }
 
-    private suspend fun resolve(link: String, failures: MutableList<InstallResult>): List<String> {
+    private data class ResolvedUrl(val primary: String, val fallback: String? = null)
+
+    private suspend fun resolve(link: String, failures: MutableList<InstallResult>): List<ResolvedUrl> {
         val path = link.substringBefore('?').substringBefore('#').lowercase()
         return when {
             path.endsWith(".json") -> {
@@ -136,15 +190,28 @@ class PluginManager(context: Context, client: OkHttpClient) {
                     failures += InstallResult.Failed(InstallFailure.Network, link)
                     return emptyList()
                 }
+                val baseDir = link.substringBefore('?').substringBefore('#').substringBeforeLast('/', "") + "/"
                 try {
-                    (Json.parseToJsonElement(text).jsonObject["plugins"] as? JsonArray).orEmpty()
-                        .mapNotNull { (it as? JsonObject)?.text("url") }
+                    (Json.parseToJsonElement(text).jsonObject["plugins"] as? JsonArray).orEmpty().mapNotNull { element ->
+                        val obj = element as? JsonObject ?: return@mapNotNull null
+                        val direct = obj.text("url")?.takeIf { it.isNotBlank() }
+                        if (direct != null) return@mapNotNull ResolvedUrl(direct)
+                        // Ceru subscription manifests list relative "file" paths (e.g. "kuwo.ceru.js" or "v3/kuwo.ceru.js")
+                        val relFile = obj.text("file")?.trimStart('/')?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        if ("://" in relFile) ResolvedUrl(relFile)
+                        else ResolvedUrl(
+                            primary = baseDir + relFile,
+                            fallback = if ("ceru-plugins/" !in baseDir && !relFile.startsWith("ceru-plugins/")) {
+                                baseDir + "ceru-plugins/" + relFile
+                            } else null,
+                        )
+                    }
                 } catch (_: Exception) {
                     failures += InstallResult.Failed(InstallFailure.CannotParse, link)
                     emptyList()
                 }
             }
-            path.endsWith(".js") -> listOf(link)
+            path.endsWith(".js") -> listOf(ResolvedUrl(link))
             else -> {
                 failures += InstallResult.Failed(InstallFailure.BadLink, link)
                 emptyList()
@@ -166,22 +233,41 @@ class PluginManager(context: Context, client: OkHttpClient) {
         return results
     }
 
-
-    private suspend fun installCode(url: String): InstallResult {
-        val code = fetch(url) ?: return InstallResult.Failed(InstallFailure.Network, url)
-        return install(code, url)
+    private suspend fun installCode(target: ResolvedUrl): InstallResult {
+        var usedUrl = target.primary
+        var code = fetch(target.primary)
+        if (code == null && target.fallback != null) {
+            code = fetch(target.fallback)
+            if (code != null) usedUrl = target.fallback
+        }
+        if (code == null) return InstallResult.Failed(InstallFailure.Network, target.primary)
+        return install(code, usedUrl, originUrl = usedUrl)
     }
 
-    private suspend fun install(code: String, source: String): InstallResult {
-        val probe = runtime.host(code) { emptyMap() }
-        val info = try {
+    private suspend fun install(code: String, source: String, originUrl: String? = null): InstallResult {
+        val protocol = runtime.detectProtocol(code)
+        val protocolAllowed = lock.withLock { protocols.isEnabled(protocol) }
+        if (!protocolAllowed) return InstallResult.Failed(InstallFailure.ProtocolDisabled, source)
+
+        val probe = runtime.host(code, protocol) { emptyMap() }
+        val loadedInfo = try {
             probe.load()
         } finally {
             probe.close()
         }
-        if (info.platform.isEmpty()) return InstallResult.Failed(InstallFailure.CannotParse, source)
+        if (loadedInfo.error == PluginErrorReason.UnsupportedDesktop) {
+            return InstallResult.Failed(InstallFailure.UnsupportedDesktop, source)
+        }
+        if (loadedInfo.platform.isEmpty()) return InstallResult.Failed(InstallFailure.CannotParse, source)
+        // Keep the download link as srcUrl for LX / Ceru scripts that don't embed one, enabling one-tap updates.
+        val info = if (loadedInfo.srcUrl.isNullOrBlank() && !originUrl.isNullOrBlank()) {
+            loadedInfo.copy(srcUrl = originUrl)
+        } else loadedInfo
+
         return lock.withLock {
-            if (records.any { it.second.hash == info.hash }) return@withLock InstallResult.AlreadyInstalled(info.platform, info.version)
+            if (records.any { it.second.hash == info.hash }) {
+                return@withLock InstallResult.AlreadyInstalled(info.platform, info.version, info.name)
+            }
             val old = records.filter { it.second.platform == info.platform }
             if (old.any { compareVersions(it.second.version, info.version) > 0 }) {
                 return@withLock InstallResult.Failed(InstallFailure.LowerVersion, source)
@@ -190,7 +276,6 @@ class PluginManager(context: Context, client: OkHttpClient) {
             try {
                 withContext(Dispatchers.IO) {
                     folder.mkdirs()
-                    // Written beside the real file first, so a plugin is never left half written.
                     val target = File(folder, file)
                     val temp = File(folder, "$file.tmp")
                     temp.writeText(code)
@@ -203,30 +288,34 @@ class PluginManager(context: Context, client: OkHttpClient) {
             records = records.filterNot { it.second.platform == info.platform } + (file to info)
             if (info.platform !in metas) metas = metas + (info.platform to PluginMeta(order = nextOrder()))
             save()
-            InstallResult.Installed(info.platform, info.version)
+            InstallResult.Installed(info.platform, info.version, info.name)
         }
     }
 
     // Update
 
-    /** Reinstalls the plugin of [platform] from its `srcUrl`. */
+    /** Reinstalls the plugin of [platform] from its `srcUrl` (or LX updateAlert `.js` link). */
     suspend fun update(platform: String): InstallResult {
-        val src = lock.withLock { records.firstOrNull { it.second.platform == platform }?.second?.srcUrl }
-            ?: return InstallResult.Failed(InstallFailure.BadLink, platform)
-        return installCode(src)
+        val src = lock.withLock {
+            val info = records.firstOrNull { it.second.platform == platform }?.second
+            info?.srcUrl ?: info?.updateAlert?.updateUrl?.takeIf {
+                it.substringBefore('?').substringBefore('#').lowercase().endsWith(".js")
+            }
+        } ?: return InstallResult.Failed(InstallFailure.BadLink, platform)
+        return installCode(ResolvedUrl(src))
     }
 
     /** Updates every plugin that has a `srcUrl`; one failure does not stop the others. */
     suspend fun updateAll(progress: InstallProgress = InstallProgress.None): List<InstallResult> {
         val platforms = lock.withLock { records.filter { it.second.srcUrl != null }.map { it.second.platform } }
-        return batch(platforms, progress, { it }) { update(it) }
+        return batch(platforms, progress, { displayNameOf(it) }) { update(it) }
     }
 
     /** Updates those of [platforms] that have a `srcUrl`; one failure does not stop the others. */
     suspend fun update(platforms: Collection<String>, progress: InstallProgress = InstallProgress.None): List<InstallResult> {
         val names = platforms.toSet()
         val list = lock.withLock { records.filter { it.second.srcUrl != null && it.second.platform in names }.map { it.second.platform } }
-        return batch(list, progress, { it }) { update(it) }
+        return batch(list, progress, { displayNameOf(it) }) { update(it) }
     }
 
     /** Installs from every subscription, in order. */
@@ -266,6 +355,21 @@ class PluginManager(context: Context, client: OkHttpClient) {
     suspend fun setAlternative(platform: String, alternative: String?) =
         editMeta(platform) { it.copy(alternative = alternative?.takeIf { name -> name != platform }) }
 
+    /** Enables or disables an entire protocol ecosystem on demand. */
+    suspend fun setProtocolEnabled(protocol: PluginProtocol, enabled: Boolean) = lock.withLock {
+        protocols = protocols.withProtocol(protocol, enabled)
+        if (!enabled) {
+            records.filter { it.second.protocol == protocol }.forEach { (file, _) -> hosts.remove(file)?.close() }
+        }
+        save()
+    }
+
+    /** Updates global playback resolver routing configuration. */
+    suspend fun setResolverConfig(change: (ResolverConfig) -> ResolverConfig) = lock.withLock {
+        routing = change(routing)
+        save()
+    }
+
     /** Saves the order shown after the user drags plugins into place. */
     suspend fun reorder(platforms: List<String>) = lock.withLock {
         metas = metas.mapValues { (platform, meta) ->
@@ -280,10 +384,14 @@ class PluginManager(context: Context, client: OkHttpClient) {
         save()
     }
 
+    private fun displayNameOf(platform: String): String =
+        mutablePlugins.value.orEmpty().firstOrNull { it.platform == platform }?.displayName ?: platform
+
     private suspend fun editMeta(platform: String, change: (PluginMeta) -> PluginMeta) = lock.withLock {
         val meta = metas[platform] ?: return@withLock
-        metas = metas + (platform to change(meta))
-        if (change(meta).variables != meta.variables || change(meta).disabled) {
+        val updated = change(meta)
+        metas = metas + (platform to updated)
+        if (updated.variables != meta.variables || updated.disabled) {
             records.filter { it.second.platform == platform }.forEach { (file, _) -> hosts.remove(file)?.close() }
         }
         save()
@@ -299,19 +407,38 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private fun nextOrder() = (metas.values.maxOfOrNull { it.order } ?: -1) + 1
 
     private fun publish() {
+        mutableProtocols.value = protocols
+        mutableResolverConfig.value = routing
         mutablePlugins.value = records
-            .map { (file, info) -> InstalledPlugin(file, info, metas[info.platform] ?: PluginMeta()) }
+            .map { (file, info) ->
+                InstalledPlugin(
+                    file = file,
+                    info = info,
+                    meta = metas[info.platform] ?: PluginMeta(),
+                    protocolEnabled = protocols.isEnabled(info.protocol),
+                )
+            }
             .sortedBy { it.meta.order }
     }
 
     private suspend fun save() {
         publish()
         val text = buildJsonObject {
-            put("version", 1)
+            put("version", 2)
             put("plugins", buildJsonArray { records.forEach { (file, info) -> add(encode(file, info)) } })
             put("meta", JsonObject(metas.mapValues { (_, meta) -> encode(meta) }))
             put("subscriptions", buildJsonArray {
                 mutableSubscriptions.value.forEach { add(buildJsonObject { put("name", it.name); put("url", it.url) }) }
+            })
+            put("protocols", buildJsonObject {
+                put("musicFree", protocols.musicFree)
+                put("lx", protocols.lx)
+                put("ceru", protocols.ceru)
+            })
+            put("resolverConfig", buildJsonObject {
+                put("autoResolve", routing.autoResolve)
+                put("fallbackOwn", routing.fallbackOwn)
+                put("platformRoutes", JsonObject(routing.platformRoutes.mapValues { JsonPrimitive(it.value) }))
             })
         }.toString()
         withContext(Dispatchers.IO) {
@@ -339,11 +466,30 @@ class PluginManager(context: Context, client: OkHttpClient) {
             val row = it as? JsonObject ?: return@mapNotNull null
             PluginSubscription(row.text("name").orEmpty(), row.text("url") ?: return@mapNotNull null)
         }
+        (root?.get("protocols") as? JsonObject)?.let { p ->
+            protocols = ProtocolSettings(
+                musicFree = (p["musicFree"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                lx = (p["lx"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                ceru = (p["ceru"] as? JsonPrimitive)?.booleanOrNull ?: true,
+            )
+        }
+        (root?.get("resolverConfig") as? JsonObject)?.let { r ->
+            routing = ResolverConfig(
+                autoResolve = (r["autoResolve"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                fallbackOwn = (r["fallbackOwn"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                platformRoutes = (r["platformRoutes"] as? JsonObject).orEmpty()
+                    .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
+                    .toMap(),
+            )
+        }
     }
 
     private fun encode(file: String, info: PluginInfo) = buildJsonObject {
         put("file", file)
         put("platform", info.platform)
+        put("displayName", info.displayName)
+        put("protocol", info.protocol.code)
+        put("role", info.role.code)
         put("version", info.version)
         put("appVersion", info.appVersion)
         put("author", info.author)
@@ -356,13 +502,34 @@ class PluginManager(context: Context, client: OkHttpClient) {
         put("declared", info.declared)
         put("hash", info.hash)
         put("error", info.error?.code)
+        if (info.resolverSources.isNotEmpty()) {
+            put("resolverSources", JsonObject(info.resolverSources.mapValues { (_, qs) ->
+                buildJsonArray { qs.forEach { add(JsonPrimitive(it)) } }
+            }))
+        }
+        info.updateAlert?.let { alert ->
+            put("updateAlert", buildJsonObject {
+                put("log", alert.log)
+                put("updateUrl", alert.updateUrl)
+            })
+        }
     }
 
     private fun decodeRecord(element: JsonElement): Pair<String, PluginInfo>? {
         val row = element as? JsonObject ?: return null
         val file = row.text("file") ?: return null
+        val platform = row.text("platform") ?: return null
+        val resolverSources = (row["resolverSources"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
+            val list = (v as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            if (k.isNotBlank()) k to list else null
+        }.toMap()
+        val updateAlert = (row["updateAlert"] as? JsonObject)?.let { alert ->
+            val log = alert.text("log").orEmpty()
+            val url = alert.text("updateUrl")
+            if (log.isNotBlank() || !url.isNullOrBlank()) PluginUpdateAlert(log, url) else null
+        }
         return file to PluginInfo(
-            platform = row.text("platform") ?: return null,
+            platform = platform,
             version = row.text("version"),
             appVersion = row.text("appVersion"),
             author = row.text("author"),
@@ -377,6 +544,11 @@ class PluginManager(context: Context, client: OkHttpClient) {
             hash = row.text("hash").orEmpty(),
             error = PluginErrorReason.fromCode(row.text("error")),
             message = null,
+            protocol = PluginProtocol.fromCode(row.text("protocol")),
+            role = PluginRole.fromCode(row.text("role")),
+            displayName = row.text("displayName")?.takeIf { it.isNotBlank() } ?: platform,
+            resolverSources = resolverSources,
+            updateAlert = updateAlert,
         )
     }
 

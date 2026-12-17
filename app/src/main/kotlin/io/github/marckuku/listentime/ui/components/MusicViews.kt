@@ -100,6 +100,7 @@ fun SongRow(
     onPlayNext: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     extraItems: List<SongMenuItem> = emptyList(),
+    sourceTag: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit = {},
 ) {
@@ -127,14 +128,35 @@ fun SongRow(
                 overflow = TextOverflow.Ellipsis,
             )
             val meta = listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · ")
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (meta.isNotEmpty() || !sourceTag.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!sourceTag.isNullOrBlank()) {
+                        Text(
+                            text = sourceTag,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(scheme.surfaceContainer)
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
         if (playing) {
