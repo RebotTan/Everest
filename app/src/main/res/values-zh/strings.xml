@@ -582,11 +582,12 @@
         <item quantity="other">播放解析 · 支持 %1$d 个平台</item>
     </plurals>
     <string name="plugin_resolver_routing">播放解析</string>
-    <string name="plugin_resolver_auto">自动匹配解析</string>
-    <string name="plugin_resolver_auto_desc">播放时按平台自动交给已启用的解析来源</string>
-    <string name="plugin_resolver_fallback">失败时回退原来源</string>
-    <string name="plugin_resolver_fallback_desc">首选解析不可用时顺延尝试下一个并兜底</string>
-    <string name="plugin_resolver_per_platform">按平台指定</string>
+    <string name="plugin_resolver_default">默认解析源</string>
+    <string name="plugin_resolver_default_desc">支持的平台优先使用该解析源</string>
+    <string name="plugin_resolver_fallback">解析失败时自动回退</string>
+    <string name="plugin_resolver_fallback_desc">依次尝试备用解析源，最后回退原曲库自带解析</string>
+    <string name="plugin_resolver_per_platform">按平台单独指定</string>
+    <string name="plugin_resolver_route_default">跟随默认</string>
     <string name="plugin_resolver_route_auto">自动（按顺序）</string>
     <string name="plugin_resolver_route_own">仅用原来源</string>
     <string name="music_platform_wy">网易云</string>
@@ -633,7 +634,7 @@
     <string name="music_source_catalog_label">曲库来源</string>
     <string name="music_source_switch_resolver">切换播放解析</string>
     <string name="music_resolver_switched">已切换解析源并重新加载</string>
-    <string name="music_resolver_failed">当前解析源暂不可播</string>
+    <string name="music_resolver_failed">该解析源暂无此曲，已保持当前播放</string>
     <string name="music_mode_queue">列表循环</string>
     <string name="music_mode_single">单曲循环</string>
     <string name="music_mode_shuffle">随机播放</string>

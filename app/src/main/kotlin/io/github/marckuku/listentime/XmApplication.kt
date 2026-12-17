@@ -161,15 +161,13 @@ class XmApplication : Application(), PlaybackOwner {
         val folder = getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.let { File(it, "ListenTime") } ?: File(filesDir, "ListenTime-downloads")
         DownloadManager(
             folder, DownloadStore(File(filesDir, "downloads/tasks.json")), accounts, playbackApi, usage, processScope,
-            // Songs fall back exactly as playback does: the chosen quality, then higher ones, then lower ones.
+            // Songs fall back in resolver-first, quality-order-second order so default resolvers aren't hijacked by low-bitrate trial links.
             songSource = { song, quality ->
                 val preferred = MusicQuality.fromKey(quality) ?: MusicQuality.Standard
-                for (candidate in musicQuality.order(preferred)) {
-                    val source = musicSources.mediaSource(song, candidate.key) ?: continue
-                    // Already on disk: nothing to download.
-                    if (source.localFile == null) return@DownloadManager SongSource(source.url, source.headers)
-                }
-                null
+                val order = musicQuality.order(preferred).map { it.key }
+                musicSources.mediaSourceAcrossQualities(song, order)?.second
+                    ?.takeIf { it.localFile == null }
+                    ?.let { SongSource(it.url, it.headers) }
             },
             songLyric = { song -> musicLyrics.lyric(song)?.rawLrc },
             songQuality = { musicQuality.download.value.key },
@@ -245,8 +243,24 @@ class XmApplication : Application(), PlaybackOwner {
                 ResolvedSong(it.url, it.headers, it.localFile, resolverPlatform = it.resolverPlatform, resolverName = it.resolverName)
             }
         }
+        val bestResolver = io.github.marckuku.listentime.core.media.SongBestSourceResolver { song, qualities ->
+            musicSources.mediaSourceAcrossQualities(song, qualities.map { it.key })?.let { (qKey, src) ->
+                val matched = MusicQuality.fromKey(qKey) ?: qualities.first()
+                matched to ResolvedSong(src.url, src.headers, src.localFile, resolverPlatform = src.resolverPlatform, resolverName = src.resolverName)
+            }
+        }
         val info = io.github.marckuku.listentime.core.media.SongInfoResolver { song -> musicCatalog.musicInfo(song) }
-        MusicPlayback(this, resolver, musicMediaCache, info, listens, musicQuality)
+        MusicPlayback(
+            this,
+            resolver,
+            musicMediaCache,
+            info,
+            listens,
+            musicQuality,
+            bestResolver = bestResolver,
+            cacheScope = musicSources::expectedResolverScope,
+            resolverNameOf = musicSources::resolverDisplayName,
+        )
     }
 
     /** Coordinates episodes, songs and narration for the UI and the system session. */

@@ -621,11 +621,12 @@
         <item quantity="other">Resolver · %1$d platforms</item>
     </plurals>
     <string name="plugin_resolver_routing">Playback resolver</string>
-    <string name="plugin_resolver_auto">Auto-match resolver</string>
-    <string name="plugin_resolver_auto_desc">Use enabled resolvers for matching platforms automatically</string>
-    <string name="plugin_resolver_fallback">Fallback to original source</string>
-    <string name="plugin_resolver_fallback_desc">Try the next resolver or catalog link if resolving fails</string>
+    <string name="plugin_resolver_default">Default resolver</string>
+    <string name="plugin_resolver_default_desc">Tried first for all supported platforms</string>
+    <string name="plugin_resolver_fallback">Fallback when unavailable</string>
+    <string name="plugin_resolver_fallback_desc">Try backup resolvers, then the original catalog source</string>
     <string name="plugin_resolver_per_platform">Per platform</string>
+    <string name="plugin_resolver_route_default">Follow default</string>
     <string name="plugin_resolver_route_auto">Auto (by order)</string>
     <string name="plugin_resolver_route_own">Original source</string>
     <string name="music_platform_wy">NetEase</string>
@@ -672,7 +673,7 @@
     <string name="music_source_catalog_label">Catalog source</string>
     <string name="music_source_switch_resolver">Switch playback resolver</string>
     <string name="music_resolver_switched">Switched playback source</string>
-    <string name="music_resolver_failed">Could not play from this resolver</string>
+    <string name="music_resolver_failed">Not available on this resolver; kept current playback</string>
     <string name="music_mode_queue">Repeat all</string>
     <string name="music_mode_single">Repeat one</string>
     <string name="music_mode_shuffle">Shuffle</string>

@@ -60,8 +60,8 @@ private val KnownShortKeys = setOf("wy", "tx", "kg", "kw", "mg", "qs")
 
 /**
  * Where a song plays from: downloaded file → resolver-isolated media cache → session resolver override / explicit
- * alternative / automatic LX/Ceru resolver chain → song's own plugin (when fallback is allowed).
- * Media cache keys include the actual resolver ID so switching resolvers never returns stale URLs.
+ * alternative / default & per-platform LX/Ceru resolver chain → song's own plugin (when fallback is enabled).
+ * Both the link cache and the player's disk audio cache are scoped by resolver ID so switching resolvers takes effect immediately.
  */
 class MusicSources(
     context: Context,
@@ -81,6 +81,25 @@ class MusicSources(
 
     fun songResolverOverride(songKey: String): String? = sessionOverrides[songKey]
 
+    /**
+     * The primary resolver scope currently expected for [song] (`"own"` or an external resolver's `platform` ID).
+     * Used by [MusicPlayback] so cached audio from a previous resolver is never replayed after switching resolvers.
+     */
+    fun expectedResolverScope(song: MusicItem): String {
+        val installed = manager.plugins.value.orEmpty()
+        val own = installed.firstOrNull { it.platform == song.platform }?.takeIf { it.enabled }
+        val platformKey = inferMusicPlatformKey(song, own)
+        val candidates = buildCandidates(song, own, installed, platformKey, manager.resolverConfig.value, sessionOverrides[song.key])
+        val primary = candidates.firstOrNull() ?: return ResolverConfig.RouteOwn
+        return if (primary.platform == song.platform) ResolverConfig.RouteOwn else primary.platform
+    }
+
+    /** Display name of an external resolver scope, or null for `"own"`. */
+    fun resolverDisplayName(scope: String): String? {
+        if (scope == ResolverConfig.RouteOwn) return null
+        return manager.plugins.value.orEmpty().firstOrNull { it.platform == scope }?.displayName
+    }
+
     /** Enabled resolver plugins that can resolve [song] (matched by inferred platform key). */
     fun availableResolversFor(song: MusicItem): List<InstalledPlugin> {
         val installed = manager.plugins.value.orEmpty()
@@ -94,38 +113,57 @@ class MusicSources(
         }
     }
 
-    suspend fun mediaSource(song: MusicItem, quality: String = DefaultQuality): MediaSource? {
+    /**
+     * Resolves [song] across [qualities] in resolver-first order: the primary resolver tries all requested qualities
+     * before falling back to backup resolvers or the song's own catalog plugin, so a catalog's low-bitrate trial link
+     * cannot hijack a configured high-quality resolver.
+     */
+    suspend fun mediaSourceAcrossQualities(song: MusicItem, qualities: List<String>): Pair<String, MediaSource>? {
         localFile(song)?.takeIf { withContext(Dispatchers.IO) { it.isFile } }?.let {
-            return MediaSource(Uri.fromFile(it).toString(), emptyMap(), quality, it)
+            val q = qualities.firstOrNull() ?: DefaultQuality
+            return q to MediaSource(Uri.fromFile(it).toString(), emptyMap(), q, it)
         }
         val installed = manager.plugins.value.orEmpty()
         val own = installed.firstOrNull { it.platform == song.platform }?.takeIf { it.enabled }
         val platformKey = inferMusicPlatformKey(song, own)
         val config = manager.resolverConfig.value
         val override = sessionOverrides[song.key]
-
-        // Build ordered candidate chain: external resolvers first (per override / alternative / auto routing), then own.
         val candidates = buildCandidates(song, own, installed, platformKey, config, override)
         if (candidates.isEmpty()) return null
 
         val cacheControl = (own?.info?.declared?.get("cacheControl") as? JsonPrimitive)?.contentOrNull ?: NoCache
         for (candidate in candidates) {
-            val cacheKey = "${song.key}::${candidate.platform}"
             val isExternal = candidate.platform != song.platform
-            val cached = cache.get(cacheKey, quality)
-            if (cached != null && (cacheControl == Cache || (cacheControl == NoCache && offline()))) {
-                return cached.copy(
-                    resolverPlatform = if (isExternal) candidate.platform else null,
-                    resolverName = if (isExternal) candidate.displayName else null,
-                )
-            }
-            val resolved = resolveWith(candidate, song, quality, platformKey, isExternal)
-            if (resolved != null) {
-                if (cacheControl != NoStore) cache.put(cacheKey, quality, resolved)
-                return resolved
+            for (quality in qualities) {
+                val resolved = resolveCandidate(candidate, song, quality, platformKey, isExternal, cacheControl)
+                if (resolved != null) return quality to resolved
             }
         }
         return null
+    }
+
+    suspend fun mediaSource(song: MusicItem, quality: String = DefaultQuality): MediaSource? =
+        mediaSourceAcrossQualities(song, listOf(quality))?.second
+
+    private suspend fun resolveCandidate(
+        candidate: InstalledPlugin,
+        song: MusicItem,
+        quality: String,
+        platformKey: String?,
+        isExternal: Boolean,
+        cacheControl: String,
+    ): MediaSource? {
+        val cacheKey = "${song.key}::${candidate.platform}"
+        val cached = cache.get(cacheKey, quality)
+        if (cached != null && (cacheControl == Cache || (cacheControl == NoCache && offline()))) {
+            return cached.copy(
+                resolverPlatform = if (isExternal) candidate.platform else null,
+                resolverName = if (isExternal) candidate.displayName else null,
+            )
+        }
+        val resolved = resolveWith(candidate, song, quality, platformKey, isExternal) ?: return null
+        if (cacheControl != NoStore) cache.put(cacheKey, quality, resolved)
+        return resolved
     }
 
     private fun buildCandidates(
@@ -138,7 +176,7 @@ class MusicSources(
     ): List<InstalledPlugin> {
         val list = mutableListOf<InstalledPlugin>()
 
-        // 1. Explicit in-player per-song override wins
+        // 1. Explicit in-player per-song override wins (strictly single target; no silent hijack)
         if (override != null) {
             if (override == ResolverConfig.RouteOwn) {
                 if (own != null) list += own
@@ -150,7 +188,7 @@ class MusicSources(
             return list
         }
 
-        // 2. Per-plugin explicit alternative (existing MusicFree feature, now also supports LX/Ceru resolvers)
+        // 2. Per-plugin explicit alternative (existing MusicFree feature, also supports LX/Ceru resolvers)
         val alt = own?.meta?.alternative?.let { altId ->
             installed.firstOrNull { it.platform == altId && it.enabled && GetMediaSource in it.info.methods }
         }
@@ -160,33 +198,37 @@ class MusicSources(
             return list
         }
 
-        // 3. Automatic platform routing (LX / Ceru resolver plugins)
-        if (config.autoResolve && platformKey != null) {
-            val route = config.platformRoutes[platformKey] ?: ResolverConfig.RouteAuto
+        // 3. Global default resolver & per-platform route (LX / resolver plugins)
+        if (platformKey != null) {
+            val perPlatform = config.platformRoutes[platformKey]
+            val route = when {
+                perPlatform == null || perPlatform == ResolverConfig.RouteDefault -> config.effectiveDefault
+                else -> perPlatform
+            }
+            val matchingResolvers = installed.filter { plugin ->
+                plugin.enabled &&
+                    plugin.platform != song.platform &&
+                    plugin.role == PluginRole.Resolver &&
+                    GetMediaSource in plugin.info.methods &&
+                    plugin.matchesPlatformKey(platformKey)
+            }
             when (route) {
-                ResolverConfig.RouteOwn -> Unit // Skip external resolvers for this platform
+                ResolverConfig.RouteOwn -> Unit // Skip external resolvers
                 ResolverConfig.RouteAuto -> {
-                    installed.filter { plugin ->
-                        plugin.enabled &&
-                            plugin.platform != song.platform &&
-                            plugin.role == PluginRole.Resolver &&
-                            GetMediaSource in plugin.info.methods &&
-                            plugin.matchesPlatformKey(platformKey)
-                    }.forEach { list += it }
+                    matchingResolvers.forEach { list += it }
                 }
                 else -> {
+                    // Preferred default or platform-pinned resolver first
                     installed.firstOrNull {
-                        it.platform == route && it.enabled && GetMediaSource in it.info.methods
+                        it.platform == route &&
+                            it.enabled &&
+                            it.platform != song.platform &&
+                            GetMediaSource in it.info.methods &&
+                            (it.info.resolverSources.isEmpty() || it.matchesPlatformKey(platformKey))
                     }?.let { list += it }
+                    // Then backup resolvers in user sort order if fallback is enabled
                     if (config.fallbackOwn) {
-                        installed.filter { plugin ->
-                            plugin.enabled &&
-                                plugin.platform != route &&
-                                plugin.platform != song.platform &&
-                                plugin.role == PluginRole.Resolver &&
-                                GetMediaSource in plugin.info.methods &&
-                                plugin.matchesPlatformKey(platformKey)
-                        }.forEach { list += it }
+                        matchingResolvers.filter { it.platform != route }.forEach { list += it }
                     }
                 }
             }

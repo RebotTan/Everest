@@ -295,12 +295,22 @@
         };
         const grantedPerm = { status: "granted", granted: true };
 
+        const normalizedManifest = Object.assign({}, mfst || {}, {
+            contributes: (mfst && (mfst.contributes || mfst.provides)) || {},
+            provides: (mfst && (mfst.provides || mfst.contributes)) || {}
+        });
+
         return {
             plugin: {
                 id: String(mfst.id || ""),
                 name: String(mfst.name || ""),
                 version: String(mfst.version || "1.0.0"),
-                manifestVersion: Number(mfst.manifestVersion || 2)
+                manifestVersion: Number(mfst.manifestVersion || 2),
+                manifest: normalizedManifest
+            },
+            manifest: normalizedManifest,
+            modules: {
+                require: _require
             },
             app: {
                 getInfo: async function () { return { name: "Listen Time", version: "2.5.0", platform: "android" }; }
@@ -619,9 +629,16 @@
             result.message = "Plugin provides desktop UI only and no music capabilities";
         }
 
+        const declared = declaredProviders(manifest);
+        const declaredCatalog = declared.some(function (p) {
+            const ps = Array.isArray(p && p.protocols) ? p.protocols : [];
+            return ps.some(function (proto) {
+                return proto.indexOf("search") >= 0 || proto.indexOf("charts") >= 0 || proto.indexOf("playlists") >= 0;
+            });
+        });
         const hasCatalog = methods.some(function (m) {
             return m === "search" || m === "getRecommendSheetsByTag" || m === "getTopLists" || m === "importMusicSheet";
-        });
+        }) || (!!result.error && declaredCatalog);
         result.role = hasCatalog ? "catalog" : "resolver";
         result.platform = manifest && manifest.id ? String(manifest.id) : null;
         result.displayName = manifest && manifest.name ? String(manifest.name) : result.platform;
@@ -636,7 +653,6 @@
             result.defaultSearchType = searchTypes[0];
         }
         // Also report resolver capabilities so Ceru resolver-only plugins integrate seamlessly with playback routing
-        const declared = declaredProviders(manifest);
         if (methods.indexOf("getMediaSource") >= 0 && declared.length) {
             result.resolverSources = {};
             declared.forEach(function (p) {

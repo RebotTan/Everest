@@ -62,12 +62,18 @@ data class ProtocolSettings(
 data class ResolverConfig(
     /** Automatically route playback to enabled resolver plugins matching the song's platform key. */
     val autoResolve: Boolean = true,
-    /** Fall back to the next resolver and finally the song's own catalog plugin if resolution fails. */
+    /** Global default resolver: [RouteAuto] (by plugin order), [RouteOwn] (original source only), or a resolver's `platform` ID. */
+    val defaultResolver: String = RouteAuto,
+    /** Fall back to backup resolvers and finally the song's own catalog plugin if resolution fails. */
     val fallbackOwn: Boolean = true,
-    /** Per-platform key (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`) -> `"auto"`, `"own"`, or a resolver's `platform` ID. */
+    /** Per-platform key (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`) -> [RouteDefault], [RouteAuto], [RouteOwn], or a resolver's `platform` ID. */
     val platformRoutes: Map<String, String> = emptyMap(),
 ) {
+    /** Effective global mode, honoring legacy `autoResolve = false` as [RouteOwn]. */
+    val effectiveDefault: String get() = if (!autoResolve) RouteOwn else defaultResolver
+
     companion object {
+        const val RouteDefault = "default"
         const val RouteAuto = "auto"
         const val RouteOwn = "own"
     }
@@ -136,6 +142,7 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private var records = listOf<Pair<String, PluginInfo>>()
     private var protocols = ProtocolSettings()
     private var routing = ResolverConfig()
+    private var savedRuntimeVersion = 0
 
     private val mutablePlugins = MutableStateFlow<List<InstalledPlugin>?>(null)
     /** Installed plugins in the user's order; null until the index is read. */
@@ -150,7 +157,43 @@ class PluginManager(context: Context, client: OkHttpClient) {
     private val mutableResolverConfig = MutableStateFlow(ResolverConfig())
     val resolverConfig: StateFlow<ResolverConfig> = mutableResolverConfig.asStateFlow()
 
-    suspend fun start() = lock.withLock { if (mutablePlugins.value == null) withContext(Dispatchers.IO) { read() }; publish() }
+    suspend fun start() {
+        val toHeal: List<Pair<String, PluginInfo>> = lock.withLock {
+            if (mutablePlugins.value == null) withContext(Dispatchers.IO) { read() }
+            publish()
+            if (savedRuntimeVersion < CurrentRuntimeVersion) {
+                records.filter { (_, info) -> info.error != null && info.protocol != PluginProtocol.MusicFree }
+            } else emptyList()
+        }
+        if (toHeal.isEmpty()) {
+            if (savedRuntimeVersion < CurrentRuntimeVersion) {
+                lock.withLock {
+                    savedRuntimeVersion = CurrentRuntimeVersion
+                    if (index.baseFile.exists()) save()
+                }
+            }
+            return
+        }
+        val healed = mutableMapOf<String, PluginInfo>()
+        for ((file, oldInfo) in toHeal) {
+            val code = withContext(Dispatchers.IO) { File(folder, file).takeIf { it.isFile }?.readText() } ?: continue
+            val detected = runtime.detectProtocol(code)
+            val probe = runtime.host(code, detected, oldInfo.platform) { emptyMap() }
+            val fresh = try { probe.load() } finally { probe.close() }
+            if (fresh.usable) {
+                healed[file] = if (fresh.srcUrl.isNullOrBlank() && !oldInfo.srcUrl.isNullOrBlank()) {
+                    fresh.copy(srcUrl = oldInfo.srcUrl)
+                } else fresh
+            }
+        }
+        lock.withLock {
+            savedRuntimeVersion = CurrentRuntimeVersion
+            if (healed.isNotEmpty()) {
+                records = records.map { (file, info) -> file to (healed[file] ?: info) }
+            }
+            save()
+        }
+    }
 
     /** The running plugin for [platform], loaded on first use. Null when it is missing, broken or disabled. */
     suspend fun host(platform: String): PluginHost? = lock.withLock {
@@ -258,7 +301,9 @@ class PluginManager(context: Context, client: OkHttpClient) {
         if (loadedInfo.error == PluginErrorReason.UnsupportedDesktop) {
             return InstallResult.Failed(InstallFailure.UnsupportedDesktop, source)
         }
-        if (loadedInfo.platform.isEmpty()) return InstallResult.Failed(InstallFailure.CannotParse, source)
+        if (loadedInfo.error == PluginErrorReason.CannotParse || loadedInfo.platform.isEmpty()) {
+            return InstallResult.Failed(InstallFailure.CannotParse, source)
+        }
         // Keep the download link as srcUrl for LX / Ceru scripts that don't embed one, enabling one-tap updates.
         val info = if (loadedInfo.srcUrl.isNullOrBlank() && !originUrl.isNullOrBlank()) {
             loadedInfo.copy(srcUrl = originUrl)
@@ -425,6 +470,7 @@ class PluginManager(context: Context, client: OkHttpClient) {
         publish()
         val text = buildJsonObject {
             put("version", 2)
+            put("runtimeVersion", CurrentRuntimeVersion)
             put("plugins", buildJsonArray { records.forEach { (file, info) -> add(encode(file, info)) } })
             put("meta", JsonObject(metas.mapValues { (_, meta) -> encode(meta) }))
             put("subscriptions", buildJsonArray {
@@ -436,7 +482,8 @@ class PluginManager(context: Context, client: OkHttpClient) {
                 put("ceru", protocols.ceru)
             })
             put("resolverConfig", buildJsonObject {
-                put("autoResolve", routing.autoResolve)
+                put("autoResolve", routing.effectiveDefault != ResolverConfig.RouteOwn)
+                put("defaultResolver", routing.defaultResolver)
                 put("fallbackOwn", routing.fallbackOwn)
                 put("platformRoutes", JsonObject(routing.platformRoutes.mapValues { JsonPrimitive(it.value) }))
             })
@@ -473,9 +520,13 @@ class PluginManager(context: Context, client: OkHttpClient) {
                 ceru = (p["ceru"] as? JsonPrimitive)?.booleanOrNull ?: true,
             )
         }
+        savedRuntimeVersion = (root?.get("runtimeVersion") as? JsonPrimitive)?.intOrNull ?: 0
         (root?.get("resolverConfig") as? JsonObject)?.let { r ->
+            val auto = (r["autoResolve"] as? JsonPrimitive)?.booleanOrNull ?: true
+            val def = r.text("defaultResolver") ?: if (auto) ResolverConfig.RouteAuto else ResolverConfig.RouteOwn
             routing = ResolverConfig(
-                autoResolve = (r["autoResolve"] as? JsonPrimitive)?.booleanOrNull ?: true,
+                autoResolve = def != ResolverConfig.RouteOwn,
+                defaultResolver = def,
                 fallbackOwn = (r["fallbackOwn"] as? JsonPrimitive)?.booleanOrNull ?: true,
                 platformRoutes = (r["platformRoutes"] as? JsonObject).orEmpty()
                     .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
@@ -584,6 +635,10 @@ class PluginManager(context: Context, client: OkHttpClient) {
     }
 
     private fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull
+
+    private companion object {
+        const val CurrentRuntimeVersion = 2
+    }
 }
 
 /** Compares dotted versions part by part, numbers numerically; a missing version counts as the lowest. */

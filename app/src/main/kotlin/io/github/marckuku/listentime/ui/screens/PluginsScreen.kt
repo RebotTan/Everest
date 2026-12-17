@@ -1054,7 +1054,15 @@ private fun ResolverRoutingSheet(
     val platformKeys = remember(resolvers) {
         resolvers.flatMap { it.info.resolverSources.keys }.distinct()
     }
+    var pickingDefault by rememberSaveable { mutableStateOf(false) }
     var pickingPlatform by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val defaultLabel = when (val def = config.effectiveDefault) {
+        ResolverConfig.RouteAuto -> stringResource(R.string.plugin_resolver_route_auto)
+        ResolverConfig.RouteOwn -> stringResource(R.string.plugin_resolver_route_own)
+        else -> resolvers.firstOrNull { it.platform == def }?.displayName
+            ?: stringResource(R.string.plugin_resolver_route_auto)
+    }
 
     FloatingSheet(onDismiss = onDismiss, scrollable = true, verticalSpacing = 12.dp) { dismiss ->
         FloatingSheetHeader(title = stringResource(R.string.plugin_resolver_routing), onDismiss = dismiss)
@@ -1063,16 +1071,16 @@ private fun ResolverRoutingSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .quietClickable(role = Role.Switch) { onUpdate { it.copy(autoResolve = !it.autoResolve) } }
+                        .quietClickable(role = Role.Button) { pickingDefault = true }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.plugin_resolver_auto), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text(stringResource(R.string.plugin_resolver_auto_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                        Text(stringResource(R.string.plugin_resolver_default), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.plugin_resolver_default_desc), fontSize = 12.sp, color = scheme.onSurfaceVariant)
                     }
-                    XmSwitch(checked = config.autoResolve, onCheckedChange = null)
+                    Text(defaultLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
                 }
             }
             Surface(modifier = Modifier.fillMaxWidth(), shape = splicedItemShape(1, 2), color = palette.cardSurface) {
@@ -1096,12 +1104,13 @@ private fun ResolverRoutingSheet(
             PluginSectionHeader(stringResource(R.string.plugin_resolver_per_platform))
             Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
                 platformKeys.forEachIndexed { index, key ->
-                    val route = config.platformRoutes[key] ?: ResolverConfig.RouteAuto
+                    val route = config.platformRoutes[key] ?: ResolverConfig.RouteDefault
                     val routeLabel = when (route) {
+                        ResolverConfig.RouteDefault -> stringResource(R.string.plugin_resolver_route_default)
                         ResolverConfig.RouteAuto -> stringResource(R.string.plugin_resolver_route_auto)
                         ResolverConfig.RouteOwn -> stringResource(R.string.plugin_resolver_route_own)
                         else -> resolvers.firstOrNull { it.platform == route }?.displayName
-                            ?: stringResource(R.string.plugin_resolver_route_auto)
+                            ?: stringResource(R.string.plugin_resolver_route_default)
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1125,9 +1134,33 @@ private fun ResolverRoutingSheet(
         }
     }
 
+    if (pickingDefault) {
+        val options = buildList {
+            add(SettingsChoiceOption(ResolverConfig.RouteAuto, stringResource(R.string.plugin_resolver_route_auto)))
+            resolvers.forEach { add(SettingsChoiceOption(it.platform, it.displayName)) }
+            add(SettingsChoiceOption(ResolverConfig.RouteOwn, stringResource(R.string.plugin_resolver_route_own)))
+        }
+        SettingsChoiceDialog(
+            title = stringResource(R.string.plugin_resolver_default),
+            options = options,
+            selected = config.effectiveDefault,
+            onSelect = { chosen ->
+                pickingDefault = false
+                onUpdate {
+                    it.copy(
+                        autoResolve = chosen != ResolverConfig.RouteOwn,
+                        defaultResolver = chosen,
+                    )
+                }
+            },
+            onDismiss = { pickingDefault = false },
+        )
+    }
+
     pickingPlatform?.let { key ->
         val matching = resolvers.filter { key in it.info.resolverSources.keys }
         val options = buildList {
+            add(SettingsChoiceOption(ResolverConfig.RouteDefault, stringResource(R.string.plugin_resolver_route_default)))
             add(SettingsChoiceOption(ResolverConfig.RouteAuto, stringResource(R.string.plugin_resolver_route_auto)))
             matching.forEach { add(SettingsChoiceOption(it.platform, it.displayName)) }
             add(SettingsChoiceOption(ResolverConfig.RouteOwn, stringResource(R.string.plugin_resolver_route_own)))
@@ -1135,10 +1168,14 @@ private fun ResolverRoutingSheet(
         SettingsChoiceDialog(
             title = platformKeyDisplayName(key),
             options = options,
-            selected = config.platformRoutes[key] ?: ResolverConfig.RouteAuto,
+            selected = config.platformRoutes[key] ?: ResolverConfig.RouteDefault,
             onSelect = { chosen ->
                 pickingPlatform = null
-                onUpdate { it.copy(platformRoutes = it.platformRoutes + (key to chosen)) }
+                onUpdate {
+                    val nextRoutes = if (chosen == ResolverConfig.RouteDefault) it.platformRoutes - key
+                    else it.platformRoutes + (key to chosen)
+                    it.copy(platformRoutes = nextRoutes)
+                }
             },
             onDismiss = { pickingPlatform = null },
         )

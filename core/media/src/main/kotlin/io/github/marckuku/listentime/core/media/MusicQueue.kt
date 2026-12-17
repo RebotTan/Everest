@@ -53,6 +53,11 @@ fun interface SongSourceResolver {
     suspend fun resolve(song: MusicItem, quality: MusicQuality): ResolvedSong?
 }
 
+/** Finds a song's best source across [qualities] (resolver-first, quality-order-second). */
+fun interface SongBestSourceResolver {
+    suspend fun resolveBest(song: MusicItem, qualities: List<MusicQuality>): Pair<MusicQuality, ResolvedSong>?
+}
+
 /** MusicFree's `getMusicInfo`: the song with what its plugin adds once it plays, such as a larger cover. */
 fun interface SongInfoResolver {
     /** Null when the plugin adds nothing. */

@@ -56,6 +56,12 @@ class MusicPlayback(
     private val history: ListenHistoryStore? = null,
     /** The quality playback asks for first; [qualityOrder] falls back from it. */
     private val qualities: MusicQualitySettings? = null,
+    /** Resolver-first resolution across ordered qualities; falls back to per-quality [resolver] when null. */
+    private val bestResolver: SongBestSourceResolver? = null,
+    /** Expected resolver scope (`"own"` or resolver ID) for [MusicItem], isolating disk cache per resolver. */
+    private val cacheScope: (MusicItem) -> String = { OwnCacheScope },
+    /** Display name for a cached resolver scope, or null for `"own"`. */
+    private val resolverNameOf: (String) -> String? = { null },
 ) {
     /** Wired by [PlaybackArbiter]: 听书 stops when a song takes the player. */
     internal var stopEpisodes: () -> Unit = {}
@@ -109,7 +115,9 @@ class MusicPlayback(
     /** The song [opened] belongs to, so the state can be restored from the player if it was cleared meanwhile. */
     private var openedSong: MusicItem? = null
     /** The quality the playing song came from disk in, so a failure may just mean its link went stale. */
-    private var fromCache: MusicQuality? = null
+    private var fromCache: Pair<MusicQuality, String>? = null
+    /** True while loading a user-initiated resolver switch: failure must NOT auto-skip to the next song. */
+    private var manualSwitchActive = false
     private var clock: Job? = null
     private var sessionVersion = 0L
     /** Songs that failed one after another; the auto skip stops once every song in the queue failed. */
@@ -134,7 +142,9 @@ class MusicPlayback(
                     if (request != revision || !isCurrent(player) || player.playerError !== error) return@launch
                     // The copy on disk stopped reading: the stored link likely expired, so ask the plugin once.
                     if (retryCached()) return@launch
-                    fail(request, SongUnavailable)
+                    val shouldAutoSkip = !manualSwitchActive
+                    manualSwitchActive = false
+                    fail(request, SongUnavailable, autoSkip = shouldAutoSkip)
                 }
                 player.playbackState == Player.STATE_ENDED -> {
                     val willAdvance = !sleepController.atEpisodeEnd
@@ -426,7 +436,7 @@ class MusicPlayback(
 
     /**
      * Re-resolves the current song fresh (ignoring disk cache) after the user switches its playback resolver,
-     * keeping the current position and play state.
+     * keeping the current position and play state. If no link is found, returns false without interrupting playback.
      */
     suspend fun reloadCurrentSource(): Boolean = withContext(Dispatchers.Main.immediate) {
         val current = mutableState.value
@@ -434,18 +444,13 @@ class MusicPlayback(
         val player = engine.value ?: return@withContext false
         val request = revision
         val preferred = current.quality ?: preferredQuality()
-        var found: Pair<MusicQuality, ResolvedSong>? = null
-        for (candidate in qualityOrder(preferred)) {
-            val resolved = resolve(song, candidate)
-            if (request != revision) return@withContext false
-            if (resolved != null) {
-                found = candidate to resolved
-                break
-            }
-        }
-        val (quality, source) = found ?: return@withContext false
+        val found = resolveBest(song, qualityOrder(preferred)) ?: return@withContext false
         if (request != revision) return@withContext false
+        val (quality, source) = found
         val position = if (isCurrent(player)) player.currentPosition.coerceAtLeast(0) else current.positionMs
+        // Clear any stale cached entry for the target resolver scope so ExoPlayer streams fresh audio.
+        cacheKey(song, quality, source)?.let(mediaCache::forgetSource)
+        manualSwitchActive = true
         load(request, player, song, quality, source, position, play = true)
         remember()
         true
@@ -478,6 +483,7 @@ class MusicPlayback(
         stopEpisodes()
         unload()
         fromCache = null
+        manualSwitchActive = false
         list.currentKey = song.key
         val quality = mutableState.value.quality
         mutableState.value = MusicPlaybackState(
@@ -492,14 +498,9 @@ class MusicPlayback(
             if (request != revision) return@launch
             if (player == null) return@launch fail(request, PlayerUnavailable)
             var found: Pair<MusicQuality, ResolvedSong>? = cachedCopy(song) ?: takePrefetched(song)
-            if (found == null) for (candidate in qualityOrder(preferredQuality())) {
-                val source = resolve(song, candidate)
-                // Another song was chosen meanwhile: this one's link is dropped.
+            if (found == null) {
+                found = resolveBest(song, qualityOrder(preferredQuality()))
                 if (request != revision) return@launch
-                if (source != null) {
-                    found = candidate to source
-                    break
-                }
             }
             // MusicFree's last resort: the link the song itself carries.
             if (found == null) found = song.ownUrl()?.let { MusicQuality.Standard to ResolvedSong(it) }
@@ -551,19 +552,40 @@ class MusicPlayback(
         null
     }
 
+    private suspend fun resolveBest(song: MusicItem, qualities: List<MusicQuality>): Pair<MusicQuality, ResolvedSong>? {
+        bestResolver?.let { br ->
+            return try {
+                br.resolveBest(song, qualities)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+        for (candidate in qualities) {
+            val source = resolve(song, candidate)
+            if (source != null) return candidate to source
+        }
+        return null
+    }
+
     /**
-     * The song already on disk, played from there: no plugin asked, so it starts at once and plays with no network.
-     * The quality is the first in the listener's order that has the whole song, which keeps a replay from downloading
-     * the same song again in another quality.
+     * The song already on disk for the currently expected resolver scope, played from there with no network.
+     * Changing the default resolver or switching resolvers in the player changes [scope] so stale audio is never reused.
      */
     private suspend fun cachedCopy(song: MusicItem, only: MusicQuality? = null): Pair<MusicQuality, ResolvedSong>? {
-        // Reading the disk, which on first use opens the cache and scans it.
+        val scope = cacheScope(song)
         return withContext(Dispatchers.IO) {
             for (candidate in if (only != null) listOf(only) else qualityOrder(preferredQuality())) {
-                val key = cacheKey(song, candidate)
+                val key = cacheKey(song, candidate, scope)
                 if (!mediaCache.isCached(key)) continue
                 val url = mediaCache.sourceOf(key) ?: continue
-                return@withContext candidate to ResolvedSong(url, cached = true)
+                return@withContext candidate to ResolvedSong(
+                    url = url,
+                    cached = true,
+                    resolverPlatform = scope.takeUnless { it == OwnCacheScope },
+                    resolverName = resolverNameOf(scope),
+                )
             }
             null
         }
@@ -599,7 +621,7 @@ class MusicPlayback(
         prefetching = null
         prefetchKey = null
         preloading = ahead ?: if (cached != null && cacheKey != null && !source.cached) scope.writeToCache(cached, uri, cacheKey) else null
-        fromCache = if (source.cached) quality else null
+        fromCache = if (source.cached) quality to source.resolverScope() else null
         // Written down so the same song opens from disk next time, without asking the plugin.
         if (cacheKey != null && !source.cached) mediaCache.rememberSource(cacheKey, source.url)
         opened = mediaId
@@ -656,16 +678,16 @@ class MusicPlayback(
      */
     private fun retryCached(): Boolean {
         val song = mutableState.value.song ?: return false
-        val quality = fromCache ?: return false
+        val (quality, scope) = fromCache ?: return false
         fromCache = null
-        mediaCache.forgetSource(cacheKey(song, quality))
+        mediaCache.forgetSource(cacheKey(song, quality, scope))
         val position = engine.value?.takeIf(::isCurrent)?.currentPosition ?: mutableState.value.positionMs
         open(song, position.coerceAtLeast(0))
         return true
     }
 
-    /** MusicFree's `handlePlayFail`: show the error, then try the next song after 500 ms. */
-    private fun fail(request: Long, code: String) {
+    /** MusicFree's `handlePlayFail`: show the error, then try the next song after 500 ms unless [autoSkip] is false. */
+    private fun fail(request: Long, code: String, autoSkip: Boolean = true) {
         if (request != revision) return
         autoAdvancing = false
         transitionWakeLock?.release()
@@ -673,7 +695,7 @@ class MusicPlayback(
         val current = mutableState.value
         mutableState.value = current.copy(phase = PlaybackPhase.Failed, wantsToPlay = false, errorCode = code)
         remember()
-        if (++failures >= list.items.size) return
+        if (!autoSkip || ++failures >= list.items.size) return
         loading = scope.launch {
             delay(500)
             if (request == revision) skip(1, automatic = true)
@@ -767,18 +789,16 @@ class MusicPlayback(
         prefetching?.cancel()
         prefetching = scope.launch {
             val qualities = qualityOrder(preferredQuality())
-            if (withContext(Dispatchers.IO) { qualities.any { mediaCache.isCached(cacheKey(next, it)) } }) return@launch
-            for (candidate in qualities) {
-                val source = resolve(next, candidate)
-                if (request != revision) return@launch
-                if (source == null) continue
-                prefetched = Prefetched(next.key, candidate, source, SystemClock.elapsedRealtime())
-                val key = cacheKey(next, candidate, source) ?: return@launch
-                mediaCache.rememberSource(key, source.url)
-                prefetchKey = key
-                writeToCache(cached(upstream(source)), source.uri(), key)
-                return@launch
-            }
+            val expectedScope = cacheScope(next)
+            if (withContext(Dispatchers.IO) { qualities.any { mediaCache.isCached(cacheKey(next, it, expectedScope)) } }) return@launch
+            val found = resolveBest(next, qualities) ?: return@launch
+            if (request != revision) return@launch
+            val (candidate, source) = found
+            prefetched = Prefetched(next.key, candidate, source, source.resolverScope(), SystemClock.elapsedRealtime())
+            val key = cacheKey(next, candidate, source) ?: return@launch
+            mediaCache.rememberSource(key, source.url)
+            prefetchKey = key
+            writeToCache(cached(upstream(source)), source.uri(), key)
         }
     }
 
@@ -787,7 +807,8 @@ class MusicPlayback(
      * the link is not read, or for [PrefetchLinkMs] otherwise, as plugin links expire.
      */
     private suspend fun takePrefetched(song: MusicItem): Pair<MusicQuality, ResolvedSong>? {
-        val saved = prefetched?.takeIf { it.songKey == song.key } ?: return null
+        val expectedScope = cacheScope(song)
+        val saved = prefetched?.takeIf { it.songKey == song.key && it.scope == expectedScope } ?: return null
         prefetched = null
         val recent = SystemClock.elapsedRealtime() - saved.foundAt < PrefetchLinkMs
         // Reading the disk, which on first use opens the cache and scans it.
@@ -821,7 +842,10 @@ class MusicPlayback(
             Player.STATE_ENDED -> PlaybackPhase.Ended
             else -> current.phase
         }
-        if (player.isPlaying) failures = 0
+        if (player.isPlaying) {
+            failures = 0
+            manualSwitchActive = false
+        }
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: current.durationMs
         mutableState.value = current.copy(
             song = song, phase = phase, wantsToPlay = player.playWhenReady && phase != PlaybackPhase.Ended,
@@ -908,19 +932,29 @@ class MusicPlayback(
     }
 }
 
-private class Prefetched(val songKey: String, val quality: MusicQuality, val source: ResolvedSong, val foundAt: Long)
+private const val OwnCacheScope = "own"
+
+private class Prefetched(
+    val songKey: String,
+    val quality: MusicQuality,
+    val source: ResolvedSong,
+    val scope: String,
+    val foundAt: Long,
+)
+
+private fun ResolvedSong.resolverScope(): String = resolverPlatform?.takeIf { it.isNotBlank() } ?: OwnCacheScope
 
 private fun ResolvedSong.uri(): Uri = localFile?.let(Uri::fromFile) ?: Uri.parse(url)
 
 /** MusicFree marks `.m3u8` links as HLS. */
 private fun Uri.isHls() = path.orEmpty().endsWith(".m3u8", ignoreCase = true)
 
-/** Cached by song and quality rather than link, since plugin links change while the sound does not. */
-private fun cacheKey(song: MusicItem, quality: MusicQuality) = "${song.key}#${quality.key}"
+/** Cached by song, quality and resolver scope, so switching resolvers never replays stale audio from another resolver. */
+private fun cacheKey(song: MusicItem, quality: MusicQuality, scope: String) = "${song.key}#${quality.key}#$scope"
 
 /** Null for local files and HLS, which are not cached. */
 private fun cacheKey(song: MusicItem, quality: MusicQuality, source: ResolvedSong): String? =
-    if (source.localFile != null || source.uri().isHls()) null else cacheKey(song, quality)
+    if (source.localFile != null || source.uri().isHls()) null else cacheKey(song, quality, source.resolverScope())
 
 private fun MusicItem.ownUrl(): String? =
     (raw["url"] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull?.takeIf { it.isNotEmpty() }

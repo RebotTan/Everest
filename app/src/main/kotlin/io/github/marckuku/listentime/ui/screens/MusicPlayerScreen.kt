@@ -405,17 +405,20 @@ internal fun MusicPlayerSheet(
             PlayerSpeedSheet(speed, onSpeed = music::setSpeed, onDismiss = { showSpeed = false }, scope = null)
         }
         if (showSource) {
-            val currentOverride = deps.sources?.songResolverOverride(song.key)
-            val activeResolver = currentOverride ?: state.resolverPlatform ?: ResolverConfig.RouteOwn
+            val activeResolver = state.resolverPlatform ?: ResolverConfig.RouteOwn
             MusicSourceResolverSheet(
                 catalogName = catalogName,
                 activeResolver = activeResolver,
                 resolvers = availableResolvers,
                 onSelect = { chosen ->
                     showSource = false
+                    val previousOverride = deps.sources?.songResolverOverride(song.key)
                     deps.sources?.setSongResolverOverride(song.key, chosen)
                     scope.launch {
                         val ok = music.reloadCurrentSource()
+                        if (!ok) {
+                            deps.sources?.setSongResolverOverride(song.key, previousOverride)
+                        }
                         showMessage(if (ok) resolverSwitched else resolverFailed)
                     }
                 },
