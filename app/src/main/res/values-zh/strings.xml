@@ -594,6 +594,8 @@
     <string name="plugin_resolver_route_default_with">跟随默认（%1$s）</string>
     <string name="plugin_resolver_route_auto">自动（按顺序）</string>
     <string name="plugin_resolver_route_own">仅用原来源</string>
+    <string name="plugin_resolver_source_tagged">%1$s（%2$s）</string>
+    <string name="plugin_resolver_no_catalog">暂无对应曲库</string>
     <string name="music_platform_wy">网易云</string>
     <string name="music_platform_tx">QQ音乐</string>
     <string name="music_platform_kg">酷狗音乐</string>

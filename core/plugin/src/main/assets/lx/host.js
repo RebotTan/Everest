@@ -317,34 +317,99 @@
         return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
     }
 
-    function toLxMusicInfo(song, sourceKey) {
+    function stripPlatformPrefix(v) {
+        return String(v || "").replace(/^(qq|tx|netease|wy|kugou|kg|kuwo|kw|migu|mg|qishui|qs|bilibili|bili)[_:]/i, "");
+    }
+
+    function extractNestedSourceData(raw, sourceKey) {
+        const srcAliases = {
+            tx: ["qq", "tx", "tencent"],
+            wy: ["netease", "wy", "cloudmusic"],
+            kg: ["kugou", "kg"],
+            kw: ["kuwo", "kw"],
+            mg: ["migu", "mg"],
+            qs: ["qishui", "qs", "soda"]
+        };
+        let srcData = {};
+        if (raw._src && typeof raw._src === "object") {
+            const aliases = srcAliases[sourceKey] || [sourceKey];
+            let found = false;
+            for (let i = 0; i < aliases.length; i++) {
+                const entry = raw._src[aliases[i]];
+                if (entry && typeof entry === "object") {
+                    srcData = entry;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                const keys = Object.keys(raw._src);
+                if (keys.length === 1 && raw._src[keys[0]] && typeof raw._src[keys[0]] === "object") {
+                    srcData = raw._src[keys[0]];
+                }
+            }
+        }
+        const ceruData = raw._ceruRef && raw._ceruRef.data && typeof raw._ceruRef.data === "object"
+            ? raw._ceruRef.data
+            : {};
+        return Object.assign({}, srcData, ceruData);
+    }
+
+    function toLxMusicInfo(song, sourceKey, lxType) {
         const raw = song && typeof song === "object" ? song : {};
-        const songmid = String(raw.songmid || raw.mid || raw.musicId || raw.id || "");
-        const hash = String(raw.hash || raw.fileHash || (raw.meta && raw.meta.hash) || songmid);
+        const d = extractNestedSourceData(raw, sourceKey);
+        const songmid = stripPlatformPrefix(
+            raw.songmid || raw.mid || d.mid || d.songmid || d.rid || d.trackId || d.contentId || d.hash || d.id || raw.musicId || raw.id || ""
+        );
+        const q = String(lxType || "").toLowerCase();
+        const preferredHash = (q === "flac" || q === "flac24bit" || q === "hires" || q === "master")
+            ? (d.hashSq || d.hash320 || d.hash)
+            : (q === "320k" ? (d.hash320 || d.hash) : d.hash);
+        const baseHash = String(preferredHash || raw.hash || raw.fileHash || (raw.meta && raw.meta.hash) || songmid);
+        const hash = stripPlatformPrefix(baseHash);
+        const mediaMid = String(raw.strMediaMid || d.strMediaMid || d.mediaMid || songmid);
+        const rid = stripPlatformPrefix(raw.rid || d.rid || songmid);
+        const trackId = stripPlatformPrefix(raw.trackId || d.trackId || songmid);
+        const contentId = String(raw.contentId || d.contentId || "");
+        const copyrightId = String(raw.copyrightId || d.copyrightId || songmid);
+        const songId = contentId || String(d.songId || songmid);
         const title = String(raw.title || raw.name || "");
         const singer = String(raw.artist || raw.singer || "");
         const albumName = String(raw.album || raw.albumName || "");
-        const albumId = String(raw.albumId || raw.albumid || raw.albummid || "");
+        const albumId = String(raw.albumId || raw.albumid || raw.albummid || d.albumId || "");
         const duration = Number(raw.duration || 0);
         const interval = raw.interval ? String(raw.interval) : formatInterval(duration);
+        const qualityHashes = {};
+        if (d.hash) qualityHashes["128k"] = { hash: String(d.hash) };
+        if (d.hash320) qualityHashes["320k"] = { hash: String(d.hash320) };
+        if (d.hashSq) qualityHashes["flac"] = { hash: String(d.hashSq) };
+        const meta = Object.assign({
+            songId: songId,
+            albumName: albumName,
+            picUrl: raw.artwork || raw.picUrl || raw.img || "",
+            hash: hash
+        }, raw.meta || {});
+        if (Object.keys(qualityHashes).length && !meta._qualitys) {
+            meta._qualitys = qualityHashes;
+        }
         return Object.assign({}, raw, {
             id: songmid,
             songmid: songmid,
-            strMediaMid: String(raw.strMediaMid || songmid),
+            mid: songmid,
+            rid: rid,
+            trackId: trackId,
+            strMediaMid: mediaMid,
             hash: hash,
-            copyrightId: String(raw.copyrightId || songmid),
+            contentId: contentId,
+            copyrightId: copyrightId,
+            songId: songId,
             name: title,
             singer: singer,
             albumName: albumName,
             albumId: albumId,
             interval: interval,
             source: sourceKey,
-            meta: Object.assign({
-                songId: songmid,
-                albumName: albumName,
-                picUrl: raw.artwork || raw.picUrl || raw.img || "",
-                hash: hash
-            }, raw.meta || {})
+            meta: meta
         });
     }
 
@@ -465,7 +530,7 @@
                 : (song.source && sourcesMap[song.source] ? String(song.source) : Object.keys(sourcesMap)[0]);
             if (!sourceKey || !sourcesMap[sourceKey]) return JSON.stringify({ value: null });
             const lxType = mapQuality(quality, sourcesMap[sourceKey].qualitys);
-            const musicInfo = toLxMusicInfo(song, sourceKey);
+            const musicInfo = toLxMusicInfo(song, sourceKey, lxType);
             const reply = await requestHandler({
                 source: sourceKey,
                 action: "musicUrl",

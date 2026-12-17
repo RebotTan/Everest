@@ -107,6 +107,7 @@ import io.github.marckuku.listentime.core.plugin.PluginProtocol
 import io.github.marckuku.listentime.core.plugin.PluginRole
 import io.github.marckuku.listentime.core.plugin.PluginSubscription
 import io.github.marckuku.listentime.core.plugin.ResolverConfig
+import io.github.marckuku.listentime.core.plugin.inferPluginPlatformKey
 import io.github.marckuku.listentime.core.plugin.linkName
 import io.github.marckuku.listentime.music.InstallJob
 import io.github.marckuku.listentime.music.PluginEvent
@@ -509,6 +510,7 @@ fun PluginsScreen(viewModel: PluginsViewModel, onBack: () -> Unit) {
     if (showRouting) ResolverRoutingSheet(
         config = resolverConfig,
         resolvers = resolverList.filter { it.enabled },
+        catalogs = catalogList.filter { it.enabled },
         onUpdate = viewModel::setResolverConfig,
         onDismiss = { showRouting = false },
     )
@@ -1046,13 +1048,19 @@ private fun AlternativeSheet(plugin: InstalledPlugin, candidates: List<Installed
 private fun ResolverRoutingSheet(
     config: ResolverConfig,
     resolvers: List<InstalledPlugin>,
+    catalogs: List<InstalledPlugin>,
     onUpdate: ((ResolverConfig) -> ResolverConfig) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val raised = sheetRaisedSurfaceColor()
     val scheme = MaterialTheme.colorScheme
-    val platformKeys = remember(resolvers) {
+    val catalogsByPlatform = remember(catalogs) {
+        catalogs.mapNotNull { plugin -> inferPluginPlatformKey(plugin)?.let { it to plugin } }
+            .groupBy({ it.first }, { it.second })
+    }
+    val platformKeys = remember(resolvers, catalogsByPlatform) {
         resolvers.flatMap { it.info.resolverSources.keys }.distinct()
+            .sortedByDescending { !catalogsByPlatform[it].isNullOrEmpty() }
     }
     var pickingDefault by rememberSaveable { mutableStateOf(false) }
     var pickingPlatform by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1117,6 +1125,20 @@ private fun ResolverRoutingSheet(
                         ResolverConfig.RouteOwn -> stringResource(R.string.plugin_resolver_route_own)
                         else -> resolvers.firstOrNull { it.platform == route }?.displayName ?: followDefaultWithLabel
                     }
+                    val matched = catalogsByPlatform[key].orEmpty()
+                    val hasMultipleProtocols = matched.map { it.protocol }.distinct().size > 1
+                    val matchedSummary = if (matched.isEmpty()) {
+                        stringResource(R.string.plugin_resolver_no_catalog)
+                    } else {
+                        matched.map { plugin ->
+                            val duplicateName = matched.count { it.displayName == plugin.displayName } > 1
+                            if ((hasMultipleProtocols && plugin.protocol != PluginProtocol.MusicFree) || duplicateName) {
+                                stringResource(R.string.plugin_resolver_source_tagged, plugin.displayName, plugin.protocol.badgeLabel())
+                            } else {
+                                plugin.displayName
+                            }
+                        }.joinToString(" · ")
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = splicedItemShape(index, platformKeys.size),
@@ -1126,11 +1148,26 @@ private fun ResolverRoutingSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .quietClickable(role = Role.Button) { pickingPlatform = key }
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text(platformKeyDisplayName(key), fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = platformKeyDisplayName(key),
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = matchedSummary,
+                                    fontSize = 12.sp,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Text(
                                 text = routeLabel,
                                 fontSize = 12.5.sp,

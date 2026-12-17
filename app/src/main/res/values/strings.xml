@@ -633,6 +633,8 @@
     <string name="plugin_resolver_route_default_with">Follow default (%1$s)</string>
     <string name="plugin_resolver_route_auto">Auto (by order)</string>
     <string name="plugin_resolver_route_own">Original source</string>
+    <string name="plugin_resolver_source_tagged">%1$s (%2$s)</string>
+    <string name="plugin_resolver_no_catalog">No matching catalog</string>
     <string name="music_platform_wy">NetEase</string>
     <string name="music_platform_tx">QQ Music</string>
     <string name="music_platform_kg">Kugou</string>

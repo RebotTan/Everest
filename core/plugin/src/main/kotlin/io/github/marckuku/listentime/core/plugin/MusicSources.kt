@@ -35,11 +35,14 @@ fun inferMusicPlatformKey(song: MusicItem, plugin: InstalledPlugin? = null): Str
         ?: song.raw.string("source")
         ?: song.raw.string("_ceruProviderId")
     normalizePlatformKey(explicit)?.let { return it }
-    normalizePlatformKey(plugin?.platform)?.let { return it }
-    normalizePlatformKey(plugin?.displayName)?.let { return it }
+    plugin?.let(::inferPluginPlatformKey)?.let { return it }
     normalizePlatformKey(song.platform)?.let { return it }
     return null
 }
+
+/** Infers the standard LX/Ceru platform key (`wy`, `tx`, `kg`, `kw`, `mg`, `qs`) for an installed catalog plugin. */
+fun inferPluginPlatformKey(plugin: InstalledPlugin): String? =
+    normalizePlatformKey(plugin.platform) ?: normalizePlatformKey(plugin.displayName)
 
 internal fun normalizePlatformKey(raw: String?): String? {
     val s = raw?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
