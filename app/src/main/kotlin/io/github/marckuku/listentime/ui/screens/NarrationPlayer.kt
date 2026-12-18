@@ -72,8 +72,6 @@ internal fun NarrationPlayer(
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val settings by manager.readerSettings.collectAsStateWithLifecycle()
-    val aiConfig = manager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
-    val aiConfigured = aiConfig?.isConfigured == true
     val book = controller.currentBook ?: return
     val emphasis = settings.narrationEmphasis()
     val timer = controller.sleepTimer
@@ -110,9 +108,9 @@ internal fun NarrationPlayer(
                     onPage = { scope.launch { if (animated) pager.animateScrollToPage(it) else pager.scrollToPage(it) } },
                     trailing = if (pager.currentPage == 1) ({
                         TopGlassIconButton(
-                            icon = XmIcons.Outlined.Tune,
-                            contentDescription = stringResource(R.string.narration_options),
-                            onClick = { tool = NarrationTool.Reading },
+                            icon = XmIcons.Outlined.RecordVoiceOver,
+                            contentDescription = stringResource(R.string.book_tts_manage_engines),
+                            onClick = { tool = NarrationTool.Manager },
                         )
                     }) else null,
                 )
@@ -196,20 +194,12 @@ internal fun NarrationPlayer(
             )
             NarrationTool.Reading -> NarrationToolSheet(
                 bookManager = manager,
-                readAloud = controller,
-                onVoices = { tool = NarrationTool.Manager },
                 onPurify = { tool = NarrationTool.Purify },
-                onCast = if (aiConfigured) ({ tool = NarrationTool.Cast }) else null,
                 onDismiss = dismiss,
             )
             NarrationTool.Purify -> PurificationSheet(
                 manager, controller.currentBook, controller.currentChapters.getOrNull(state.chapterIndex), state.processed,
             ) { tool = NarrationTool.Reading }
-            NarrationTool.Cast -> BookCastSheet(
-                bookManager = manager,
-                readAloud = controller,
-                onDismiss = dismiss,
-            )
         }
         reassignTarget?.let { chip ->
             ReassignSpeakerSheet(

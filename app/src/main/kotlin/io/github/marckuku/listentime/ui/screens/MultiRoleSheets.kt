@@ -12,14 +12,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,9 +68,7 @@ import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.SettingsRadioDot
 import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SettingsToneBadge
-import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.SheetPresets
-import io.github.marckuku.listentime.ui.components.SlidingPagerTabs
 import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
 import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
@@ -262,15 +258,14 @@ internal fun VoicePoolScreen(
 }
 
 /**
- * Single-level character voice & voice-pool sheet opened from [NarrationPlayer].
- * Uses [SlidingPagerTabs] (matching [BookTtsManagerSheet]) so cast and voice pool live in one sheet,
- * and opens a clean [VoicePickerDialog] (`XmAlertDialog`) instead of stacking nested bottom sheets.
+ * Multi-role tab content embedded inside the unified [BookTtsManagerSheet] (HTTP TTS / 系统朗读 / 多角色).
+ * Lets the listener toggle multi-role narration and switch in-place between the book's character cast and the
+ * global voice pool without stacking sheets.
  */
 @Composable
-internal fun BookCastSheet(
+internal fun MultiRoleSheetTabContent(
     bookManager: BookManager,
     readAloud: BookReadAloudController,
-    onDismiss: () -> Unit,
 ) {
     val bookKey = readAloud.currentBookKey
     val bookName = readAloud.currentBook?.name.orEmpty()
@@ -288,8 +283,8 @@ internal fun BookCastSheet(
     val resources = LocalResources.current
     val snackbar = LocalAppSnackbar.current
     val scope = rememberCoroutineScope()
-    val pager = rememberPagerState(initialPage = 0) { 2 }
 
+    var showVoicePool by remember { mutableStateOf(false) }
     var pickingCharName by remember { mutableStateOf<String?>(null) }
     var editingSlot by remember { mutableStateOf<PoolSlot?>(null) }
     var testingCastKey by remember { mutableStateOf<String?>(null) }
@@ -298,287 +293,263 @@ internal fun BookCastSheet(
         onDispose { readAloud.stopPreview() }
     }
 
-    FloatingSheet(
-        onDismiss = onDismiss,
-        verticalSpacing = 12.dp,
-    ) { dismiss ->
-        FloatingSheetHeader(
-            title = stringResource(R.string.ai_cast_title),
-            onDismiss = dismiss,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = splicedItemShape(0, 1),
+            color = cardBg,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .quietToggleable(value = multiRoleEnabled, role = Role.Switch) { checked ->
+                        bookManager.aiSettings?.update { it.copy(multiRoleEnabled = checked) }
+                        readAloud.refreshMultiRoleBindings(requeue = true)
+                    }
+                    .heightIn(min = 58.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SettingsToneBadge(icon = XmIcons.Outlined.RecordVoiceOver, tone = SettingsTone.Listen)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.ai_multi_role_title),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.ai_multi_role_hint),
+                        fontSize = 12.5.sp,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                XmSwitch(checked = multiRoleEnabled, onCheckedChange = null)
+            }
+        }
+
+        SheetPresets(
+            options = listOf(false, true),
+            selected = showVoicePool,
+            label = { isPool ->
+                stringResource(if (isPool) R.string.ai_voice_pool_short else R.string.ai_cast_tab_roles)
+            },
+            onSelect = { showVoicePool = it },
         )
 
-        SlidingPagerTabs(
-            pager = pager,
-            labels = listOf(
-                stringResource(R.string.ai_cast_tab_roles),
-                stringResource(R.string.ai_voice_pool_short),
-            ),
-        )
-
-        SettlingPager(
-            state = pager,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(420.dp),
-            verticalAlignment = Alignment.Top,
-        ) { page ->
-            if (page == 0) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+        if (!showVoicePool) {
+            if (characters.isEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = cardBg,
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = splicedItemShape(0, 1),
-                        color = cardBg,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .quietToggleable(value = multiRoleEnabled, role = Role.Switch) { checked ->
-                                    bookManager.aiSettings?.update { it.copy(multiRoleEnabled = checked) }
-                                    readAloud.refreshMultiRoleBindings(requeue = true)
-                                }
-                                .heightIn(min = 58.dp)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            SettingsToneBadge(icon = XmIcons.Outlined.RecordVoiceOver, tone = SettingsTone.Listen)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = stringResource(R.string.ai_multi_role_title),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = stringResource(R.string.ai_multi_role_hint),
-                                    fontSize = 12.5.sp,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            XmSwitch(checked = multiRoleEnabled, onCheckedChange = null)
-                        }
-                    }
-
-                    if (characters.isEmpty()) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = cardBg,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ai_cast_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                    } else {
-                        if (mains.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.ai_cast_main_section, mains.size),
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 6.dp),
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                                mains.forEachIndexed { idx, c ->
-                                    val resolved = bookManager.multiRoleStore.resolveVoiceForSegment(
-                                        kind = SegmentKind.Dialogue,
-                                        speakerName = c.name,
-                                        bookKey = bookKey,
-                                        pool = pool,
-                                    )
-                                    val voiceLabel = resolved?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                        ?: stringResource(R.string.ai_voice_follow_default)
-                                    val sub = if (c.pinnedVoice != null) {
-                                        stringResource(R.string.ai_cast_voice_locked, voiceLabel)
-                                    } else {
-                                        voiceLabel
-                                    }
-                                    val previewKey = "cast:${c.name}"
-                                    CastCharacterRow(
-                                        shape = splicedItemShape(idx, mains.size),
-                                        cardBg = cardBg,
-                                        tone = if (c.gender == RoleGender.Female) SettingsTone.Amber else SettingsTone.Listen,
-                                        name = c.name,
-                                        supporting = sub,
-                                        canPreview = resolved != null,
-                                        testing = testingCastKey == previewKey,
-                                        testingBusy = testingCastKey != null,
-                                        onPreview = {
-                                            if (resolved != null) {
-                                                scope.launch {
-                                                    testingCastKey = previewKey
-                                                    val sample = resources.getString(R.string.book_tts_preview_sample)
-                                                    val res = previewVoiceRef(bookManager, readAloud, resolved, sample)
-                                                    testingCastKey = null
-                                                    if (res.isFailure) {
-                                                        snackbar?.showSnackbar(resources.getString(R.string.book_tts_preview_failed))
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        onClick = { pickingCharName = c.name },
-                                    )
-                                }
-                            }
-                        }
-
-                        if (extras.isNotEmpty()) {
-                            val extraHeaderSuffix = stringResource(
-                                if (pool.extraVoiceMode == ExtraVoiceMode.Unified) R.string.ai_voice_extra_unified_short
-                                else R.string.ai_voice_extra_split_short,
-                            )
-                            Text(
-                                text = stringResource(R.string.ai_cast_extra_section, extras.size, extraHeaderSuffix),
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 6.dp),
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                                extras.forEachIndexed { idx, c ->
-                                    val resolved = bookManager.multiRoleStore.resolveExtraVoice(c.gender, pool)
-                                    val voiceLabel = resolved?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                        ?: stringResource(R.string.ai_voice_follow_default)
-                                    val previewKey = "cast:${c.name}"
-                                    CastCharacterRow(
-                                        shape = splicedItemShape(idx, extras.size),
-                                        cardBg = cardBg,
-                                        tone = SettingsTone.Neutral,
-                                        name = c.name,
-                                        supporting = voiceLabel,
-                                        canPreview = resolved != null,
-                                        testing = testingCastKey == previewKey,
-                                        testingBusy = testingCastKey != null,
-                                        onPreview = {
-                                            if (resolved != null) {
-                                                scope.launch {
-                                                    testingCastKey = previewKey
-                                                    val sample = resources.getString(R.string.book_tts_preview_sample)
-                                                    val res = previewVoiceRef(bookManager, readAloud, resolved, sample)
-                                                    testingCastKey = null
-                                                    if (res.isFailure) {
-                                                        snackbar?.showSnackbar(resources.getString(R.string.book_tts_preview_failed))
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        onClick = { pickingCharName = c.name },
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.ai_cast_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
                 }
             } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                        VoiceSlotRow(
-                            shape = splicedItemShape(0, 3),
-                            cardBg = cardBg,
-                            icon = XmIcons.Outlined.GraphicEq,
-                            tone = SettingsTone.Listen,
-                            title = stringResource(R.string.ai_voice_slot_narrator),
-                            supporting = pool.narrator?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                ?: stringResource(R.string.ai_voice_follow_default),
-                            onClick = { editingSlot = PoolSlot.Narrator },
-                        )
-                        VoiceSlotRow(
-                            shape = splicedItemShape(1, 3),
-                            cardBg = cardBg,
-                            icon = XmIcons.Outlined.Person,
-                            tone = SettingsTone.Book,
-                            title = stringResource(R.string.ai_voice_slot_male_main),
-                            supporting = if (pool.maleMainVoices.isEmpty()) stringResource(R.string.ai_field_unset)
-                            else pool.maleMainVoices.joinToString(" · ") { it.label },
-                            onClick = { editingSlot = PoolSlot.MaleMain },
-                        )
-                        VoiceSlotRow(
-                            shape = splicedItemShape(2, 3),
-                            cardBg = cardBg,
-                            icon = XmIcons.Outlined.Person,
-                            tone = SettingsTone.Amber,
-                            title = stringResource(R.string.ai_voice_slot_female_main),
-                            supporting = if (pool.femaleMainVoices.isEmpty()) stringResource(R.string.ai_field_unset)
-                            else pool.femaleMainVoices.joinToString(" · ") { it.label },
-                            onClick = { editingSlot = PoolSlot.FemaleMain },
-                        )
-                    }
-
+                if (mains.isNotEmpty()) {
                     Text(
-                        text = stringResource(R.string.ai_voice_extra_section),
+                        text = stringResource(R.string.ai_cast_main_section, mains.size),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                        modifier = Modifier.padding(start = 6.dp),
                     )
-
-                    SheetPresets(
-                        options = listOf(ExtraVoiceMode.SplitByGender, ExtraVoiceMode.Unified),
-                        selected = pool.extraVoiceMode,
-                        label = { mode ->
-                            stringResource(
-                                if (mode == ExtraVoiceMode.SplitByGender) R.string.ai_voice_extra_split
-                                else R.string.ai_voice_extra_unified,
-                            )
-                        },
-                        onSelect = { mode ->
-                            bookManager.multiRoleStore.updateVoicePool { it.copy(extraVoiceMode = mode) }
-                            readAloud.refreshMultiRoleBindings(requeue = true)
-                        },
-                    )
-
                     Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                        if (pool.extraVoiceMode == ExtraVoiceMode.Unified) {
-                            VoiceSlotRow(
-                                shape = splicedItemShape(0, 1),
-                                cardBg = cardBg,
-                                icon = XmIcons.Outlined.RecordVoiceOver,
-                                tone = SettingsTone.Neutral,
-                                title = stringResource(R.string.ai_voice_slot_unified_extra),
-                                supporting = pool.unifiedExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                    ?: stringResource(R.string.ai_voice_follow_default),
-                                onClick = { editingSlot = PoolSlot.UnifiedExtra },
+                        mains.forEachIndexed { idx, c ->
+                            val resolved = bookManager.multiRoleStore.resolveVoiceForSegment(
+                                kind = SegmentKind.Dialogue,
+                                speakerName = c.name,
+                                bookKey = bookKey,
+                                pool = pool,
                             )
-                        } else {
-                            VoiceSlotRow(
-                                shape = splicedItemShape(0, 2),
+                            val voiceLabel = resolved?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
+                                ?: stringResource(R.string.ai_voice_follow_default)
+                            val sub = if (c.pinnedVoice != null) {
+                                stringResource(R.string.ai_cast_voice_locked, voiceLabel)
+                            } else {
+                                voiceLabel
+                            }
+                            val previewKey = "cast:${c.name}"
+                            CastCharacterRow(
+                                shape = splicedItemShape(idx, mains.size),
                                 cardBg = cardBg,
-                                icon = XmIcons.Outlined.Person,
-                                tone = SettingsTone.Neutral,
-                                title = stringResource(R.string.ai_voice_slot_male_extra),
-                                supporting = pool.maleExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                    ?: stringResource(R.string.ai_voice_follow_default),
-                                onClick = { editingSlot = PoolSlot.MaleExtra },
-                            )
-                            VoiceSlotRow(
-                                shape = splicedItemShape(1, 2),
-                                cardBg = cardBg,
-                                icon = XmIcons.Outlined.Person,
-                                tone = SettingsTone.Neutral,
-                                title = stringResource(R.string.ai_voice_slot_female_extra),
-                                supporting = pool.femaleExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                    ?: stringResource(R.string.ai_voice_follow_default),
-                                onClick = { editingSlot = PoolSlot.FemaleExtra },
+                                tone = if (c.gender == RoleGender.Female) SettingsTone.Amber else SettingsTone.Listen,
+                                name = c.name,
+                                supporting = sub,
+                                canPreview = resolved != null,
+                                testing = testingCastKey == previewKey,
+                                testingBusy = testingCastKey != null,
+                                onPreview = {
+                                    if (resolved != null) {
+                                        scope.launch {
+                                            testingCastKey = previewKey
+                                            val sample = resources.getString(R.string.book_tts_preview_sample)
+                                            val res = previewVoiceRef(bookManager, readAloud, resolved, sample)
+                                            testingCastKey = null
+                                            if (res.isFailure) {
+                                                snackbar?.showSnackbar(resources.getString(R.string.book_tts_preview_failed))
+                                            }
+                                        }
+                                    }
+                                },
+                                onClick = { pickingCharName = c.name },
                             )
                         }
                     }
+                }
+
+                if (extras.isNotEmpty()) {
+                    val extraHeaderSuffix = stringResource(
+                        if (pool.extraVoiceMode == ExtraVoiceMode.Unified) R.string.ai_voice_extra_unified_short
+                        else R.string.ai_voice_extra_split_short,
+                    )
+                    Text(
+                        text = stringResource(R.string.ai_cast_extra_section, extras.size, extraHeaderSuffix),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                        extras.forEachIndexed { idx, c ->
+                            val resolved = bookManager.multiRoleStore.resolveExtraVoice(c.gender, pool)
+                            val voiceLabel = resolved?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
+                                ?: stringResource(R.string.ai_voice_follow_default)
+                            val previewKey = "cast:${c.name}"
+                            CastCharacterRow(
+                                shape = splicedItemShape(idx, extras.size),
+                                cardBg = cardBg,
+                                tone = SettingsTone.Neutral,
+                                name = c.name,
+                                supporting = voiceLabel,
+                                canPreview = resolved != null,
+                                testing = testingCastKey == previewKey,
+                                testingBusy = testingCastKey != null,
+                                onPreview = {
+                                    if (resolved != null) {
+                                        scope.launch {
+                                            testingCastKey = previewKey
+                                            val sample = resources.getString(R.string.book_tts_preview_sample)
+                                            val res = previewVoiceRef(bookManager, readAloud, resolved, sample)
+                                            testingCastKey = null
+                                            if (res.isFailure) {
+                                                snackbar?.showSnackbar(resources.getString(R.string.book_tts_preview_failed))
+                                            }
+                                        }
+                                    }
+                                },
+                                onClick = { pickingCharName = c.name },
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                VoiceSlotRow(
+                    shape = splicedItemShape(0, 3),
+                    cardBg = cardBg,
+                    icon = XmIcons.Outlined.GraphicEq,
+                    tone = SettingsTone.Listen,
+                    title = stringResource(R.string.ai_voice_slot_narrator),
+                    supporting = pool.narrator?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
+                        ?: stringResource(R.string.ai_voice_follow_default),
+                    onClick = { editingSlot = PoolSlot.Narrator },
+                )
+                VoiceSlotRow(
+                    shape = splicedItemShape(1, 3),
+                    cardBg = cardBg,
+                    icon = XmIcons.Outlined.Person,
+                    tone = SettingsTone.Book,
+                    title = stringResource(R.string.ai_voice_slot_male_main),
+                    supporting = if (pool.maleMainVoices.isEmpty()) stringResource(R.string.ai_field_unset)
+                    else pool.maleMainVoices.joinToString(" · ") { it.label },
+                    onClick = { editingSlot = PoolSlot.MaleMain },
+                )
+                VoiceSlotRow(
+                    shape = splicedItemShape(2, 3),
+                    cardBg = cardBg,
+                    icon = XmIcons.Outlined.Person,
+                    tone = SettingsTone.Amber,
+                    title = stringResource(R.string.ai_voice_slot_female_main),
+                    supporting = if (pool.femaleMainVoices.isEmpty()) stringResource(R.string.ai_field_unset)
+                    else pool.femaleMainVoices.joinToString(" · ") { it.label },
+                    onClick = { editingSlot = PoolSlot.FemaleMain },
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.ai_voice_extra_section),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+            )
+
+            SheetPresets(
+                options = listOf(ExtraVoiceMode.SplitByGender, ExtraVoiceMode.Unified),
+                selected = pool.extraVoiceMode,
+                label = { mode ->
+                    stringResource(
+                        if (mode == ExtraVoiceMode.SplitByGender) R.string.ai_voice_extra_split
+                        else R.string.ai_voice_extra_unified,
+                    )
+                },
+                onSelect = { mode ->
+                    bookManager.multiRoleStore.updateVoicePool { it.copy(extraVoiceMode = mode) }
+                    readAloud.refreshMultiRoleBindings(requeue = true)
+                },
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                if (pool.extraVoiceMode == ExtraVoiceMode.Unified) {
+                    VoiceSlotRow(
+                        shape = splicedItemShape(0, 1),
+                        cardBg = cardBg,
+                        icon = XmIcons.Outlined.RecordVoiceOver,
+                        tone = SettingsTone.Neutral,
+                        title = stringResource(R.string.ai_voice_slot_unified_extra),
+                        supporting = pool.unifiedExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
+                            ?: stringResource(R.string.ai_voice_follow_default),
+                        onClick = { editingSlot = PoolSlot.UnifiedExtra },
+                    )
+                } else {
+                    VoiceSlotRow(
+                        shape = splicedItemShape(0, 2),
+                        cardBg = cardBg,
+                        icon = XmIcons.Outlined.Person,
+                        tone = SettingsTone.Neutral,
+                        title = stringResource(R.string.ai_voice_slot_male_extra),
+                        supporting = pool.maleExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
+                            ?: stringResource(R.string.ai_voice_follow_default),
+                        onClick = { editingSlot = PoolSlot.MaleExtra },
+                    )
+                    VoiceSlotRow(
+                        shape = splicedItemShape(1, 2),
+                        cardBg = cardBg,
+                        icon = XmIcons.Outlined.Person,
+                        tone = SettingsTone.Neutral,
+                        title = stringResource(R.string.ai_voice_slot_female_extra),
+                        supporting = pool.femaleExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
+                            ?: stringResource(R.string.ai_voice_follow_default),
+                        onClick = { editingSlot = PoolSlot.FemaleExtra },
+                    )
                 }
             }
         }

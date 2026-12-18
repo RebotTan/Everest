@@ -26,9 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
-import io.github.marckuku.listentime.book.BookReadAloudController
 import io.github.marckuku.listentime.core.book.BookManager
-import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsTone
@@ -40,38 +38,21 @@ import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
 import io.github.marckuku.listentime.ui.components.splicedItemShape
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
-internal enum class NarrationTool { Contents, Manager, Speed, Timer, Reading, Purify, Cast }
+internal enum class NarrationTool { Contents, Manager, Speed, Timer, Reading, Purify }
 
 /**
- * Unified narration settings sheet shared by both the Playing and Text pages of [NarrationPlayer].
+ * Reading options sheet (page follow, auto next chapter, text purification) kept strictly separate from voice/TTS options.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NarrationToolSheet(
     bookManager: BookManager,
-    readAloud: BookReadAloudController,
-    onVoices: () -> Unit,
     onPurify: () -> Unit,
-    onCast: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
-    val httpTtsSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
     val purification by bookManager.replaceRules.state.collectAsStateWithLifecycle()
-    val aiConfig = bookManager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
-    val aiConfigured = onCast != null && aiConfig?.isConfigured == true
-    val pool by bookManager.multiRoleStore.voicePool.collectAsStateWithLifecycle()
     val cardBg = sheetRaisedSurfaceColor()
-
-    val activeHttpTts = httpTtsSources.firstOrNull { it.id == settings.ttsHttpSourceId }
-        ?: httpTtsSources.firstOrNull()
-    val ttsSummary = if (settings.ttsEngineType == TtsEngineType.Http && activeHttpTts != null) {
-        val spk = activeHttpTts.activeSpeaker()
-        val displayName = if (spk != null) "${activeHttpTts.name} · ${spk.speakerName}" else activeHttpTts.name
-        stringResource(R.string.book_tts_summary_http, displayName, settings.ttsSpeechRate)
-    } else {
-        stringResource(R.string.book_tts_summary_system, settings.ttsSpeechRate)
-    }
 
     FloatingSheet(
         onDismiss = onDismiss,
@@ -83,10 +64,9 @@ internal fun NarrationToolSheet(
             onDismiss = dismiss,
         )
 
-        val toggleCount = if (aiConfigured) 3 else 2
         Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
             NarrationSwitchRow(
-                shape = splicedItemShape(0, toggleCount),
+                shape = splicedItemShape(0, 2),
                 cardBg = cardBg,
                 icon = XmIcons.Outlined.MenuBook,
                 tone = SettingsTone.Book,
@@ -97,7 +77,7 @@ internal fun NarrationToolSheet(
                 },
             )
             NarrationSwitchRow(
-                shape = splicedItemShape(1, toggleCount),
+                shape = splicedItemShape(1, 2),
                 cardBg = cardBg,
                 icon = XmIcons.Filled.SkipNext,
                 tone = SettingsTone.Neutral,
@@ -107,61 +87,21 @@ internal fun NarrationToolSheet(
                     bookManager.updateReaderSettings { it.copy(ttsAutoNextChapter = checked) }
                 },
             )
-            if (aiConfigured) {
-                val multiRoleEnabled = aiConfig?.multiRoleEnabled == true
-                NarrationSwitchRow(
-                    shape = splicedItemShape(2, toggleCount),
-                    cardBg = cardBg,
-                    icon = XmIcons.Outlined.RecordVoiceOver,
-                    tone = SettingsTone.Listen,
-                    title = stringResource(R.string.ai_multi_role_title),
-                    supporting = stringResource(R.string.ai_multi_role_hint),
-                    checked = multiRoleEnabled,
-                    onCheckedChange = { checked ->
-                        bookManager.aiSettings?.update { it.copy(multiRoleEnabled = checked) }
-                        readAloud.refreshMultiRoleBindings(requeue = true)
-                    },
-                )
-            }
         }
 
-        val entryCount = if (aiConfigured) 3 else 2
-        var entryIdx = 0
-        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-            NarrationEntryRow(
-                shape = splicedItemShape(entryIdx++, entryCount),
-                cardBg = cardBg,
-                icon = XmIcons.Outlined.Headphones,
-                tone = SettingsTone.Listen,
-                title = stringResource(R.string.book_tts_settings_title),
-                supporting = ttsSummary,
-                onClick = onVoices,
-            )
-            if (aiConfigured && onCast != null) {
-                NarrationEntryRow(
-                    shape = splicedItemShape(entryIdx++, entryCount),
-                    cardBg = cardBg,
-                    icon = XmIcons.Outlined.RecordVoiceOver,
-                    tone = SettingsTone.Amber,
-                    title = stringResource(R.string.ai_cast_title),
-                    supporting = voicePoolSummaryText(pool),
-                    onClick = onCast,
-                )
-            }
-            NarrationEntryRow(
-                shape = splicedItemShape(entryIdx, entryCount),
-                cardBg = cardBg,
-                icon = XmIcons.Outlined.AutoAwesome,
-                tone = SettingsTone.Book,
-                title = stringResource(R.string.purify_title),
-                supporting = stringResource(
-                    R.string.purify_summary,
-                    purification.rules.count { it.isEnabled },
-                    purification.rules.size,
-                ),
-                onClick = onPurify,
-            )
-        }
+        NarrationEntryRow(
+            shape = splicedItemShape(0, 1),
+            cardBg = cardBg,
+            icon = XmIcons.Outlined.AutoAwesome,
+            tone = SettingsTone.Book,
+            title = stringResource(R.string.purify_title),
+            supporting = stringResource(
+                R.string.purify_summary,
+                purification.rules.count { it.isEnabled },
+                purification.rules.size,
+            ),
+            onClick = onPurify,
+        )
     }
 }
 
@@ -172,7 +112,6 @@ private fun NarrationSwitchRow(
     icon: ImageVector,
     tone: SettingsTone,
     title: String,
-    supporting: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -192,25 +131,15 @@ private fun NarrationSwitchRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SettingsToneBadge(icon = icon, tone = tone)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!supporting.isNullOrBlank()) {
-                    Text(
-                        text = supporting,
-                        fontSize = 12.5.sp,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             XmSwitch(checked = checked, onCheckedChange = null)
         }
     }

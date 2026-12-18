@@ -228,6 +228,7 @@ internal fun BookTtsManagerSheet(
     var showAddSheet by remember { mutableStateOf(false) }
     var showOverflow by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var onHttpTab by remember { mutableStateOf(true) }
 
     FloatingSheet(
         onDismiss = onDismiss,
@@ -237,40 +238,42 @@ internal fun BookTtsManagerSheet(
             title = stringResource(R.string.book_tts_settings_title),
             onDismiss = dismiss,
             action = {
-                IconButton(onClick = { showAddSheet = true }) {
-                    Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
-                }
-                if (httpSources.isNotEmpty()) {
-                    Box {
-                        IconButton(onClick = { showOverflow = true }) {
-                            Icon(XmIcons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.book_tts_http_more))
-                        }
-                        XmMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-                            XmMenuItem(
-                                text = stringResource(R.string.book_tts_http_export_all),
-                                icon = XmIcons.Outlined.ContentPaste,
-                                index = 0,
-                                count = 2,
-                                onClick = {
-                                    showOverflow = false
-                                    val json = bookManager.httpTtsStore.exportJson(httpSources)
-                                    val cm = context.getSystemService(ClipboardManager::class.java)
-                                    cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", json))
-                                    scope.launch {
-                                        snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
-                                    }
-                                },
-                            )
-                            XmMenuItem(
-                                text = stringResource(R.string.book_tts_http_clear_all),
-                                icon = XmIcons.Outlined.Delete,
-                                index = 1,
-                                count = 2,
-                                onClick = {
-                                    showOverflow = false
-                                    showClearConfirm = true
-                                },
-                            )
+                if (onHttpTab) {
+                    IconButton(onClick = { showAddSheet = true }) {
+                        Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
+                    }
+                    if (httpSources.isNotEmpty()) {
+                        Box {
+                            IconButton(onClick = { showOverflow = true }) {
+                                Icon(XmIcons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.book_tts_http_more))
+                            }
+                            XmMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
+                                XmMenuItem(
+                                    text = stringResource(R.string.book_tts_http_export_all),
+                                    icon = XmIcons.Outlined.ContentPaste,
+                                    index = 0,
+                                    count = 2,
+                                    onClick = {
+                                        showOverflow = false
+                                        val json = bookManager.httpTtsStore.exportJson(httpSources)
+                                        val cm = context.getSystemService(ClipboardManager::class.java)
+                                        cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", json))
+                                        scope.launch {
+                                            snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
+                                        }
+                                    },
+                                )
+                                XmMenuItem(
+                                    text = stringResource(R.string.book_tts_http_clear_all),
+                                    icon = XmIcons.Outlined.Delete,
+                                    index = 1,
+                                    count = 2,
+                                    onClick = {
+                                        showOverflow = false
+                                        showClearConfirm = true
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -284,6 +287,7 @@ internal fun BookTtsManagerSheet(
             onDismissAddSheet = { showAddSheet = false },
             onRequestAddSheet = { showAddSheet = true },
             inSheet = true,
+            onSheetTabChanged = { onHttpTab = it == 0 },
         )
     }
 
@@ -313,9 +317,12 @@ private fun BookTtsManagerBody(
     inSheet: Boolean,
     batch: BatchSelection<Long>? = null,
     search: MutableState<String>? = null,
+    onSheetTabChanged: ((Int) -> Unit)? = null,
 ) {
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
+    val aiConfig = bookManager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
+    val showMultiRoleTab = inSheet && aiConfig?.isConfigured == true
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = LocalAppSnackbar.current
@@ -326,9 +333,17 @@ private fun BookTtsManagerBody(
     val animated = rememberAnimationsEnabled()
     val tabMotion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
+    val initialTab = when {
+        showMultiRoleTab && aiConfig?.multiRoleEnabled == true -> 2
+        settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty() -> 0
+        else -> 1
+    }
     val sheetPager = rememberPagerState(
-        initialPage = if (settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty()) 0 else 1,
-    ) { 2 }
+        initialPage = initialTab,
+    ) { if (showMultiRoleTab) 3 else 2 }
+    LaunchedEffect(sheetPager.currentPage, onSheetTabChanged) {
+        onSheetTabChanged?.invoke(sheetPager.currentPage)
+    }
     val httpListState = rememberLazyListState()
 
     var systemEngines by remember { mutableStateOf<List<SystemTtsEngineInfo>>(emptyList()) }
@@ -578,15 +593,20 @@ private fun BookTtsManagerBody(
         ) {
             SlidingPagerTabs(
                 pager = sheetPager,
-                labels = listOf(
-                    if (httpSources.isNotEmpty()) stringResource(R.string.book_tts_http_section_count, httpSources.size)
-                    else stringResource(R.string.narration_network_voice),
-                    stringResource(R.string.book_tts_engine_system),
-                ),
+                labels = buildList {
+                    add(
+                        if (httpSources.isNotEmpty()) stringResource(R.string.book_tts_http_section_count, httpSources.size)
+                        else stringResource(R.string.narration_network_voice),
+                    )
+                    add(stringResource(R.string.book_tts_engine_system))
+                    if (showMultiRoleTab) {
+                        add(stringResource(R.string.ai_multi_role_badge))
+                    }
+                },
             )
-            // Both engines share one viewport. A lazy page entering or leaving composition must
+            // All tabs share one viewport. A lazy page entering or leaving composition must
             // not change the sheet anchor. The parent still constrains height above the keyboard.
-            val viewport = if (httpSources.size >= 5) 440.dp else 320.dp
+            val viewport = if (showMultiRoleTab || httpSources.size >= 5) 440.dp else 320.dp
             SettlingPager(
                 state = sheetPager,
                 modifier = Modifier.fillMaxWidth().height(viewport),
@@ -692,7 +712,7 @@ private fun BookTtsManagerBody(
                             }
                         }
                     }
-                } else {
+                } else if (page == 1) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -700,6 +720,11 @@ private fun BookTtsManagerBody(
                     ) {
                         systemGroupContent()
                     }
+                } else {
+                    MultiRoleSheetTabContent(
+                        bookManager = bookManager,
+                        readAloud = readAloud,
+                    )
                 }
             }
         }
