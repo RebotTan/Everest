@@ -596,6 +596,7 @@ class BookReadAloudController(
         val snapshotUtterances = utterances.toList()
         val targetBookKey = bookKey
         val targetBookName = book.name
+        val targetBookIntro = book.intro
         val emotions = availableEmotionNames()
 
         _state.value = _state.value.copy(
@@ -621,7 +622,7 @@ class BookReadAloudController(
                     minOf(safeStart + MultiRoleAssigner.FirstWindowSize - 1, snapshotUtterances.lastIndex)
                 }
                 val firstRange = safeStart..stage1End
-                runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, firstRange, emotions, totalDialogues)
+                runRoleWindow(client, targetBookKey, targetBookName, targetBookIntro, hash, snapshotUtterances, firstRange, emotions, totalDialogues)
                     .onSuccess { if (it) anySucceeded = true }
                     .onFailure { lastError = it.message?.trim()?.take(80) }
                 readySignal.complete(Unit)
@@ -630,7 +631,7 @@ class BookReadAloudController(
                 val tailChunks = MultiRoleAssigner.buildLargeChunks(snapshotUtterances, stage1End + 1, snapshotUtterances.lastIndex)
                 for (chunkRange in tailChunks) {
                     if (!isActive || activeChapterHash != hash) break
-                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, chunkRange, emotions, totalDialogues)
+                    runRoleWindow(client, targetBookKey, targetBookName, targetBookIntro, hash, snapshotUtterances, chunkRange, emotions, totalDialogues)
                         .onSuccess { if (it) anySucceeded = true }
                         .onFailure { lastError = it.message?.trim()?.take(80) }
                 }
@@ -640,7 +641,7 @@ class BookReadAloudController(
                     val headChunks = MultiRoleAssigner.buildLargeChunks(snapshotUtterances, 0, safeStart - 1)
                     for (chunkRange in headChunks) {
                         if (!isActive || activeChapterHash != hash) break
-                        runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, chunkRange, emotions, totalDialogues)
+                        runRoleWindow(client, targetBookKey, targetBookName, targetBookIntro, hash, snapshotUtterances, chunkRange, emotions, totalDialogues)
                             .onSuccess { if (it) anySucceeded = true }
                             .onFailure { lastError = it.message?.trim()?.take(80) }
                     }
@@ -689,6 +690,7 @@ class BookReadAloudController(
         client: io.github.marckuku.listentime.core.ai.LlmClient,
         targetBookKey: String,
         targetBookName: String,
+        targetBookIntro: String?,
         hash: String,
         snapshotUtterances: List<ReadAloudUtterance>,
         range: IntRange,
@@ -705,6 +707,7 @@ class BookReadAloudController(
         val result = MultiRoleAssigner.assignWindow(
             client = client,
             bookName = targetBookName,
+            bookIntro = targetBookIntro,
             utterances = snapshotUtterances,
             range = range,
             existingCast = cast,

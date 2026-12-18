@@ -1432,6 +1432,11 @@
     <string name="ai_asr_refine_now_hint">整段发送，结合简介与词表逐句精修并保留时间戳</string>
     <string name="ai_asr_glossary_found">发现 %1$d 处词条纠错</string>
     <string name="ai_asr_glossary_add_all">加入词表</string>
+    <string name="ai_glossary_extract_action">从专辑提取</string>
+    <string name="ai_glossary_extracting">提取中</string>
+    <string name="ai_glossary_extract_done">已提取 %1$d 条角色词条</string>
+    <string name="ai_glossary_extract_empty">专辑简介中未发现新词条</string>
+    <string name="ai_glossary_extract_failed">提取失败：%1$s</string>
     <string name="ai_purify_feature_title">小说智能净化</string>
     <string name="ai_purify_feature_hint">在选文与净化面板生成通用规则</string>
     <string name="ai_purify_generalize">转通用规则</string>

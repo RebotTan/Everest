@@ -87,7 +87,7 @@ object TranscriptRefiner {
         val user = buildString {
             if (albumTitle.isNotBlank()) appendLine("专辑：$albumTitle") // ui-text: data
             if (episodeTitle.isNotBlank()) appendLine("本集：$episodeTitle") // ui-text: data
-            val intro = albumIntro?.trim()?.take(600).orEmpty()
+            val intro = AlbumGlossaryExtractor.stripHtml(albumIntro).take(600)
             if (intro.isNotEmpty()) appendLine("专辑简介：$intro") // ui-text: data
             if (glossary.isNotEmpty()) {
                 val terms = glossary.take(80).joinToString("、") { entry -> // ui-text: data
@@ -126,10 +126,11 @@ object TranscriptRefiner {
         ).getOrElse { return Result.failure(it) }
 
         val root = JsonExtractors.parseObject(raw)
-            ?: return Result.failure(IllegalStateException("Invalid refine JSON"))
-        val (cues, changedCount) = parseAlignedCues(root["items"] as? JsonArray, batchCues)
-            ?: return Result.failure(IllegalStateException("Empty refined items"))
-        val suggestions = parseSuggestions(root["glossary"] as? JsonArray, glossary)
+        val (cues, changedCount) = when {
+            root != null -> parseAlignedCuesFromObject(root, batchCues)
+            else -> JsonExtractors.parseArray(raw)?.let { parseAlignedCues(it, batchCues) }
+        } ?: return Result.failure(IllegalStateException("Empty refined items"))
+        val suggestions = parseSuggestions(root?.get("glossary") as? JsonArray, glossary)
         return Result.success(
             WindowRefineResult(
                 cues = cues,
@@ -140,6 +141,55 @@ object TranscriptRefiner {
         )
     }
 
+    private fun parseAlignedCuesFromObject(
+        root: JsonObject,
+        batchCues: List<TranscriptCue>,
+    ): Pair<List<TranscriptCue>, Int>? {
+        val preferredKeys = listOf("items", "segments", "lines", "cues", "data", "result", "transcript")
+        for (key in preferredKeys) {
+            val elem = root[key] ?: continue
+            when (elem) {
+                is JsonArray -> parseAlignedCues(elem, batchCues)?.let { return it }
+                is JsonObject -> parseAlignedCuesFromMap(elem, batchCues)?.let { return it }
+                else -> Unit
+            }
+        }
+        // Fallback: first non-glossary array or map inside the JSON object.
+        for ((key, value) in root) {
+            if (key.equals("glossary", ignoreCase = true)) continue
+            when (value) {
+                is JsonArray -> parseAlignedCues(value, batchCues)?.let { return it }
+                is JsonObject -> parseAlignedCuesFromMap(value, batchCues)?.let { return it }
+                else -> Unit
+            }
+        }
+        return parseAlignedCuesFromMap(root, batchCues)
+    }
+
+    private fun parseAlignedCuesFromMap(
+        map: JsonObject,
+        batchCues: List<TranscriptCue>,
+    ): Pair<List<TranscriptCue>, Int>? {
+        val byIndex = HashMap<Int, Pair<String, String?>>()
+        for ((rawKey, value) in map) {
+            val idx = parseIndexToken(rawKey) ?: continue
+            if (idx !in batchCues.indices) continue
+            when (value) {
+                is JsonPrimitive -> {
+                    val text = value.contentOrNull?.trim().orEmpty()
+                    if (text.isNotEmpty()) byIndex[idx] = text to null
+                }
+                is JsonObject -> {
+                    val text = extractItemText(value)
+                    if (text.isNotEmpty()) byIndex[idx] = text to extractItemSpeaker(value)
+                }
+                else -> Unit
+            }
+        }
+        if (byIndex.isEmpty()) return null
+        return materializeAligned(byIndex, batchCues)
+    }
+
     internal fun parseAlignedCues(
         items: JsonArray?,
         batchCues: List<TranscriptCue>,
@@ -148,29 +198,67 @@ object TranscriptRefiner {
         val byIndex = HashMap<Int, Pair<String, String?>>(items.size)
         var positional = 0
         for (elem in items) {
-            val obj = elem as? JsonObject ?: continue
-            val text = (obj["text"] as? JsonPrimitive)?.contentOrNull?.trim()
-                ?: (obj["t"] as? JsonPrimitive)?.contentOrNull?.trim()
-                ?: ""
-            if (text.isEmpty()) continue
-            val idx = (obj["index"] as? JsonPrimitive)?.intOrNull
-                ?: (obj["i"] as? JsonPrimitive)?.intOrNull
-                ?: (obj["id"] as? JsonPrimitive)?.intOrNull
-                ?: (obj["from"] as? JsonPrimitive)?.intOrNull
-                ?: positional
-            positional = idx + 1
-            if (idx !in batchCues.indices) continue
-            val speakerPrim = (obj["speaker"] ?: obj["s"]) as? JsonPrimitive
-            val speaker = if (speakerPrim == null || speakerPrim is JsonNull) {
-                null
-            } else {
-                speakerPrim.contentOrNull?.trim()
-                    ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" && it != "叙述" } // ui-text: data
-                    ?.take(16)
+            when (elem) {
+                is JsonPrimitive -> {
+                    val text = elem.contentOrNull?.trim().orEmpty()
+                    if (text.isNotEmpty() && positional in batchCues.indices) {
+                        byIndex[positional] = text to null
+                    }
+                    positional++
+                }
+                is JsonObject -> {
+                    val text = extractItemText(elem)
+                    if (text.isEmpty()) {
+                        positional++
+                        continue
+                    }
+                    val idx = extractItemIndex(elem) ?: positional
+                    positional = idx + 1
+                    if (idx !in batchCues.indices) continue
+                    byIndex[idx] = text to extractItemSpeaker(elem)
+                }
+                else -> positional++
             }
-            byIndex[idx] = text to speaker
         }
         if (byIndex.isEmpty()) return null
+        return materializeAligned(byIndex, batchCues)
+    }
+
+    private fun extractItemText(obj: JsonObject): String =
+        (obj["text"] as? JsonPrimitive)?.contentOrNull?.trim()
+            ?: (obj["t"] as? JsonPrimitive)?.contentOrNull?.trim()
+            ?: (obj["content"] as? JsonPrimitive)?.contentOrNull?.trim()
+            ?: (obj["refined"] as? JsonPrimitive)?.contentOrNull?.trim()
+            ?: (obj["sentence"] as? JsonPrimitive)?.contentOrNull?.trim()
+            ?: ""
+
+    private fun extractItemIndex(obj: JsonObject): Int? {
+        for (key in listOf("index", "i", "id", "from", "idx")) {
+            val prim = obj[key] as? JsonPrimitive ?: continue
+            prim.intOrNull?.let { return it }
+            parseIndexToken(prim.contentOrNull)?.let { return it }
+        }
+        return null
+    }
+
+    private fun parseIndexToken(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        val clean = raw.trim().removePrefix("[").removeSuffix("]").trim()
+        return clean.toIntOrNull()
+    }
+
+    private fun extractItemSpeaker(obj: JsonObject): String? {
+        val speakerPrim = (obj["speaker"] ?: obj["s"] ?: obj["role"]) as? JsonPrimitive
+        if (speakerPrim == null || speakerPrim is JsonNull) return null
+        return speakerPrim.contentOrNull?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" && it != "叙述" } // ui-text: data
+            ?.take(16)
+    }
+
+    private fun materializeAligned(
+        byIndex: Map<Int, Pair<String, String?>>,
+        batchCues: List<TranscriptCue>,
+    ): Pair<List<TranscriptCue>, Int> {
         var changed = 0
         val out = batchCues.mapIndexed { idx, original ->
             val refined = byIndex[idx]

@@ -57,6 +57,8 @@ object MultiRoleAssigner {
     }
 
     private val SpeechVerbSuffix = Regex("""([说道路问笑喝喊答喃低冷轻沉惊怒叹叫回哼骂斥劝催插接口道])""") // ui-text: data
+    private val HtmlTagRegex = Regex("""<[^>]+>""")
+    private val WhitespaceRegex = Regex("""\s+""")
 
     /**
      * Fast local rule fallback when the LLM has not returned yet or is offline.
@@ -98,6 +100,7 @@ object MultiRoleAssigner {
     suspend fun assignWindow(
         client: LlmClient,
         bookName: String,
+        bookIntro: String? = null,
         utterances: List<ReadAloudUtterance>,
         range: IntRange,
         existingCast: BookCast,
@@ -134,6 +137,8 @@ object MultiRoleAssigner {
 
         val user = buildString {
             if (bookName.isNotBlank()) appendLine("书名：$bookName") // ui-text: data
+            val cleanIntro = bookIntro?.replace(HtmlTagRegex, " ")?.replace(WhitespaceRegex, " ")?.trim()?.take(600).orEmpty()
+            if (cleanIntro.isNotEmpty()) appendLine("书籍简介：$cleanIntro") // ui-text: data
             if (existingCast.characters.isNotEmpty()) {
                 val roster = existingCast.characters.take(60).joinToString("、") { c -> // ui-text: data
                     val g = when (c.gender) {

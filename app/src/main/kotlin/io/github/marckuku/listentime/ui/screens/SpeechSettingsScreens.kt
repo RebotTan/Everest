@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.XmApplication
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.speech.AlbumGlossary
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
@@ -430,6 +431,9 @@ internal fun SpeechGlossariesPage(
             scrollable = true,
         ) { dismiss ->
             FloatingSheetHeader(title = title, onDismiss = dismiss)
+            val context = LocalContext.current
+            val app = context.applicationContext as? XmApplication
+            val aiReady = speech.aiSettings?.config?.collectAsStateWithLifecycle()?.value?.isConfigured == true && speech.aiClient != null
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -440,6 +444,17 @@ internal fun SpeechGlossariesPage(
                     albumTitle = selectedAlbum.albumTitle,
                     entries = selectedAlbum.entries,
                     store = speech.glossaries,
+                    onExtractFromAlbum = if (aiReady && selectedAlbum.albumId.isNotBlank()) ({
+                        val richHtml = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { app?.album?.introduction(selectedAlbum.albumId, app.accounts.primaryCredentials()) }.getOrNull()
+                        }
+                        speech.extractGlossaryFromAlbum(
+                            albumId = selectedAlbum.albumId,
+                            albumTitle = selectedAlbum.albumTitle,
+                            albumIntro = null,
+                            richIntroHtml = richHtml,
+                        )
+                    }) else null,
                     modifier = Modifier.padding(16.dp),
                 )
             }

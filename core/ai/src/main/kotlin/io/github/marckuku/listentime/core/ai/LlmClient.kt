@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit
 data class LlmMessage(
     val role: String,
     val content: String,
+    val imageUrls: List<String> = emptyList(),
 )
 
 /**
@@ -74,7 +75,7 @@ class OpenAiCompatClient(
         try {
             when (cfg.provider) {
                 AiProviderType.OpenAI -> executeOpenAiChatWithFallback(cfg, messages, jsonMode, maxTokens, temperature)
-                AiProviderType.Anthropic -> executeAnthropicChat(cfg, messages, maxTokens, temperature)
+                AiProviderType.Anthropic -> executeAnthropicChatWithFallback(cfg, messages, maxTokens, temperature)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -138,20 +139,22 @@ class OpenAiCompatClient(
         maxTokens: Int?,
         temperature: Double?,
     ): Result<String> {
+        val hasImages = messages.any { it.imageUrls.isNotEmpty() }
         val first = executeOpenAiChat(cfg, messages, jsonMode, maxTokens, useMaxCompletionTokens = false, temperature = temperature)
         if (first.isSuccess) return first
         val err = first.exceptionOrNull() as? HttpStatusException ?: return first
-        if (err.code != 400) return first
+        if (err.code != 400 && err.code != 422) return first
 
         val msg = err.message.orEmpty().lowercase()
         val wantsMaxCompletion = "max_completion_tokens" in msg
         val rejectsTemp = "temperature" in msg
-        val canRetry = jsonMode || wantsMaxCompletion || (rejectsTemp && temperature != null)
+        val canRetry = jsonMode || hasImages || wantsMaxCompletion || (rejectsTemp && temperature != null)
         if (!canRetry) return first
 
+        val fallbackMessages = if (hasImages) messages.map { it.copy(imageUrls = emptyList()) } else messages
         return executeOpenAiChat(
             cfg = cfg,
-            messages = messages,
+            messages = fallbackMessages,
             jsonMode = false,
             maxTokens = maxTokens,
             useMaxCompletionTokens = wantsMaxCompletion,
@@ -189,7 +192,34 @@ class OpenAiCompatClient(
                         add(
                             buildJsonObject {
                                 put("role", m.role)
-                                put("content", m.content)
+                                if (m.imageUrls.isEmpty()) {
+                                    put("content", m.content)
+                                } else {
+                                    put(
+                                        "content",
+                                        buildJsonArray {
+                                            if (m.content.isNotBlank()) {
+                                                add(
+                                                    buildJsonObject {
+                                                        put("type", "text")
+                                                        put("text", m.content)
+                                                    },
+                                                )
+                                            }
+                                            for (imgUrl in m.imageUrls) {
+                                                add(
+                                                    buildJsonObject {
+                                                        put("type", "image_url")
+                                                        put(
+                                                            "image_url",
+                                                            buildJsonObject { put("url", imgUrl) },
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
                             },
                         )
                     }
@@ -209,7 +239,7 @@ class OpenAiCompatClient(
                 return Result.failure(HttpStatusException(resp.code, extractErrorMessage(body) ?: "HTTP ${resp.code}"))
             }
             val content = parseOpenAiResponseText(body)
-                ?: return Result.failure(IOException("Empty model response"))
+                ?: return Result.failure(IOException(describeEmptyOpenAiResponse(body)))
             return Result.success(content)
         }
     }
@@ -217,6 +247,25 @@ class OpenAiCompatClient(
     // -------------------------------------------------------------------------
     // Anthropic Messages API protocol
     // -------------------------------------------------------------------------
+
+    private fun executeAnthropicChatWithFallback(
+        cfg: AiConfig,
+        messages: List<LlmMessage>,
+        maxTokens: Int?,
+        temperature: Double?,
+    ): Result<String> {
+        val hasImages = messages.any { it.imageUrls.isNotEmpty() }
+        val first = executeAnthropicChat(cfg, messages, maxTokens, temperature)
+        if (first.isSuccess || !hasImages) return first
+        val err = first.exceptionOrNull() as? HttpStatusException ?: return first
+        if (err.code != 400 && err.code != 422) return first
+        return executeAnthropicChat(
+            cfg = cfg,
+            messages = messages.map { it.copy(imageUrls = emptyList()) },
+            maxTokens = maxTokens,
+            temperature = temperature,
+        )
+    }
 
     private fun executeAnthropicChat(
         cfg: AiConfig,
@@ -243,7 +292,7 @@ class OpenAiCompatClient(
                 return Result.failure(HttpStatusException(resp.code, extractErrorMessage(body) ?: "HTTP ${resp.code}"))
             }
             val content = parseAnthropicResponseText(body)
-                ?: return Result.failure(IOException("Empty model response"))
+                ?: return Result.failure(IOException(describeEmptyAnthropicResponse(body)))
             return Result.success(content)
         }
     }
@@ -330,7 +379,7 @@ class OpenAiCompatClient(
                 .filterNot { it.role.equals("system", ignoreCase = true) }
                 .map { m ->
                     val role = if (m.role.equals("assistant", ignoreCase = true)) "assistant" else "user"
-                    LlmMessage(role = role, content = m.content)
+                    LlmMessage(role = role, content = m.content, imageUrls = m.imageUrls)
                 }
                 .ifEmpty { listOf(LlmMessage("user", "OK")) }
 
@@ -350,7 +399,37 @@ class OpenAiCompatClient(
                             add(
                                 buildJsonObject {
                                     put("role", m.role)
-                                    put("content", m.content)
+                                    if (m.imageUrls.isEmpty()) {
+                                        put("content", m.content)
+                                    } else {
+                                        put(
+                                            "content",
+                                            buildJsonArray {
+                                                if (m.content.isNotBlank()) {
+                                                    add(
+                                                        buildJsonObject {
+                                                            put("type", "text")
+                                                            put("text", m.content)
+                                                        },
+                                                    )
+                                                }
+                                                for (imgUrl in m.imageUrls) {
+                                                    add(
+                                                        buildJsonObject {
+                                                            put("type", "image")
+                                                            put(
+                                                                "source",
+                                                                buildJsonObject {
+                                                                    put("type", "url")
+                                                                    put("url", imgUrl)
+                                                                },
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
                                 },
                             )
                         }
@@ -386,6 +465,24 @@ class OpenAiCompatClient(
             val msg = first?.get("message") as? JsonObject
             return extractOpenAiContent(msg?.get("content"))
                 ?: extractOpenAiContent(msg?.get("reasoning_content"))
+        }
+
+        private fun describeEmptyOpenAiResponse(body: String): String {
+            val root = runCatching { parser.parseToJsonElement(body).jsonObject }.getOrNull()
+                ?: return "Empty model response"
+            val errObj = root["error"] as? JsonObject
+            val errMsg = errObj?.get("message")?.jsonPrimitive?.contentOrNull?.take(80)
+            if (!errMsg.isNullOrBlank()) return errMsg
+            val first = (root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
+            val finishReason = first?.get("finish_reason")?.jsonPrimitive?.contentOrNull
+            return if (!finishReason.isNullOrBlank()) "Empty model response ($finishReason)" else "Empty model response"
+        }
+
+        private fun describeEmptyAnthropicResponse(body: String): String {
+            val root = runCatching { parser.parseToJsonElement(body).jsonObject }.getOrNull()
+                ?: return "Empty model response"
+            val stopReason = root["stop_reason"]?.jsonPrimitive?.contentOrNull
+            return if (!stopReason.isNullOrBlank()) "Empty model response ($stopReason)" else "Empty model response"
         }
 
         fun parseAnthropicResponseText(body: String): String? {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,16 +37,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
+import io.github.marckuku.listentime.XmApplication
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.designsystem.XmSheet
@@ -61,11 +65,15 @@ import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsCard
 import io.github.marckuku.listentime.ui.components.SettingsDivider
+import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.ui.components.SheetHeader
 import io.github.marckuku.listentime.ui.components.SheetPresets
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.icons.XmIcons
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Top-right settings sheet for the transcript page: manages the current album's character/term glossary
@@ -131,6 +139,7 @@ internal fun PlayerTranscriptSettingsSheet(
             onDismiss = dismiss,
         )
 
+            val app = context.applicationContext as? XmApplication
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -141,6 +150,17 @@ internal fun PlayerTranscriptSettingsSheet(
                     albumTitle = albumTitle,
                     entries = entries,
                     store = speech.glossaries,
+                    onExtractFromAlbum = if (aiReady && albumId.isNotBlank()) ({
+                        val richHtml = withContext(Dispatchers.IO) {
+                            runCatching { app?.album?.introduction(albumId, app.accounts.primaryCredentials()) }.getOrNull()
+                        }
+                        speech.extractGlossaryFromAlbum(
+                            albumId = albumId,
+                            albumTitle = albumTitle,
+                            albumIntro = albumIntro,
+                            richIntroHtml = richHtml,
+                        )
+                    }) else null,
                     modifier = Modifier.padding(16.dp),
                 )
             }
@@ -321,10 +341,15 @@ internal fun AlbumGlossaryEditor(
     albumTitle: String,
     entries: List<GlossaryEntry>,
     store: AlbumGlossaryStore,
+    onExtractFromAlbum: (suspend () -> Result<Int>)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     var input by remember(albumId) { mutableStateOf("") }
     var editingEntry by remember(albumId) { mutableStateOf<GlossaryEntry?>(null) }
+    var extracting by remember(albumId) { mutableStateOf(false) }
+    var extractNotice by remember(albumId) { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     fun submit() {
         if (input.isBlank()) return
@@ -336,13 +361,60 @@ internal fun AlbumGlossaryEditor(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 stringResource(R.string.transcript_glossary_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
+            if (onExtractFromAlbum != null) {
+                if (extracting) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = stringResource(R.string.ai_glossary_extracting),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    SettingsPillButton(
+                        label = stringResource(R.string.ai_glossary_extract_action),
+                        onClick = {
+                            if (extracting) return@SettingsPillButton
+                            extracting = true
+                            extractNotice = null
+                            scope.launch {
+                                val res = onExtractFromAlbum()
+                                extracting = false
+                                extractNotice = res.fold(
+                                    onSuccess = { added ->
+                                        val msg = if (added > 0) {
+                                            resources.getString(R.string.ai_glossary_extract_done, added)
+                                        } else {
+                                            resources.getString(R.string.ai_glossary_extract_empty)
+                                        }
+                                        msg to false
+                                    },
+                                    onFailure = { err ->
+                                        val detail = err.message?.trim()?.take(80).orEmpty().ifBlank { "error" }
+                                        resources.getString(R.string.ai_glossary_extract_failed, detail) to true
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+            }
             if (entries.isNotEmpty()) {
                 TextButton(
                     onClick = { store.clearAlbum(albumId) },
@@ -351,6 +423,14 @@ internal fun AlbumGlossaryEditor(
                     Text(stringResource(R.string.transcript_glossary_clear_album))
                 }
             }
+        }
+
+        extractNotice?.let { (message, isError) ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
         }
 
         Text(

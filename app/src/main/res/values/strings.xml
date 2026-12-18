@@ -1472,6 +1472,11 @@
     <string name="ai_asr_refine_now_hint">Send full transcript with intro and glossary while keeping timestamps</string>
     <string name="ai_asr_glossary_found">%1$d term fixes found</string>
     <string name="ai_asr_glossary_add_all">Add terms</string>
+    <string name="ai_glossary_extract_action">Extract</string>
+    <string name="ai_glossary_extracting">Extracting</string>
+    <string name="ai_glossary_extract_done">Extracted %1$d terms</string>
+    <string name="ai_glossary_extract_empty">No new terms found</string>
+    <string name="ai_glossary_extract_failed">Extract failed: %1$s</string>
     <string name="ai_purify_feature_title">Smart text cleanup</string>
     <string name="ai_purify_feature_hint">Generate reusable rules from selected text or chapters</string>
     <string name="ai_purify_generalize">Generalize</string>

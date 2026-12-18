@@ -433,6 +433,33 @@ class TranscriptManager(
         )
     }
 
+    /**
+     * Uses the configured LLM to extract character names, pronouns, and proper nouns from an album's intro & poster
+     * images, merging them into [glossaries]. Returns the number of newly added/updated entries.
+     */
+    suspend fun extractGlossaryFromAlbum(
+        albumId: String,
+        albumTitle: String,
+        albumIntro: String?,
+        richIntroHtml: String?,
+    ): Result<Int> {
+        val client = aiClient ?: return Result.failure(IllegalStateException("AI service is not configured"))
+        val cfg = aiSettings?.config?.value
+        if (cfg == null || !cfg.isConfigured) {
+            return Result.failure(IllegalStateException("AI service is not configured"))
+        }
+        val existing = glossaries.entriesFor(albumId)
+        val extracted = AlbumGlossaryExtractor.extractFromAlbum(
+            client = client,
+            albumTitle = albumTitle,
+            albumIntro = albumIntro,
+            richIntroHtml = richIntroHtml,
+            existing = existing,
+        ).getOrElse { return Result.failure(it) }
+        val changed = glossaries.mergeExtractedEntries(albumId, albumTitle, extracted)
+        return Result.success(changed)
+    }
+
     private fun cancelAllRefines() {
         synchronized(refineLock) {
             refineJobs.values.forEach { it.cancel() }
