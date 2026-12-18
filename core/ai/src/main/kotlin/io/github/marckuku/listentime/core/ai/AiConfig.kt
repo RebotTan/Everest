@@ -1,47 +1,49 @@
 package io.github.marckuku.listentime.core.ai
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import java.net.URI
 
 /**
- * Built-in OpenAI-compatible provider presets. No API keys or accounts are bundled.
+ * Wire protocol family for LLM API requests. Users supply their own API Base URL, key, and model.
  */
-@Serializable
-enum class AiProviderPreset(
-    val defaultBaseUrl: String,
-    val defaultModel: String,
-    val suggestedModels: List<String>,
-    val requiresApiKey: Boolean = true,
+@Serializable(with = AiProviderTypeSerializer::class)
+enum class AiProviderType(
+    val exampleBaseUrl: String,
+    val exampleModel: String,
 ) {
-    DeepSeek(
-        defaultBaseUrl = "https://api.deepseek.com/v1",
-        defaultModel = "deepseek-chat",
-        suggestedModels = listOf("deepseek-chat", "deepseek-reasoner"),
+    OpenAI(
+        exampleBaseUrl = "https://api.openai.com/v1",
+        exampleModel = "gpt-4o-mini",
     ),
-    Qwen(
-        defaultBaseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        defaultModel = "qwen-plus",
-        suggestedModels = listOf("qwen-plus", "qwen-turbo", "qwen-max"),
+    Anthropic(
+        exampleBaseUrl = "https://api.anthropic.com/v1",
+        exampleModel = "claude-sonnet-4-5",
     ),
-    SiliconFlow(
-        defaultBaseUrl = "https://api.siliconflow.cn/v1",
-        defaultModel = "Qwen/Qwen2.5-14B-Instruct",
-        suggestedModels = listOf("Qwen/Qwen2.5-14B-Instruct", "deepseek-ai/DeepSeek-V3"),
-    ),
-    Ollama(
-        defaultBaseUrl = "http://127.0.0.1:11434/v1",
-        defaultModel = "qwen2.5:7b",
-        suggestedModels = listOf("qwen2.5:7b", "qwen2.5:14b"),
-        requiresApiKey = false,
-    ),
-    Custom(
-        defaultBaseUrl = "",
-        defaultModel = "",
-        suggestedModels = emptyList(),
-    ),
-    ;
+}
 
-    val showsEditableBaseUrl: Boolean
-        get() = this == Ollama || this == Custom
+/** Lenient serializer so configs saved by earlier RC builds (DeepSeek/Qwen/etc.) migrate cleanly to [AiProviderType.OpenAI]. */
+internal object AiProviderTypeSerializer : KSerializer<AiProviderType> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("AiProviderType", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: AiProviderType) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): AiProviderType {
+        val raw = decoder.decodeString().trim()
+        return if (raw.equals("Anthropic", ignoreCase = true) || raw.equals("Claude", ignoreCase = true)) {
+            AiProviderType.Anthropic
+        } else {
+            AiProviderType.OpenAI
+        }
+    }
 }
 
 /**
@@ -49,42 +51,36 @@ enum class AiProviderPreset(
  */
 @Serializable
 data class AiConfig(
-    val provider: AiProviderPreset = AiProviderPreset.DeepSeek,
-    val baseUrl: String = AiProviderPreset.DeepSeek.defaultBaseUrl,
+    val provider: AiProviderType = AiProviderType.OpenAI,
+    val baseUrl: String = "",
     val apiKey: String = "",
-    val model: String = AiProviderPreset.DeepSeek.defaultModel,
+    val model: String = "",
     val smartPurifyEnabled: Boolean = true,
     val asrRefineAutoEnabled: Boolean = false,
     val multiRoleEnabled: Boolean = false,
     val lastTestLatencyMs: Long? = null,
 ) {
     val effectiveBaseUrl: String
-        get() = baseUrl.trim().trimEnd('/').ifEmpty { provider.defaultBaseUrl }
+        get() = baseUrl.trim().trimEnd('/')
 
     val effectiveModel: String
-        get() = model.trim().ifEmpty { provider.defaultModel }
+        get() = model.trim()
+
+    val isLocalEndpoint: Boolean
+        get() = isLocalUrl(effectiveBaseUrl)
+
+    val requiresApiKey: Boolean
+        get() = !isLocalEndpoint
 
     val isConfigured: Boolean
         get() = effectiveBaseUrl.isNotEmpty() &&
             effectiveModel.isNotEmpty() &&
-            (!provider.requiresApiKey || apiKey.trim().isNotEmpty())
+            (!requiresApiKey || apiKey.trim().isNotEmpty())
 
-    fun withProvider(next: AiProviderPreset): AiConfig {
+    fun withProvider(next: AiProviderType): AiConfig {
         if (next == provider) return this
-        val nextUrl = if (next == AiProviderPreset.Custom) {
-            if (provider.defaultBaseUrl == baseUrl) "" else baseUrl
-        } else {
-            next.defaultBaseUrl
-        }
-        val nextModel = if (next == AiProviderPreset.Custom) {
-            if (provider.defaultModel == model) "" else model
-        } else {
-            next.defaultModel
-        }
         return copy(
             provider = next,
-            baseUrl = nextUrl,
-            model = nextModel,
             lastTestLatencyMs = null,
         )
     }
@@ -95,6 +91,20 @@ data class AiConfig(
         return when {
             raw.length <= 8 -> "••••••••"
             else -> "${raw.take(6)}••••••••${raw.takeLast(4)}"
+        }
+    }
+
+    companion object {
+        internal fun isLocalUrl(url: String): Boolean {
+            if (url.isBlank()) return false
+            val host = runCatching { URI(url).host?.lowercase() }.getOrNull().orEmpty()
+            return host == "localhost" ||
+                host == "127.0.0.1" ||
+                host == "::1" ||
+                host == "10.0.2.2" ||
+                host.startsWith("192.168.") ||
+                host.startsWith("10.") ||
+                host.endsWith(".local")
         }
     }
 }

@@ -3,7 +3,6 @@ package io.github.marckuku.listentime.ui.screens
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -42,7 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.ai.AiConfig
-import io.github.marckuku.listentime.core.ai.AiProviderPreset
+import io.github.marckuku.listentime.core.ai.AiProviderType
 import io.github.marckuku.listentime.core.ai.AiSettingsStore
 import io.github.marckuku.listentime.core.ai.LlmClient
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
@@ -64,12 +63,9 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
 @StringRes
-internal fun AiProviderPreset.labelRes(): Int = when (this) {
-    AiProviderPreset.DeepSeek -> R.string.ai_provider_deepseek
-    AiProviderPreset.Qwen -> R.string.ai_provider_qwen
-    AiProviderPreset.SiliconFlow -> R.string.ai_provider_siliconflow
-    AiProviderPreset.Ollama -> R.string.ai_provider_ollama
-    AiProviderPreset.Custom -> R.string.ai_provider_custom
+internal fun AiProviderType.labelRes(): Int = when (this) {
+    AiProviderType.OpenAI -> R.string.ai_provider_openai
+    AiProviderType.Anthropic -> R.string.ai_provider_anthropic
 }
 
 @Composable
@@ -106,7 +102,7 @@ internal fun AiSettingsPage(
     var testError by remember { mutableStateOf<String?>(null) }
 
     val connSupporting = when {
-        !config.isConfigured -> stringResource(R.string.ai_status_need_key)
+        !config.isConfigured -> stringResource(R.string.ai_status_incomplete)
         testing -> stringResource(R.string.ai_status_testing)
         testError != null -> stringResource(R.string.ai_status_failed)
         config.lastTestLatencyMs != null -> stringResource(R.string.ai_status_connected, config.lastTestLatencyMs ?: 0L)
@@ -127,18 +123,16 @@ internal fun AiSettingsPage(
                         onClick = { showProviderDialog = true },
                     )
                 }
-                if (config.provider.showsEditableBaseUrl) {
-                    item { shape ->
-                        SplicedSettingsRow(
-                            shape = shape,
-                            title = stringResource(R.string.ai_base_url_title),
-                            icon = XmIcons.Outlined.Link,
-                            tone = SettingsTone.Neutral,
-                            supporting = config.effectiveBaseUrl.ifBlank { stringResource(R.string.ai_field_unset) },
-                            showChevron = true,
-                            onClick = { showUrlDialog = true },
-                        )
-                    }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.ai_base_url_title),
+                        icon = XmIcons.Outlined.Link,
+                        tone = SettingsTone.Neutral,
+                        supporting = config.effectiveBaseUrl.ifBlank { stringResource(R.string.ai_field_unset) },
+                        showChevron = true,
+                        onClick = { showUrlDialog = true },
+                    )
                 }
                 item { shape ->
                     SplicedSettingsRow(
@@ -148,7 +142,7 @@ internal fun AiSettingsPage(
                         tone = SettingsTone.Amber,
                         supporting = config.maskedKey().ifBlank {
                             stringResource(
-                                if (config.provider.requiresApiKey) R.string.ai_field_unset else R.string.ai_api_key_optional,
+                                if (config.requiresApiKey) R.string.ai_field_unset else R.string.ai_api_key_optional,
                             )
                         },
                         showChevron = true,
@@ -262,16 +256,16 @@ internal fun AiSettingsPage(
     if (showProviderDialog) {
         SettingsChoiceDialog(
             title = stringResource(R.string.ai_provider_title),
-            options = AiProviderPreset.entries.map { preset ->
+            options = AiProviderType.entries.map { type ->
                 SettingsChoiceOption(
-                    value = preset,
-                    label = stringResource(preset.labelRes()),
+                    value = type,
+                    label = stringResource(type.labelRes()),
                 )
             },
             selected = config.provider,
-            onSelect = { preset ->
+            onSelect = { type ->
                 testError = null
-                store.update { it.withProvider(preset) }
+                store.update { it.withProvider(type) }
                 showProviderDialog = false
             },
             onDismiss = { showProviderDialog = false },
@@ -282,7 +276,7 @@ internal fun AiSettingsPage(
         AiTextInputDialog(
             title = stringResource(R.string.ai_base_url_title),
             label = stringResource(R.string.ai_base_url_label),
-            placeholder = config.provider.defaultBaseUrl.ifBlank { "https://api.example.com/v1" },
+            placeholder = config.provider.exampleBaseUrl,
             initial = config.baseUrl,
             secret = false,
             onDismiss = { showUrlDialog = false },
@@ -395,14 +389,13 @@ private fun AiModelPickerSheet(
     var fetched by remember(config.provider, config.effectiveBaseUrl) { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
 
-    val allModels = remember(config.provider, fetched, input) {
-        val base = (fetched + config.provider.suggestedModels).distinct()
+    val visibleModels = remember(fetched, input) {
         val q = input.trim()
-        if (q.isEmpty() || base.any { it.equals(q, ignoreCase = true) }) {
-            base
+        if (q.isEmpty() || fetched.any { it.equals(q, ignoreCase = true) }) {
+            fetched
         } else {
-            val filtered = base.filter { it.contains(q, ignoreCase = true) }
-            if (filtered.isEmpty()) base else filtered
+            val filtered = fetched.filter { it.contains(q, ignoreCase = true) }
+            if (filtered.isEmpty()) fetched else filtered
         }
     }
 
@@ -420,6 +413,7 @@ private fun AiModelPickerSheet(
                     }
                 } else {
                     IconButton(
+                        enabled = config.effectiveBaseUrl.isNotBlank(),
                         onClick = {
                             loading = true
                             scope.launch {
@@ -451,7 +445,8 @@ private fun AiModelPickerSheet(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = stringResource(R.string.ai_model_input_placeholder),
+                label = stringResource(R.string.ai_model_input_placeholder),
+                placeholder = config.provider.exampleModel,
                 maxLines = 1,
                 imeAction = ImeAction.Done,
                 onImeAction = { if (input.isNotBlank()) onSelect(input) },
@@ -464,14 +459,14 @@ private fun AiModelPickerSheet(
             )
         }
 
-        if (allModels.isNotEmpty()) {
+        if (visibleModels.isNotEmpty()) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 320.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(allModels, key = { it }) { modelId ->
+                items(visibleModels, key = { it }) { modelId ->
                     val selected = modelId == config.effectiveModel
                     Surface(
                         modifier = Modifier
