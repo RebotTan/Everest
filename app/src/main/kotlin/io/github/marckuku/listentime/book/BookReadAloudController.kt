@@ -608,31 +608,42 @@ class BookReadAloudController(
             var anySucceeded = false
             var lastError: String? = null
             try {
-                // Stage 1: First window starting at current playback cursor.
-                val firstEnd = minOf(startIdx + MultiRoleAssigner.FirstWindowSize - 1, snapshotUtterances.lastIndex)
-                val firstRange = startIdx.coerceIn(0, snapshotUtterances.lastIndex)..firstEnd
-                runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, firstRange, emotions, allDialogueIndices.size)
+                val safeStart = startIdx.coerceIn(0, snapshotUtterances.lastIndex)
+                val remainingCount = snapshotUtterances.size - safeStart
+                val totalDialogues = allDialogueIndices.size
+                // Non-uniform hierarchical strategy:
+                // - Short chapters finish in one single request.
+                // - Normal/long chapters use a small fast first window (25 utterances) for early multi-role payoff,
+                //   then process the entire remainder (and any earlier backfill) in large whole-chapter chunks (up to 220).
+                val stage1End = if (remainingCount <= MultiRoleAssigner.SingleShotMaxUtterances || totalDialogues <= 20) {
+                    snapshotUtterances.lastIndex
+                } else {
+                    minOf(safeStart + MultiRoleAssigner.FirstWindowSize - 1, snapshotUtterances.lastIndex)
+                }
+                val firstRange = safeStart..stage1End
+                runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, firstRange, emotions, totalDialogues)
                     .onSuccess { if (it) anySucceeded = true }
                     .onFailure { lastError = it.message?.trim()?.take(80) }
                 readySignal.complete(Unit)
 
-                // Stage 2: Remaining windows in chapter order.
-                var cursor = firstEnd + 1
-                while (cursor <= snapshotUtterances.lastIndex && isActive && activeChapterHash == hash) {
-                    val end = minOf(cursor + MultiRoleAssigner.ChunkWindowSize - 1, snapshotUtterances.lastIndex)
-                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, cursor..end, emotions, allDialogueIndices.size)
+                // Stage 2: Remaining chapter in large chunks (typically 1 single call for the whole rest of the chapter).
+                val tailChunks = MultiRoleAssigner.buildLargeChunks(snapshotUtterances, stage1End + 1, snapshotUtterances.lastIndex)
+                for (chunkRange in tailChunks) {
+                    if (!isActive || activeChapterHash != hash) break
+                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, chunkRange, emotions, totalDialogues)
                         .onSuccess { if (it) anySucceeded = true }
                         .onFailure { lastError = it.message?.trim()?.take(80) }
-                    cursor = end + 1
                 }
-                // Backfill earlier windows if playback started mid-chapter.
-                var backCursor = 0
-                while (backCursor < startIdx && isActive && activeChapterHash == hash) {
-                    val end = minOf(backCursor + MultiRoleAssigner.ChunkWindowSize - 1, startIdx - 1)
-                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, backCursor..end, emotions, allDialogueIndices.size)
-                        .onSuccess { if (it) anySucceeded = true }
-                        .onFailure { lastError = it.message?.trim()?.take(80) }
-                    backCursor = end + 1
+
+                // Stage 3: Backfill earlier utterances in one large chunk if playback started mid-chapter.
+                if (safeStart > 0) {
+                    val headChunks = MultiRoleAssigner.buildLargeChunks(snapshotUtterances, 0, safeStart - 1)
+                    for (chunkRange in headChunks) {
+                        if (!isActive || activeChapterHash != hash) break
+                        runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, chunkRange, emotions, totalDialogues)
+                            .onSuccess { if (it) anySucceeded = true }
+                            .onFailure { lastError = it.message?.trim()?.take(80) }
+                    }
                 }
                 if (activeChapterHash == hash && (anySucceeded || lastError == null)) {
                     bookManager.multiRoleStore.saveScript(

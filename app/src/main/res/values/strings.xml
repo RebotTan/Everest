@@ -1486,8 +1486,6 @@
     <string name="ai_cast_title">Character voices</string>
     <string name="ai_multi_role_title">Multi-character narration</string>
     <string name="ai_multi_role_hint">Switch voices automatically for dialogue</string>
-    <string name="ai_multi_role_status_on">On</string>
-    <string name="ai_multi_role_status_off">Off</string>
     <string name="ai_multi_role_badge">Multi-voice</string>
     <string name="ai_multi_role_analyzing">Assigning voices</string>
     <string name="ai_multi_role_analyzing_progress">Assigning voices %1$d/%2$d</string>

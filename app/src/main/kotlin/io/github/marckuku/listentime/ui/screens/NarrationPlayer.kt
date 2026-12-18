@@ -110,9 +110,9 @@ internal fun NarrationPlayer(
                     onPage = { scope.launch { if (animated) pager.animateScrollToPage(it) else pager.scrollToPage(it) } },
                     trailing = if (pager.currentPage == 1) ({
                         TopGlassIconButton(
-                            icon = if (aiConfigured) XmIcons.Outlined.RecordVoiceOver else XmIcons.Outlined.Tune,
-                            contentDescription = stringResource(if (aiConfigured) R.string.ai_cast_title else R.string.narration_options),
-                            onClick = { tool = if (aiConfigured) NarrationTool.Cast else NarrationTool.Reading },
+                            icon = XmIcons.Outlined.Tune,
+                            contentDescription = stringResource(R.string.narration_options),
+                            onClick = { tool = NarrationTool.Reading },
                         )
                     }) else null,
                 )
@@ -196,6 +196,8 @@ internal fun NarrationPlayer(
             )
             NarrationTool.Reading -> NarrationToolSheet(
                 bookManager = manager,
+                readAloud = controller,
+                onVoices = { tool = NarrationTool.Manager },
                 onPurify = { tool = NarrationTool.Purify },
                 onCast = if (aiConfigured) ({ tool = NarrationTool.Cast }) else null,
                 onDismiss = dismiss,

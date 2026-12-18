@@ -22,8 +22,39 @@ data class WindowRoleAssignment(
  */
 object MultiRoleAssigner {
 
-    const val FirstWindowSize = 15
-    const val ChunkWindowSize = 28
+    /** Short chapters finish in one shot; longer chapters start with a quick lead window then big whole-chapter chunks. */
+    const val SingleShotMaxUtterances = 45
+    const val FirstWindowSize = 25
+    const val ChunkWindowSize = 220
+    const val MaxCharsPerChunk = 10_000
+
+    /**
+     * Splits [startIdx..endIdx] into large coherent ranges capped by both [ChunkWindowSize] and [MaxCharsPerChunk].
+     */
+    fun buildLargeChunks(
+        utterances: List<ReadAloudUtterance>,
+        startIdx: Int,
+        endIdx: Int,
+    ): List<IntRange> {
+        if (utterances.isEmpty() || startIdx > endIdx) return emptyList()
+        val clampedStart = startIdx.coerceIn(0, utterances.lastIndex)
+        val clampedEnd = endIdx.coerceIn(clampedStart, utterances.lastIndex)
+        val ranges = ArrayList<IntRange>()
+        var cursor = clampedStart
+        while (cursor <= clampedEnd) {
+            var end = cursor
+            var chars = utterances[cursor].text.length
+            while (end < clampedEnd && (end - cursor + 1) < ChunkWindowSize) {
+                val nextLen = utterances[end + 1].text.length
+                if (chars + nextLen > MaxCharsPerChunk) break
+                end++
+                chars += nextLen
+            }
+            ranges += cursor..end
+            cursor = end + 1
+        }
+        return ranges
+    }
 
     private val SpeechVerbSuffix = Regex("""([说道路问笑喝喊答喃低冷轻沉惊怒叹叫回哼骂斥劝催插接口道])""") // ui-text: data
 
@@ -104,7 +135,7 @@ object MultiRoleAssigner {
         val user = buildString {
             if (bookName.isNotBlank()) appendLine("书名：$bookName") // ui-text: data
             if (existingCast.characters.isNotEmpty()) {
-                val roster = existingCast.characters.take(40).joinToString("、") { c -> // ui-text: data
+                val roster = existingCast.characters.take(60).joinToString("、") { c -> // ui-text: data
                     val g = when (c.gender) {
                         RoleGender.Male -> "男" // ui-text: data
                         RoleGender.Female -> "女" // ui-text: data
@@ -129,7 +160,7 @@ object MultiRoleAssigner {
         val raw = client.chat(
             messages = listOf(LlmMessage("system", system), LlmMessage("user", user)),
             jsonMode = true,
-            maxTokens = 1_200,
+            maxTokens = null,
             temperature = 0.1,
         ).getOrElse { return Result.failure(it) }
 

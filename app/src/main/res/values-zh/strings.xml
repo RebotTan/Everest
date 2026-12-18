@@ -1446,8 +1446,6 @@
     <string name="ai_cast_title">角色配音</string>
     <string name="ai_multi_role_title">多角色朗读</string>
     <string name="ai_multi_role_hint">按对白自动切换音色</string>
-    <string name="ai_multi_role_status_on">已开启多角色</string>
-    <string name="ai_multi_role_status_off">未开启</string>
     <string name="ai_multi_role_badge">多角色</string>
     <string name="ai_multi_role_analyzing">角色分配中</string>
     <string name="ai_multi_role_analyzing_progress">角色分配中 %1$d/%2$d</string>
