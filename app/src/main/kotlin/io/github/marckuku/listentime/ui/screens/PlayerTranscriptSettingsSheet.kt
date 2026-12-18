@@ -105,6 +105,8 @@ internal fun PlayerTranscriptSettingsSheet(
     val context = LocalContext.current
 
     val isRunning = episodeState is EpisodeTranscriptionState.Running
+    val waitingForAudio = (episodeState as? EpisodeTranscriptionState.Running)?.waitingForAudio == true
+    val canRefineNow = !isRunning || waitingForAudio
     val isRefining = refineState is TranscriptRefineState.Running
     val hasGenerated = when (episodeState) {
         is EpisodeTranscriptionState.Ready -> episodeState.transcript.cues.isNotEmpty()
@@ -247,7 +249,7 @@ internal fun PlayerTranscriptSettingsSheet(
                         onClick = {
                             val nextEnabled = !autoRefine
                             speech.aiSettings?.update { it.copy(asrRefineAutoEnabled = nextEnabled) }
-                            if (nextEnabled && hasGenerated && !hasRefined && !isRunning && !isRefining) {
+                            if (nextEnabled && hasGenerated && !hasRefined && canRefineNow && !isRefining) {
                                 onPreferGenerated(true)
                                 onPreferRefined(true)
                                 speech.refineEpisode(
@@ -262,7 +264,7 @@ internal fun PlayerTranscriptSettingsSheet(
                         },
                         trailing = { Switch(checked = autoRefine, onCheckedChange = null) },
                     )
-                    if (hasGenerated && !isRunning) {
+                    if (hasGenerated && canRefineNow) {
                         SettingsDivider()
                         if (isRefining) {
                             SettingsRow(

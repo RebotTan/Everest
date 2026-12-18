@@ -501,7 +501,8 @@ private fun GeneratedTranscriptContent(
                     onDismissRefineNotice()
                 }
             }
-            val showCompletedPill = refineCompleted != null && suggestions.isEmpty() && !isRunning && !isRefining
+            val activelyDecoding = isRunning && !waitingForAudio
+            val showCompletedPill = refineCompleted != null && suggestions.isEmpty() && !activelyDecoding && !isRefining
             val showOverlay = isRunning || isRefining || refineFailed != null ||
                 (preferRefined && suggestions.isNotEmpty()) || showCompletedPill
             if (!isRunning && correctedCues.isEmpty()) {
@@ -543,14 +544,11 @@ private fun GeneratedTranscriptContent(
                         .align(Alignment.BottomCenter)
                         .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp)
                     when {
-                        isRunning -> TranscriptStatusOverlay(
+                        activelyDecoding -> TranscriptStatusOverlay(
                             running = true,
-                            label = stringResource(
-                                if (waitingForAudio) R.string.transcript_speech_following
-                                else R.string.transcript_speech_running,
-                            ),
-                            muted = waitingForAudio,
-                            showSpinner = !waitingForAudio,
+                            label = stringResource(R.string.transcript_speech_running),
+                            muted = false,
+                            showSpinner = true,
                             onCancel = onCancel,
                             modifier = overlayModifier,
                         )
@@ -592,6 +590,14 @@ private fun GeneratedTranscriptContent(
                             actionLabel = null,
                             onAction = null,
                             onDismiss = onDismissRefineNotice,
+                            modifier = overlayModifier,
+                        )
+                        isRunning -> TranscriptStatusOverlay(
+                            running = true,
+                            label = stringResource(R.string.transcript_speech_following),
+                            muted = true,
+                            showSpinner = false,
+                            onCancel = onCancel,
                             modifier = overlayModifier,
                         )
                     }

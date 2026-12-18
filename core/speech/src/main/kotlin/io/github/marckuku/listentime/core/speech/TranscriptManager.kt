@@ -255,8 +255,11 @@ class TranscriptManager(
     }
 
     /**
-     * Refines a completed episode transcript in full-episode context (one request for normal episodes, splitting only
-     * if unusually long) while preserving strict 1-to-1 segment timestamps without merging lines.
+     * Refines generated transcript segments in full-segment 1-to-1 context (one request per generated segment,
+     * splitting only if unusually long) without merging lines or altering timestamps.
+     *
+     * Runs both when an online buffered ASR segment pauses waiting for more audio (`waitingForAudio`) and when
+     * full-episode ASR completes, as well as on manual user trigger.
      */
     fun refineEpisode(
         albumId: String,
@@ -265,75 +268,105 @@ class TranscriptManager(
         episodeTitle: String = "",
         albumIntro: String? = null,
         resetExisting: Boolean = true,
+        skipIfActive: Boolean = false,
     ) {
         val client = aiClient ?: return
         val cfg = aiSettings?.config?.value ?: return
         if (!cfg.isConfigured) return
-        if (isRunning(trackId)) return
-        val base = loadCached(trackId) ?: return
+        val currentState = mutableStates.value[trackId]
+        val activelyDecoding = currentState is EpisodeTranscriptionState.Running && !currentState.waitingForAudio
+        if (resetExisting && activelyDecoding) return
+        val base = snapshotForRefine(trackId) ?: return
         if (base.cues.isEmpty()) return
 
         synchronized(refineLock) {
+            if (skipIfActive && refineJobs[trackId]?.isActive == true) return
+            val initialUnrefined = if (resetExisting) {
+                base.cues.sortedBy { it.startMs }
+            } else {
+                unrefinedCuesOf(base.cues, base.refinedRanges)
+            }
+            if (initialUnrefined.isEmpty()) return
             refineJobs[trackId]?.cancel()
             val totalRaw = base.cues.size
             val initialDone = if (resetExisting) 0 else countRefinedRawCues(base.cues, base.refinedRanges)
             setRefineState(trackId, TranscriptRefineState.Running(refinedCues = initialDone, totalCues = totalRaw, refinedUpToMs = 0L))
             refineJobs[trackId] = scope.launch(Dispatchers.IO) {
                 try {
-                    var working = if (resetExisting) {
-                        base.copy(refinedCues = emptyList(), refinedRanges = emptyList(), glossarySuggestions = emptyList())
-                    } else {
-                        base
-                    }
-                    if (resetExisting) commitRefined(working)
-
-                    val batches = TranscriptRefiner.splitBatches(working.cues)
-                    var batchesDone = 0
-                    for (batch in batches) {
-                        if (!resetExisting && batch.all { cue ->
-                                TimeRanges.contains(working.refinedRanges, (cue.startMs + cue.endMs) / 2L)
-                            }
-                        ) {
-                            continue
-                        }
-                        val contextPrefix = working.refinedCues
-                            .filter { it.endMs <= batch.first().startMs + 500L }
-                            .takeLast(TranscriptRefiner.ContextOverlap)
-                        val result = TranscriptRefiner.refineBatch(
-                            client = client,
-                            albumTitle = albumTitle,
-                            episodeTitle = episodeTitle,
-                            albumIntro = albumIntro,
-                            glossary = glossaries.entriesFor(albumId),
-                            contextPrefix = contextPrefix,
-                            batchCues = batch,
-                        ).getOrElse { err ->
-                            if (err is CancellationException) throw err
-                            setRefineState(trackId, TranscriptRefineState.Failed(err.message?.trim()?.take(80)))
-                            return@launch
-                        }
-                        val latest = store.read(trackId) ?: working
-                        working = mergeRefinedResult(latest, result)
-                        commitRefined(working)
-                        batchesDone++
-                        val doneNow = countRefinedRawCues(working.cues, working.refinedRanges)
-                        setRefineState(
-                            trackId,
-                            TranscriptRefineState.Running(
-                                refinedCues = doneNow,
-                                totalCues = working.cues.size,
-                                refinedUpToMs = result.coveredRange.endMs,
-                            ),
+                    if (resetExisting) {
+                        commitRefined(
+                            trackId = trackId,
+                            refinedCues = emptyList(),
+                            refinedRanges = emptyList(),
+                            glossarySuggestions = emptyList(),
                         )
                     }
-                    val finalDone = countRefinedRawCues(working.cues, working.refinedRanges)
-                    if (batchesDone > 0) {
+
+                    var batchesDone = 0
+                    var pendingReset = resetExisting
+                    while (true) {
+                        val latest = snapshotForRefine(trackId) ?: break
+                        val targets = if (pendingReset) {
+                            latest.cues.sortedBy { it.startMs }
+                        } else {
+                            unrefinedCuesOf(latest.cues, latest.refinedRanges)
+                        }
+                        pendingReset = false
+                        if (targets.isEmpty()) break
+
+                        val batches = TranscriptRefiner.splitBatches(targets)
+                        for (batch in batches) {
+                            val liveBefore = snapshotForRefine(trackId) ?: latest
+                            val contextPrefix = liveBefore.refinedCues
+                                .filter { it.endMs <= batch.first().startMs + 500L }
+                                .takeLast(TranscriptRefiner.ContextOverlap)
+                            val result = TranscriptRefiner.refineBatch(
+                                client = client,
+                                albumTitle = albumTitle,
+                                episodeTitle = episodeTitle,
+                                albumIntro = albumIntro,
+                                glossary = glossaries.entriesFor(albumId),
+                                contextPrefix = contextPrefix,
+                                batchCues = batch,
+                            ).getOrElse { err ->
+                                if (err is CancellationException) throw err
+                                setRefineState(trackId, TranscriptRefineState.Failed(err.message?.trim()?.take(80)))
+                                return@launch
+                            }
+                            val after = snapshotForRefine(trackId) ?: liveBefore
+                            val merged = mergeRefinedResult(after, result)
+                            commitRefined(
+                                trackId = trackId,
+                                refinedCues = merged.refinedCues,
+                                refinedRanges = merged.refinedRanges,
+                                glossarySuggestions = merged.glossarySuggestions,
+                            )
+                            batchesDone++
+                            val refreshed = snapshotForRefine(trackId) ?: merged
+                            val doneNow = countRefinedRawCues(refreshed.cues, refreshed.refinedRanges)
+                            setRefineState(
+                                trackId,
+                                TranscriptRefineState.Running(
+                                    refinedCues = doneNow,
+                                    totalCues = refreshed.cues.size,
+                                    refinedUpToMs = result.coveredRange.endMs,
+                                ),
+                            )
+                        }
+                        // If ASR is still actively decoding new audio, wait for the next segment pause/completion.
+                        val liveNow = mutableStates.value[trackId]
+                        if (liveNow is EpisodeTranscriptionState.Running && !liveNow.waitingForAudio) break
+                    }
+
+                    val finalSnapshot = snapshotForRefine(trackId)
+                    if (batchesDone > 0 && finalSnapshot != null) {
+                        val finalDone = countRefinedRawCues(finalSnapshot.cues, finalSnapshot.refinedRanges)
                         setRefineState(
                             trackId,
                             TranscriptRefineState.Completed(
                                 refinedCues = finalDone,
-                                totalCues = working.cues.size,
-                                suggestionCount = working.glossarySuggestions.size,
+                                totalCues = finalSnapshot.cues.size,
+                                suggestionCount = finalSnapshot.glossarySuggestions.size,
                             ),
                         )
                     } else {
@@ -380,14 +413,24 @@ class TranscriptManager(
                 glossaries.setPronoun(albumId, albumTitle, item.right, item.pronoun)
             }
         }
-        commitRefined(saved.copy(glossarySuggestions = emptyList()))
+        commitRefined(
+            trackId = trackId,
+            refinedCues = saved.refinedCues,
+            refinedRanges = saved.refinedRanges,
+            glossarySuggestions = emptyList(),
+        )
         return added
     }
 
     fun dismissGlossarySuggestions(trackId: String) {
-        val saved = store.read(trackId) ?: return
+        val saved = snapshotForRefine(trackId) ?: return
         if (saved.glossarySuggestions.isEmpty()) return
-        commitRefined(saved.copy(glossarySuggestions = emptyList()))
+        commitRefined(
+            trackId = trackId,
+            refinedCues = saved.refinedCues,
+            refinedRanges = saved.refinedRanges,
+            glossarySuggestions = emptyList(),
+        )
     }
 
     private fun cancelAllRefines() {
@@ -414,25 +457,98 @@ class TranscriptManager(
         )
     }
 
+    private fun snapshotForRefine(trackId: String): GeneratedTranscript? {
+        val saved = store.read(trackId)
+        val live = mutableStates.value[trackId]
+        return when {
+            live is EpisodeTranscriptionState.Running -> {
+                val baseCues = live.cues
+                if (baseCues.isEmpty()) return saved
+                val ranges = synchronized(lock) { if (activeTrack == trackId) activeLatestRanges else saved?.coveredRanges.orEmpty() }
+                val dur = synchronized(lock) { if (activeTrack == trackId && activeLatestDurationMs > 0L) activeLatestDurationMs else (saved?.durationMs ?: 0L) }
+                val album = synchronized(lock) { if (activeTrack == trackId) activeAlbumId.orEmpty() else saved?.albumId.orEmpty() }
+                (saved ?: GeneratedTranscript(
+                    trackId = trackId,
+                    albumId = album,
+                    cues = baseCues,
+                    updatedAtMs = System.currentTimeMillis(),
+                    complete = false,
+                    durationMs = dur,
+                    coveredRanges = ranges,
+                )).copy(
+                    cues = baseCues,
+                    durationMs = if (dur > 0L) dur else (saved?.durationMs ?: 0L),
+                    coveredRanges = ranges.ifEmpty { saved?.coveredRanges.orEmpty() },
+                    refinedCues = saved?.refinedCues ?: live.refinedCues,
+                    refinedRanges = saved?.refinedRanges ?: live.refinedRanges,
+                    glossarySuggestions = saved?.glossarySuggestions ?: live.glossarySuggestions,
+                )
+            }
+            saved != null -> saved
+            live is EpisodeTranscriptionState.Ready -> live.transcript
+            else -> null
+        }
+    }
+
+    private fun unrefinedCuesOf(cues: List<TranscriptCue>, refinedRanges: List<TimeRange>): List<TranscriptCue> {
+        if (cues.isEmpty()) return emptyList()
+        val sorted = cues.sortedBy { it.startMs }
+        if (refinedRanges.isEmpty()) return sorted
+        return sorted.filterNot { cue ->
+            TimeRanges.contains(refinedRanges, (cue.startMs + cue.endMs) / 2L)
+        }
+    }
+
     private fun countRefinedRawCues(cues: List<TranscriptCue>, refinedRanges: List<TimeRange>): Int {
         if (cues.isEmpty() || refinedRanges.isEmpty()) return 0
         return cues.count { cue -> TimeRanges.contains(refinedRanges, (cue.startMs + cue.endMs) / 2L) }
     }
 
-    private fun commitRefined(updated: GeneratedTranscript) {
-        store.save(updated)
+    private fun commitRefined(
+        trackId: String,
+        refinedCues: List<TranscriptCue>,
+        refinedRanges: List<TimeRange>,
+        glossarySuggestions: List<GlossarySuggestion>,
+    ) {
         synchronized(lock) {
-            val current = mutableStates.value[updated.trackId]
+            val existingDisk = store.read(trackId)
+            val current = mutableStates.value[trackId]
+            val baseCues = when {
+                current is EpisodeTranscriptionState.Running && current.cues.isNotEmpty() -> current.cues
+                existingDisk != null -> existingDisk.cues
+                current is EpisodeTranscriptionState.Ready -> current.transcript.cues
+                else -> return
+            }
+            val album = existingDisk?.albumId?.ifBlank { null }
+                ?: (if (activeTrack == trackId) activeAlbumId else null)
+                ?: (current as? EpisodeTranscriptionState.Ready)?.transcript?.albumId
+                ?: ""
+            val updated = (existingDisk ?: GeneratedTranscript(
+                trackId = trackId,
+                albumId = album,
+                cues = baseCues,
+                updatedAtMs = System.currentTimeMillis(),
+                complete = current is EpisodeTranscriptionState.Ready && current.transcript.complete,
+                durationMs = if (activeTrack == trackId) activeLatestDurationMs else (current as? EpisodeTranscriptionState.Ready)?.transcript?.durationMs ?: 0L,
+                coveredRanges = if (activeTrack == trackId) activeLatestRanges else (current as? EpisodeTranscriptionState.Ready)?.transcript?.coveredRanges.orEmpty(),
+            )).copy(
+                cues = baseCues,
+                updatedAtMs = System.currentTimeMillis(),
+                refinedCues = refinedCues,
+                refinedRanges = refinedRanges,
+                glossarySuggestions = glossarySuggestions,
+            )
+            store.save(updated)
             val nextState = when (current) {
                 is EpisodeTranscriptionState.Running -> current.copy(
-                    refinedCues = updated.refinedCues,
-                    refinedRanges = updated.refinedRanges,
-                    glossarySuggestions = updated.glossarySuggestions,
+                    refinedCues = refinedCues,
+                    refinedRanges = refinedRanges,
+                    glossarySuggestions = glossarySuggestions,
                 )
                 else -> EpisodeTranscriptionState.Ready(updated)
             }
             val nextMap = mutableStates.value.toMutableMap()
-            nextMap[updated.trackId] = nextState
+            nextMap[trackId] = nextState
             mutableStates.value = nextMap
         }
     }
@@ -564,6 +680,7 @@ class TranscriptManager(
             activeJob = scope.launch(Dispatchers.Default) {
                 var lastSavedCueCount = seedCues.size
                 var lastSavedRanges = seedRanges
+                var lastWaitingForAudio = false
 
                 fun recordProgress(progress: TranscriptionProgress) {
                     val stillActive = synchronized(lock) {
@@ -590,20 +707,37 @@ class TranscriptManager(
                     if (shouldFlush && (progress.cues.isNotEmpty() || progress.coveredRanges.isNotEmpty())) {
                         lastSavedCueCount = progress.cues.size
                         lastSavedRanges = progress.coveredRanges
-                        val existingDisk = store.read(trackId)
-                        store.save(
-                            GeneratedTranscript(
-                                trackId = trackId,
-                                albumId = albumId,
-                                cues = progress.cues,
-                                updatedAtMs = System.currentTimeMillis(),
-                                complete = false,
-                                durationMs = progress.durationMs,
-                                coveredRanges = progress.coveredRanges,
-                                refinedCues = existingDisk?.refinedCues.orEmpty(),
-                                refinedRanges = existingDisk?.refinedRanges.orEmpty(),
-                                glossarySuggestions = existingDisk?.glossarySuggestions.orEmpty(),
-                            ),
+                        synchronized(lock) {
+                            val existingDisk = store.read(trackId)
+                            store.save(
+                                GeneratedTranscript(
+                                    trackId = trackId,
+                                    albumId = albumId,
+                                    cues = progress.cues,
+                                    updatedAtMs = System.currentTimeMillis(),
+                                    complete = false,
+                                    durationMs = progress.durationMs,
+                                    coveredRanges = progress.coveredRanges,
+                                    refinedCues = existingDisk?.refinedCues.orEmpty(),
+                                    refinedRanges = existingDisk?.refinedRanges.orEmpty(),
+                                    glossarySuggestions = existingDisk?.glossarySuggestions.orEmpty(),
+                                ),
+                            )
+                        }
+                    }
+                    val segmentJustFinished = progress.waitingForAudio && !lastWaitingForAudio
+                    lastWaitingForAudio = progress.waitingForAudio
+                    if (segmentJustFinished && progress.cues.isNotEmpty() &&
+                        aiSettings?.config?.value?.let { it.isConfigured && it.asrRefineAutoEnabled } == true
+                    ) {
+                        refineEpisode(
+                            albumId = albumId,
+                            albumTitle = albumTitle,
+                            trackId = trackId,
+                            episodeTitle = episodeTitle,
+                            albumIntro = albumIntro,
+                            resetExisting = false,
+                            skipIfActive = true,
                         )
                     }
                 }
@@ -639,7 +773,7 @@ class TranscriptManager(
                     )
                     store.save(finished)
                     setState(trackId, EpisodeTranscriptionState.Ready(finished))
-                    if (finished.complete && finished.cues.isNotEmpty() && aiSettings?.config?.value?.let { it.isConfigured && it.asrRefineAutoEnabled } == true) {
+                    if (finished.cues.isNotEmpty() && aiSettings?.config?.value?.let { it.isConfigured && it.asrRefineAutoEnabled } == true) {
                         synchronized(lock) {
                             if (activeTrack == trackId) {
                                 transcriber.waitingCallback = null
@@ -661,6 +795,7 @@ class TranscriptManager(
                             episodeTitle = episodeTitle,
                             albumIntro = albumIntro,
                             resetExisting = false,
+                            skipIfActive = true,
                         )
                     }
                 } catch (cancelled: CancellationException) {
