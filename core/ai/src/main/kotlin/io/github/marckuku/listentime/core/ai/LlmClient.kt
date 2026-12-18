@@ -37,7 +37,7 @@ interface LlmClient {
         messages: List<LlmMessage>,
         jsonMode: Boolean = true,
         maxTokens: Int? = null,
-        temperature: Double = 0.2,
+        temperature: Double? = 0.2,
         configOverride: AiConfig? = null,
     ): Result<String>
 
@@ -64,7 +64,7 @@ class OpenAiCompatClient(
         messages: List<LlmMessage>,
         jsonMode: Boolean,
         maxTokens: Int?,
-        temperature: Double,
+        temperature: Double?,
         configOverride: AiConfig?,
     ): Result<String> = withContext(Dispatchers.IO) {
         val cfg = configOverride ?: settings.config.value
@@ -73,17 +73,7 @@ class OpenAiCompatClient(
         }
         try {
             when (cfg.provider) {
-                AiProviderType.OpenAI -> {
-                    val first = executeOpenAiChat(cfg, messages, jsonMode, maxTokens, temperature)
-                    if (first.isSuccess) return@withContext first
-                    val err = first.exceptionOrNull()
-                    // Some OpenAI-compatible gateways reject response_format=json_object with HTTP 400. Retry once without it.
-                    if (jsonMode && err is HttpStatusException && err.code == 400) {
-                        executeOpenAiChat(cfg, messages, jsonMode = false, maxTokens = maxTokens, temperature = temperature)
-                    } else {
-                        first
-                    }
-                }
+                AiProviderType.OpenAI -> executeOpenAiChatWithFallback(cfg, messages, jsonMode, maxTokens, temperature)
                 AiProviderType.Anthropic -> executeAnthropicChat(cfg, messages, maxTokens, temperature)
             }
         } catch (cancelled: CancellationException) {
@@ -112,12 +102,7 @@ class OpenAiCompatClient(
                 if (!resp.isSuccessful) {
                     return@withContext Result.failure(HttpStatusException(resp.code, extractErrorMessage(body) ?: "HTTP ${resp.code}"))
                 }
-                val root = json.parseToJsonElement(body).jsonObject
-                val data = root["data"] as? JsonArray ?: return@withContext Result.success(emptyList())
-                val ids = data.mapNotNull { elem ->
-                    (elem as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-                }.distinct().sorted()
-                Result.success(ids)
+                Result.success(parseModelIds(body))
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -127,13 +112,15 @@ class OpenAiCompatClient(
     }
 
     override suspend fun testConnection(configOverride: AiConfig?): Result<Long> = withContext(Dispatchers.IO) {
+        val cfg = configOverride ?: settings.config.value
         val started = System.nanoTime()
+        // Omit temperature and avoid tiny max_tokens caps on OpenAI so reasoning/thinking models succeed cleanly.
         val result = chat(
-            messages = listOf(LlmMessage("user", "Reply with OK.")),
+            messages = listOf(LlmMessage("user", "Hi")),
             jsonMode = false,
-            maxTokens = 16,
-            temperature = 0.0,
-            configOverride = configOverride,
+            maxTokens = if (cfg.provider == AiProviderType.Anthropic) 64 else null,
+            temperature = null,
+            configOverride = cfg,
         )
         result.map {
             ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
@@ -144,19 +131,50 @@ class OpenAiCompatClient(
     // OpenAI Chat Completions protocol
     // -------------------------------------------------------------------------
 
+    private fun executeOpenAiChatWithFallback(
+        cfg: AiConfig,
+        messages: List<LlmMessage>,
+        jsonMode: Boolean,
+        maxTokens: Int?,
+        temperature: Double?,
+    ): Result<String> {
+        val first = executeOpenAiChat(cfg, messages, jsonMode, maxTokens, useMaxCompletionTokens = false, temperature = temperature)
+        if (first.isSuccess) return first
+        val err = first.exceptionOrNull() as? HttpStatusException ?: return first
+        if (err.code != 400) return first
+
+        val msg = err.message.orEmpty().lowercase()
+        val wantsMaxCompletion = "max_completion_tokens" in msg
+        val rejectsTemp = "temperature" in msg
+        val canRetry = jsonMode || wantsMaxCompletion || (rejectsTemp && temperature != null)
+        if (!canRetry) return first
+
+        return executeOpenAiChat(
+            cfg = cfg,
+            messages = messages,
+            jsonMode = false,
+            maxTokens = maxTokens,
+            useMaxCompletionTokens = wantsMaxCompletion,
+            temperature = if (rejectsTemp) null else temperature,
+        )
+    }
+
     private fun executeOpenAiChat(
         cfg: AiConfig,
         messages: List<LlmMessage>,
         jsonMode: Boolean,
         maxTokens: Int?,
-        temperature: Double,
+        useMaxCompletionTokens: Boolean,
+        temperature: Double?,
     ): Result<String> {
         val url = buildOpenAiEndpoint(cfg.effectiveBaseUrl, "chat/completions")
         val payload = buildJsonObject {
             put("model", cfg.effectiveModel)
-            put("temperature", temperature)
+            if (temperature != null) {
+                put("temperature", temperature)
+            }
             if (maxTokens != null && maxTokens > 0) {
-                put("max_tokens", maxTokens)
+                put(if (useMaxCompletionTokens) "max_completion_tokens" else "max_tokens", maxTokens)
             }
             if (jsonMode) {
                 put(
@@ -204,7 +222,7 @@ class OpenAiCompatClient(
         cfg: AiConfig,
         messages: List<LlmMessage>,
         maxTokens: Int?,
-        temperature: Double,
+        temperature: Double?,
     ): Result<String> {
         val url = buildAnthropicEndpoint(cfg.effectiveBaseUrl, "messages")
         val payload = buildAnthropicPayload(
@@ -266,18 +284,29 @@ class OpenAiCompatClient(
         private const val DefaultAnthropicMaxTokens = 2_048
         private val parser = Json { ignoreUnknownKeys = true }
 
+        private fun normalizeBaseUrl(raw: String): String {
+            val trimmed = raw.trim().trimEnd('/')
+            if (trimmed.isEmpty() || "://" in trimmed) return trimmed
+            val lower = trimmed.lowercase()
+            val local = lower.startsWith("localhost") ||
+                lower.startsWith("127.0.0.1") ||
+                lower.startsWith("10.") ||
+                lower.startsWith("192.168.")
+            return if (local) "http://$trimmed" else "https://$trimmed"
+        }
+
         fun buildOpenAiEndpoint(baseUrl: String, path: String): String {
-            val clean = baseUrl.trim().trimEnd('/')
+            val clean = normalizeBaseUrl(baseUrl)
             val cleanPath = path.trimStart('/')
-            if (cleanPath == "chat/completions") {
-                return if (clean.endsWith("/chat/completions")) clean else "$clean/chat/completions"
-            }
+            if (cleanPath == "chat/completions" && clean.endsWith("/chat/completions")) return clean
             val stripped = clean.removeSuffix("/chat/completions")
-            return if (stripped.endsWith("/$cleanPath")) stripped else "$stripped/$cleanPath"
+            val uriPath = runCatching { URI(stripped).path.orEmpty().trimEnd('/') }.getOrDefault("")
+            val baseWithVersion = if (uriPath.isEmpty()) "$stripped/v1" else stripped
+            return if (baseWithVersion.endsWith("/$cleanPath")) baseWithVersion else "$baseWithVersion/$cleanPath"
         }
 
         fun buildAnthropicEndpoint(baseUrl: String, path: String): String {
-            val clean = baseUrl.trim().trimEnd('/')
+            val clean = normalizeBaseUrl(baseUrl)
             val cleanPath = path.trimStart('/')
             if (cleanPath == "messages" && clean.endsWith("/messages")) return clean
             val stripped = clean.removeSuffix("/messages")
@@ -290,7 +319,7 @@ class OpenAiCompatClient(
             model: String,
             messages: List<LlmMessage>,
             maxTokens: Int?,
-            temperature: Double,
+            temperature: Double?,
         ): String {
             val systemText = messages
                 .filter { it.role.equals("system", ignoreCase = true) }
@@ -308,7 +337,9 @@ class OpenAiCompatClient(
             return buildJsonObject {
                 put("model", model)
                 put("max_tokens", (maxTokens ?: DefaultAnthropicMaxTokens).coerceAtLeast(16))
-                put("temperature", temperature.coerceIn(0.0, 1.0))
+                if (temperature != null) {
+                    put("temperature", temperature.coerceIn(0.0, 1.0))
+                }
                 if (systemText.isNotEmpty()) {
                     put("system", systemText)
                 }
@@ -328,12 +359,33 @@ class OpenAiCompatClient(
             }.toString()
         }
 
+        fun parseModelIds(body: String): List<String> {
+            val parsed = runCatching { parser.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
+            val array = when (parsed) {
+                is JsonArray -> parsed
+                is JsonObject -> (parsed["data"] as? JsonArray) ?: (parsed["models"] as? JsonArray)
+                else -> null
+            } ?: return emptyList()
+            return array.mapNotNull { elem ->
+                when (elem) {
+                    is JsonPrimitive -> elem.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                    is JsonObject -> {
+                        val raw = elem["id"]?.jsonPrimitive?.contentOrNull
+                            ?: elem["name"]?.jsonPrimitive?.contentOrNull
+                        raw?.trim()?.removePrefix("models/")?.takeIf { it.isNotEmpty() }
+                    }
+                    else -> null
+                }
+            }.distinct().sorted()
+        }
+
         fun parseOpenAiResponseText(body: String): String? {
             val root = runCatching { parser.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
             val choices = root["choices"] as? JsonArray
             val first = choices?.firstOrNull() as? JsonObject
             val msg = first?.get("message") as? JsonObject
             return extractOpenAiContent(msg?.get("content"))
+                ?: extractOpenAiContent(msg?.get("reasoning_content"))
         }
 
         fun parseAnthropicResponseText(body: String): String? {

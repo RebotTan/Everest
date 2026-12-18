@@ -1411,6 +1411,8 @@
     <string name="ai_model_input_placeholder">输入或筛选模型名称</string>
     <string name="ai_models_empty">未获取到可用模型</string>
     <string name="ai_models_fetch_failed">拉取模型列表失败</string>
+    <string name="ai_models_fetch_failed_detail">拉取模型列表失败：%1$s</string>
+    <string name="ai_models_fetched_count">已获取 %1$d 个模型</string>
     <string name="ai_voice_pool_title">多角色音色池</string>
     <string name="ai_voice_pool_short">音色池</string>
     <string name="ai_voice_pool_summary">已配 %1$d 个音色 · %2$s</string>

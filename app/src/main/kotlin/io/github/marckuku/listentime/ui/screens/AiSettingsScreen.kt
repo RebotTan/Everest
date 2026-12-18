@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +60,7 @@ import io.github.marckuku.listentime.ui.components.SplicedSettingsRow
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.softPanelEdges
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.launch
 
@@ -104,9 +106,46 @@ internal fun AiSettingsPage(
     val connSupporting = when {
         !config.isConfigured -> stringResource(R.string.ai_status_incomplete)
         testing -> stringResource(R.string.ai_status_testing)
-        testError != null -> stringResource(R.string.ai_status_failed)
+        testError != null -> {
+            val detail = testError.orEmpty().trim()
+            if (detail.isNotEmpty()) stringResource(R.string.ai_test_failed_detail, detail)
+            else stringResource(R.string.ai_status_failed)
+        }
         config.lastTestLatencyMs != null -> stringResource(R.string.ai_status_connected, config.lastTestLatencyMs ?: 0L)
         else -> stringResource(R.string.ai_status_untested)
+    }
+
+    fun runConnectionTest() {
+        if (testing || !config.isConfigured) return
+        val snapshot = config
+        testing = true
+        testError = null
+        scope.launch {
+            val result = client.testConnection(snapshot)
+            val current = store.config.value
+            val sameTarget = current.provider == snapshot.provider &&
+                current.effectiveBaseUrl == snapshot.effectiveBaseUrl &&
+                current.apiKey.trim() == snapshot.apiKey.trim() &&
+                current.effectiveModel == snapshot.effectiveModel
+            testing = false
+            if (!sameTarget) return@launch
+            result.onSuccess { latency ->
+                testError = null
+                store.update { it.copy(lastTestLatencyMs = latency) }
+                snackbar?.showSnackbar(resources.getString(R.string.ai_status_connected, latency))
+            }.onFailure { err ->
+                val detail = err.message?.trim()?.take(80).orEmpty()
+                testError = detail
+                store.update { it.copy(lastTestLatencyMs = null) }
+                snackbar?.showSnackbar(
+                    if (detail.isNotBlank()) {
+                        resources.getString(R.string.ai_test_failed_detail, detail)
+                    } else {
+                        resources.getString(R.string.ai_status_failed)
+                    },
+                )
+            }
+        }
     }
 
     BrowsePage(stringResource(R.string.settings_ai_service), onBack) {
@@ -172,6 +211,7 @@ internal fun AiSettingsPage(
                         icon = if (testError != null) XmIcons.Outlined.ErrorOutline else XmIcons.Outlined.CloudUpload,
                         tone = statusTone,
                         supporting = connSupporting,
+                        onClick = if (config.isConfigured && !testing) ({ runConnectionTest() }) else null,
                         trailing = {
                             if (testing) {
                                 Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
@@ -181,31 +221,7 @@ internal fun AiSettingsPage(
                                 SettingsPillButton(
                                     label = stringResource(R.string.ai_action_test),
                                     enabled = config.isConfigured,
-                                    onClick = {
-                                        if (testing) return@SettingsPillButton
-                                        testing = true
-                                        testError = null
-                                        scope.launch {
-                                            val result = client.testConnection()
-                                            testing = false
-                                            result.onSuccess { latency ->
-                                                testError = null
-                                                store.update { it.copy(lastTestLatencyMs = latency) }
-                                                snackbar?.showSnackbar(resources.getString(R.string.ai_status_connected, latency))
-                                            }.onFailure { err ->
-                                                testError = err.message ?: ""
-                                                store.update { it.copy(lastTestLatencyMs = null) }
-                                                val detail = err.message?.take(80).orEmpty()
-                                                snackbar?.showSnackbar(
-                                                    if (detail.isNotBlank()) {
-                                                        resources.getString(R.string.ai_test_failed_detail, detail)
-                                                    } else {
-                                                        resources.getString(R.string.ai_status_failed)
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    },
+                                    onClick = ::runConnectionTest,
                                 )
                             }
                         },
@@ -281,8 +297,16 @@ internal fun AiSettingsPage(
             secret = false,
             onDismiss = { showUrlDialog = false },
             onSave = { value ->
+                val trimmed = value.trim()
                 testError = null
-                store.update { it.copy(baseUrl = value.trim(), lastTestLatencyMs = null) }
+                store.update { cur ->
+                    val changed = trimmed != cur.baseUrl.trim()
+                    cur.copy(
+                        baseUrl = trimmed,
+                        cachedModels = if (changed) emptyList() else cur.cachedModels,
+                        lastTestLatencyMs = if (changed) null else cur.lastTestLatencyMs,
+                    )
+                }
                 showUrlDialog = false
             },
         )
@@ -297,8 +321,15 @@ internal fun AiSettingsPage(
             secret = true,
             onDismiss = { showKeyDialog = false },
             onSave = { value ->
+                val trimmed = value.trim()
                 testError = null
-                store.update { it.copy(apiKey = value.trim(), lastTestLatencyMs = null) }
+                store.update { cur ->
+                    val changed = trimmed != cur.apiKey.trim()
+                    cur.copy(
+                        apiKey = trimmed,
+                        lastTestLatencyMs = if (changed) null else cur.lastTestLatencyMs,
+                    )
+                }
                 showKeyDialog = false
             },
         )
@@ -308,10 +339,20 @@ internal fun AiSettingsPage(
         AiModelPickerSheet(
             config = config,
             client = client,
+            onSaveModels = { models ->
+                store.update { it.copy(cachedModels = models) }
+            },
             onDismiss = { showModelSheet = false },
             onSelect = { model ->
+                val trimmed = model.trim()
                 testError = null
-                store.update { it.copy(model = model.trim(), lastTestLatencyMs = null) }
+                store.update { cur ->
+                    val changed = trimmed != cur.model.trim()
+                    cur.copy(
+                        model = trimmed,
+                        lastTestLatencyMs = if (changed) null else cur.lastTestLatencyMs,
+                    )
+                }
                 showModelSheet = false
             },
         )
@@ -342,6 +383,7 @@ private fun AiTextInputDialog(
                 label = label,
                 placeholder = placeholder,
                 maxLines = 1,
+                autoCorrect = false,
                 imeAction = ImeAction.Done,
                 onImeAction = { onSave(text) },
                 visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -377,6 +419,7 @@ private fun AiTextInputDialog(
 private fun AiModelPickerSheet(
     config: AiConfig,
     client: LlmClient,
+    onSaveModels: (List<String>) -> Unit,
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
 ) {
@@ -385,17 +428,39 @@ private fun AiModelPickerSheet(
     val snackbar = LocalAppSnackbar.current
     val colors = MaterialTheme.colorScheme
 
-    var input by remember(config.effectiveModel) { mutableStateOf(config.effectiveModel) }
-    var fetched by remember(config.provider, config.effectiveBaseUrl) { mutableStateOf<List<String>>(emptyList()) }
+    var input by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    val cachedModels = config.cachedModels
 
-    val visibleModels = remember(fetched, input) {
+    val visibleModels = remember(cachedModels, input) {
         val q = input.trim()
-        if (q.isEmpty() || fetched.any { it.equals(q, ignoreCase = true) }) {
-            fetched
-        } else {
-            val filtered = fetched.filter { it.contains(q, ignoreCase = true) }
-            if (filtered.isEmpty()) fetched else filtered
+        if (q.isEmpty()) cachedModels
+        else cachedModels.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    fun refreshModels() {
+        if (loading || config.effectiveBaseUrl.isBlank()) return
+        loading = true
+        scope.launch {
+            val res = client.listModels(config)
+            loading = false
+            res.onSuccess { list ->
+                onSaveModels(list)
+                if (list.isEmpty()) {
+                    snackbar?.showSnackbar(resources.getString(R.string.ai_models_empty))
+                } else {
+                    snackbar?.showSnackbar(resources.getString(R.string.ai_models_fetched_count, list.size))
+                }
+            }.onFailure { err ->
+                val detail = err.message?.trim()?.take(80).orEmpty()
+                snackbar?.showSnackbar(
+                    if (detail.isNotBlank()) {
+                        resources.getString(R.string.ai_models_fetch_failed_detail, detail)
+                    } else {
+                        resources.getString(R.string.ai_models_fetch_failed)
+                    },
+                )
+            }
         }
     }
 
@@ -414,21 +479,7 @@ private fun AiModelPickerSheet(
                 } else {
                     IconButton(
                         enabled = config.effectiveBaseUrl.isNotBlank(),
-                        onClick = {
-                            loading = true
-                            scope.launch {
-                                val res = client.listModels()
-                                loading = false
-                                res.onSuccess { list ->
-                                    fetched = list
-                                    if (list.isEmpty()) {
-                                        snackbar?.showSnackbar(resources.getString(R.string.ai_models_empty))
-                                    }
-                                }.onFailure {
-                                    snackbar?.showSnackbar(resources.getString(R.string.ai_models_fetch_failed))
-                                }
-                            }
-                        },
+                        onClick = ::refreshModels,
                     ) {
                         Icon(XmIcons.Outlined.Refresh, contentDescription = stringResource(R.string.ai_action_fetch_models))
                     }
@@ -446,8 +497,9 @@ private fun AiModelPickerSheet(
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
                 label = stringResource(R.string.ai_model_input_placeholder),
-                placeholder = config.provider.exampleModel,
+                placeholder = config.effectiveModel.ifBlank { config.provider.exampleModel },
                 maxLines = 1,
+                autoCorrect = false,
                 imeAction = ImeAction.Done,
                 onImeAction = { if (input.isNotBlank()) onSelect(input) },
             )
@@ -459,11 +511,27 @@ private fun AiModelPickerSheet(
             )
         }
 
-        if (visibleModels.isNotEmpty()) {
-            LazyColumn(
+        if (cachedModels.isEmpty() && config.effectiveBaseUrl.isNotBlank()) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp),
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                SettingsPillButton(
+                    label = stringResource(R.string.ai_action_fetch_models),
+                    enabled = !loading,
+                    onClick = ::refreshModels,
+                )
+            }
+        } else if (visibleModels.isNotEmpty()) {
+            val listState = rememberLazyListState()
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .softPanelEdges(listState),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(visibleModels, key = { it }) { modelId ->

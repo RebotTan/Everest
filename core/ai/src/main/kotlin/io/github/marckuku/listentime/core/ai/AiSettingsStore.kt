@@ -31,19 +31,20 @@ class AiSettingsStore(rootDir: File) {
     /** Exports [AiConfig] for backup archives; strips [AiConfig.apiKey] unless [includeApiKey] is true. */
     fun exportForBackup(includeApiKey: Boolean = false): AiConfig {
         val current = mutable.value
-        return if (includeApiKey) current.copy(lastTestLatencyMs = null)
-        else current.copy(apiKey = "", lastTestLatencyMs = null)
+        return if (includeApiKey) current.copy(cachedModels = emptyList(), lastTestLatencyMs = null)
+        else current.copy(apiKey = "", cachedModels = emptyList(), lastTestLatencyMs = null)
     }
 
-    /** Restores [AiConfig] from backup; preserves the local API key when the backup omitted it. */
+    /** Restores [AiConfig] from backup; preserves the local API key and cached models when the endpoint matches. */
     fun restoreFromBackup(incoming: AiConfig) {
         synchronized(lock) {
             val current = mutable.value
-            val restored = if (incoming.apiKey.isBlank() && incoming.provider == current.provider && incoming.effectiveBaseUrl == current.effectiveBaseUrl) {
-                incoming.copy(apiKey = current.apiKey, lastTestLatencyMs = null)
-            } else {
-                incoming.copy(lastTestLatencyMs = null)
-            }
+            val sameEndpoint = incoming.provider == current.provider && incoming.effectiveBaseUrl == current.effectiveBaseUrl
+            val restored = incoming.copy(
+                apiKey = if (incoming.apiKey.isBlank() && sameEndpoint) current.apiKey else incoming.apiKey,
+                cachedModels = if (incoming.cachedModels.isEmpty() && sameEndpoint) current.cachedModels else incoming.cachedModels,
+                lastTestLatencyMs = null,
+            )
             mutable.value = restored
             saveLocked(restored)
         }
@@ -51,7 +52,18 @@ class AiSettingsStore(rootDir: File) {
 
     private fun load(): AiConfig {
         if (!file.exists()) return AiConfig()
-        return runCatching { json.decodeFromString<AiConfig>(file.readText()) }.getOrDefault(AiConfig())
+        val loaded = runCatching { json.decodeFromString<AiConfig>(file.readText()) }.getOrDefault(AiConfig())
+        // Clean unconfigured legacy RC1 preset defaults so they never show up as pre-filled values.
+        if (loaded.apiKey.isBlank()) {
+            val cleanedUrl = if (loaded.effectiveBaseUrl in LegacyPresetUrls) "" else loaded.baseUrl
+            val cleanedModel = if (loaded.effectiveModel in LegacyPresetModels) "" else loaded.model
+            if (cleanedUrl != loaded.baseUrl || cleanedModel != loaded.model) {
+                val migrated = loaded.copy(baseUrl = cleanedUrl, model = cleanedModel, cachedModels = emptyList(), lastTestLatencyMs = null)
+                saveLocked(migrated)
+                return migrated
+            }
+        }
+        return loaded
     }
 
     private fun saveLocked(cfg: AiConfig) {
@@ -65,5 +77,20 @@ class AiSettingsStore(rootDir: File) {
                 tmp.delete()
             }
         }
+    }
+
+    private companion object {
+        val LegacyPresetUrls = setOf(
+            "https://api.deepseek.com/v1",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "https://api.siliconflow.cn/v1",
+            "http://127.0.0.1:11434/v1",
+        )
+        val LegacyPresetModels = setOf(
+            "deepseek-chat",
+            "qwen-plus",
+            "Qwen/Qwen2.5-14B-Instruct",
+            "qwen2.5:7b",
+        )
     }
 }

@@ -1451,6 +1451,8 @@
     <string name="ai_model_input_placeholder">Enter or filter model name</string>
     <string name="ai_models_empty">No models returned</string>
     <string name="ai_models_fetch_failed">Could not fetch model list</string>
+    <string name="ai_models_fetch_failed_detail">Could not fetch models: %1$s</string>
+    <string name="ai_models_fetched_count">Loaded %1$d models</string>
     <string name="ai_voice_pool_title">Multi-voice pool</string>
     <string name="ai_voice_pool_short">Voices</string>
     <string name="ai_voice_pool_summary">%1$d voices · %2$s</string>

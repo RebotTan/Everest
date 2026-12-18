@@ -55,6 +55,7 @@ data class AiConfig(
     val baseUrl: String = "",
     val apiKey: String = "",
     val model: String = "",
+    val cachedModels: List<String> = emptyList(),
     val smartPurifyEnabled: Boolean = true,
     val asrRefineAutoEnabled: Boolean = false,
     val multiRoleEnabled: Boolean = false,
@@ -81,6 +82,7 @@ data class AiConfig(
         if (next == provider) return this
         return copy(
             provider = next,
+            cachedModels = emptyList(),
             lastTestLatencyMs = null,
         )
     }
