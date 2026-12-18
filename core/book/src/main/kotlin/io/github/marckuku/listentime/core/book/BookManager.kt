@@ -821,6 +821,178 @@ class BookManager(rootDir: File) {
         readerSettingsStore.update(transform)
     }
 
+    /** Counts locally imported TXT/EPUB files on shelf and their total disk size for backup UI hints. */
+    fun localBooksStats(): LocalBooksStats {
+        val seen = HashSet<String>()
+        var totalBytes = 0L
+        var count = 0
+        for (book in shelfStore.books.value) {
+            if (!book.isLocal) continue
+            val f = localStore.fileFor(book) ?: continue
+            count++
+            if (seen.add(f.name)) {
+                totalBytes += f.length()
+            }
+        }
+        return LocalBooksStats(count = count, totalBytes = totalBytes)
+    }
+
+    /** Exports all reading-side state (sources, shelf, RSS, settings, purification, HTTP TTS, covers, and optional local files). */
+    fun exportBackup(includeLocalBooks: Boolean): BookBackupExport {
+        val assets = LinkedHashMap<String, File>()
+        val coversDirCanonical = runCatching { covers.coversDirectory.canonicalPath }.getOrNull()
+        val bgDirCanonical = runCatching { readerSettingsStore.backgroundsDirectory.canonicalPath }.getOrNull()
+
+        fun remapExportCover(path: String?): String? {
+            if (path.isNullOrBlank() || coversDirCanonical == null) return path
+            val f = File(path)
+            val parent = runCatching { f.parentFile?.canonicalPath }.getOrNull()
+            if (parent == coversDirCanonical && f.isFile && isSafeAssetFileName(f.name)) {
+                assets[ZIP_ASSET_COVER_PREFIX + f.name] = f
+                return BOOK_ASSET_COVER_PREFIX + f.name
+            }
+            return path
+        }
+
+        val localTocs = LinkedHashMap<String, List<BookChapter>>()
+        val exportedShelf = mutableListOf<Book>()
+        for (book in shelfStore.books.value) {
+            if (book.isLocal) {
+                if (!includeLocalBooks) continue
+                val file = localStore.fileFor(book) ?: continue
+                val safeName = localStore.localFileName(book) ?: continue
+                assets[ZIP_ASSET_LOCAL_PREFIX + safeName] = file
+                val toc = shelfStore.readChapters(book.bookUrl)
+                if (toc.isNotEmpty()) localTocs[book.bookUrl] = toc
+            }
+            exportedShelf.add(
+                book.snapshot().copy(
+                    coverUrl = remapExportCover(book.coverUrl),
+                    customCoverUrl = remapExportCover(book.customCoverUrl),
+                ),
+            )
+        }
+
+        val currentSettings = readerSettingsStore.settings.value
+        val exportedSettings = currentSettings.copy(
+            themePresets = currentSettings.themePresets.map { preset ->
+                val bgPath = preset.bgImagePath
+                if (bgPath.isNullOrBlank() || bgDirCanonical == null) {
+                    preset
+                } else {
+                    val f = File(bgPath)
+                    val parent = runCatching { f.parentFile?.canonicalPath }.getOrNull()
+                    if (parent == bgDirCanonical && f.isFile && isSafeAssetFileName(f.name)) {
+                        assets[ZIP_ASSET_BG_PREFIX + f.name] = f
+                        preset.copy(bgImagePath = BOOK_ASSET_BG_PREFIX + f.name)
+                    } else {
+                        preset.copy(bgImagePath = null)
+                    }
+                }
+            },
+        )
+
+        val data = BookBackupData(
+            includeLocalBooks = includeLocalBooks,
+            sources = sourceStore.sources.value,
+            shelf = exportedShelf,
+            rssFeeds = subscriptions.feeds.value,
+            rssRecords = subscriptions.reading.value,
+            readerSettings = exportedSettings,
+            purification = replaceRules.state.value,
+            httpTts = httpTtsStore.sources.value,
+            coverScope = covers.scope(),
+            localTocs = localTocs,
+        )
+        return BookBackupExport(
+            data = data,
+            json = BookBackupData.encode(data),
+            assets = assets.entries.map { BookBackupAsset(it.key, it.value) },
+        )
+    }
+
+    /** Restores reading-side state from a validated [BookBackupData] and streaming asset opener. */
+    fun restoreBackup(
+        data: BookBackupData,
+        openAsset: (String) -> InputStream?,
+    ) {
+        cacheDownloader.cancelAll()
+
+        val bgDir = readerSettingsStore.backgroundsDirectory
+        val coversDir = covers.coversDirectory
+
+        fun restoreAssetFile(dir: File, entryPrefix: String, refPrefix: String, rawPath: String?): String? {
+            if (rawPath.isNullOrBlank()) return rawPath
+            if (!rawPath.startsWith(refPrefix)) return rawPath
+            val name = rawPath.removePrefix(refPrefix)
+            if (!isSafeAssetFileName(name)) return null
+            val stream = openAsset(entryPrefix + name) ?: return null
+            val target = File(dir, name)
+            return runCatching {
+                stream.use { writeStreamAtomically(target, it) }
+                target.absolutePath
+            }.getOrNull()
+        }
+
+        val restoredSettings = data.readerSettings.copy(
+            themePresets = data.readerSettings.themePresets.map { preset ->
+                val raw = preset.bgImagePath
+                if (raw.isNullOrBlank()) preset
+                else if (raw.startsWith(BOOK_ASSET_BG_PREFIX)) {
+                    preset.copy(bgImagePath = restoreAssetFile(bgDir, ZIP_ASSET_BG_PREFIX, BOOK_ASSET_BG_PREFIX, raw))
+                } else {
+                    // Drop device-specific paths that do not exist on this device.
+                    val existing = File(raw).takeIf { it.isFile }?.absolutePath
+                    preset.copy(bgImagePath = existing)
+                }
+            },
+        )
+
+        val keptLocalNames = HashSet<String>()
+        val restoredShelf = mutableListOf<Book>()
+        for (rawBook in data.shelf) {
+            if (rawBook.isLocal) {
+                if (!data.includeLocalBooks) continue
+                val fileName = localStore.localFileName(rawBook) ?: continue
+                val stream = openAsset(ZIP_ASSET_LOCAL_PREFIX + fileName)
+                if (stream != null) {
+                    val saved = runCatching { stream.use { localStore.writeRestoredFile(fileName, it) } }.getOrNull()
+                    if (saved == null) continue
+                    keptLocalNames.add(fileName)
+                } else if (localStore.fileFor(rawBook) != null) {
+                    keptLocalNames.add(fileName)
+                } else {
+                    continue
+                }
+            }
+            restoredShelf.add(
+                rawBook.copy(
+                    coverUrl = restoreAssetFile(coversDir, ZIP_ASSET_COVER_PREFIX, BOOK_ASSET_COVER_PREFIX, rawBook.coverUrl),
+                    customCoverUrl = restoreAssetFile(coversDir, ZIP_ASSET_COVER_PREFIX, BOOK_ASSET_COVER_PREFIX, rawBook.customCoverUrl),
+                ),
+            )
+        }
+
+        sourceStore.replaceAll(data.sources)
+        if (data.includeLocalBooks) {
+            localStore.clearAllMemory()
+            shelfStore.replaceAll(restoredShelf, preserveLocalBooks = false)
+            for ((bookUrl, chapters) in data.localTocs) {
+                if (restoredShelf.any { it.bookUrl == bookUrl }) {
+                    shelfStore.writeChapters(bookUrl, chapters)
+                }
+            }
+            localStore.pruneUnused(keptLocalNames)
+        } else {
+            shelfStore.replaceAll(restoredShelf, preserveLocalBooks = true)
+        }
+        subscriptions.replaceAll(data.rssFeeds, data.rssRecords)
+        readerSettingsStore.replace(restoredSettings)
+        replaceRules.replace(data.purification)
+        httpTtsStore.replaceAll(data.httpTts)
+        covers.saveScope(data.coverScope)
+    }
+
     private fun matchChapterIndex(
         chapters: List<BookChapter>,
         currentTitle: String?,

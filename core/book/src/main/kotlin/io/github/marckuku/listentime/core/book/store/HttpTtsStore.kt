@@ -105,6 +105,13 @@ class HttpTtsStore(dir: File) {
         }
     }
 
+    fun replaceAll(list: List<HttpTtsSource>) {
+        synchronized(lock) {
+            _sources.value = list
+            persist(list)
+        }
+    }
+
     fun exportJson(items: List<HttpTtsSource> = _sources.value): String =
         BookJson.encodeToString(ListSerializer(HttpTtsSource.serializer()), items)
 
