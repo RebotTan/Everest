@@ -3,6 +3,7 @@ package io.github.marckuku.listentime.core.book.engine
 import io.github.marckuku.listentime.core.book.model.HttpTtsEmotion
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
+import io.github.marckuku.listentime.core.book.narration.SegmentKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
@@ -101,6 +102,7 @@ data class ReadAloudUtterance(
     val paraIndex: Int,
     val charOffset: Int,
     val text: String,
+    val kind: SegmentKind = SegmentKind.Narration,
 )
 
 /**
@@ -112,12 +114,27 @@ object ReadAloudTextSplitter {
 
     private const val MAX_CHUNK_CHARS = 320
 
-    fun splitChapter(title: String, body: String, includeTitle: Boolean = true): List<ReadAloudUtterance> {
+    fun splitChapter(title: String, body: String, includeTitle: Boolean = true): List<ReadAloudUtterance> =
+        splitChapterInternal(title, body, includeTitle, splitQuotes = false)
+
+    /**
+     * Quote-aware splitter for multi-role narration: separates CJK quoted dialogue (`“...”`, `「...」`, `『...』`)
+     * from narration while keeping 100% exact `paraIndex` and `charOffset` alignment with [ProcessedChapter.text].
+     */
+    fun splitChapterForMultiRole(title: String, body: String, includeTitle: Boolean = true): List<ReadAloudUtterance> =
+        splitChapterInternal(title, body, includeTitle, splitQuotes = true)
+
+    private fun splitChapterInternal(
+        title: String,
+        body: String,
+        includeTitle: Boolean,
+        splitQuotes: Boolean,
+    ): List<ReadAloudUtterance> {
         val out = ArrayList<ReadAloudUtterance>()
         var seq = 0
         val cleanTitle = title.trim()
         if (includeTitle && cleanTitle.isNotEmpty()) {
-            out.add(ReadAloudUtterance(index = seq++, paraIndex = -1, charOffset = 0, text = cleanTitle))
+            out.add(ReadAloudUtterance(index = seq++, paraIndex = -1, charOffset = 0, text = cleanTitle, kind = SegmentKind.Narration))
         }
         val paragraphs = body.replace("\r\n", "\n")
             .split('\n')
@@ -126,27 +143,62 @@ object ReadAloudTextSplitter {
 
         var runningOffset = 0
         for ((paraIdx, para) in paragraphs.withIndex()) {
-            val chunks = splitLongParagraph(para)
-            var innerOffset = 0
-            for (chunk in chunks) {
-                // A split may have trimmed spaces. Keep offsets in the original paragraph for time seeks.
-                val start = para.indexOf(chunk, innerOffset).takeIf { it >= 0 } ?: innerOffset
-                if (hasSpeakableContent(chunk)) {
-                    out.add(
-                        ReadAloudUtterance(
-                            index = seq++,
-                            paraIndex = paraIdx,
-                            charOffset = runningOffset + start,
-                            text = chunk,
-                        ),
-                    )
+            val segments = if (splitQuotes) splitParagraphByQuotes(para) else listOf(para to SegmentKind.Narration)
+            var searchCursor = 0
+            for ((segText, segKind) in segments) {
+                val segStart = para.indexOf(segText, searchCursor).takeIf { it >= 0 } ?: searchCursor
+                val chunks = splitLongParagraph(segText)
+                var innerOffset = 0
+                for (chunk in chunks) {
+                    val localStart = segText.indexOf(chunk, innerOffset).takeIf { it >= 0 } ?: innerOffset
+                    if (hasSpeakableContent(chunk)) {
+                        out.add(
+                            ReadAloudUtterance(
+                                index = seq++,
+                                paraIndex = paraIdx,
+                                charOffset = runningOffset + segStart + localStart,
+                                text = chunk,
+                                kind = segKind,
+                            ),
+                        )
+                    }
+                    innerOffset = localStart + chunk.length
                 }
-                innerOffset = start + chunk.length
+                searchCursor = segStart + segText.length
             }
             // One separator between normalized paragraphs.
             runningOffset += para.length + 1
         }
         return out
+    }
+
+    private val QuotePairRegex = Regex("""“[^”\n]{1,500}”|「[^」\n]{1,500}」|『[^』\n]{1,500}』""")
+
+    internal fun splitParagraphByQuotes(para: String): List<Pair<String, SegmentKind>> {
+        val matches = QuotePairRegex.findAll(para).toList()
+        if (matches.isEmpty()) return listOf(para to SegmentKind.Narration)
+        val out = ArrayList<Pair<String, SegmentKind>>(matches.size * 2 + 1)
+        var cursor = 0
+        for (m in matches) {
+            if (m.range.first > cursor) {
+                val before = para.substring(cursor, m.range.first).trim()
+                if (before.isNotEmpty() && hasSpeakableContent(before)) {
+                    out += before to SegmentKind.Narration
+                }
+            }
+            val quoteText = m.value.trim()
+            if (quoteText.isNotEmpty() && hasSpeakableContent(quoteText)) {
+                out += quoteText to SegmentKind.Dialogue
+            }
+            cursor = m.range.last + 1
+        }
+        if (cursor < para.length) {
+            val tail = para.substring(cursor).trim()
+            if (tail.isNotEmpty() && hasSpeakableContent(tail)) {
+                out += tail to SegmentKind.Narration
+            }
+        }
+        return out.ifEmpty { listOf(para to SegmentKind.Narration) }
     }
 
     private fun splitLongParagraph(para: String): List<String> {

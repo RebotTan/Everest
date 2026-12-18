@@ -246,7 +246,7 @@ internal fun XmAppContent(
                 AppRoute.Search, is AppRoute.AllAlbums, is AppRoute.CategoryAlbums, is AppRoute.HotRanking,
                 is AppRoute.AlbumPage, is AppRoute.AnchorPage, AppRoute.Player, AppRoute.Plugins, is AppRoute.MusicDetail, is AppRoute.MusicLookup, AppRoute.MusicSearch,
                 AppRoute.Recent, is AppRoute.LibraryPage, is AppRoute.LocalSheet, AppRoute.LibrarySearch,
-                AppRoute.Downloads, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.SpeechGlossaries, AppRoute.MusicSettings, AppRoute.BookSettings, AppRoute.About,
+                AppRoute.Downloads, AppRoute.AiSettings, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.SpeechGlossaries, AppRoute.MusicSettings, AppRoute.BookSettings, AppRoute.About,
                 AppRoute.BookSources, AppRoute.BookSearch, is AppRoute.BookDetail, is AppRoute.BookReader,
                 is AppRoute.Licenses -> Unit
                 else -> accounts?.clearError()
@@ -519,6 +519,7 @@ internal fun XmAppContent(
                                     { songs -> musicPlayer?.playback?.playList(songs, 0, source = MusicPlaySource(MusicPlaySource.Type.Download)) }, plugins, { navigator.push(AppRoute.Plugins) }, musicBrowse,
                                     { sheet, ranking -> openMusic(if (ranking) MusicDetailKind.TopList else MusicDetailKind.Sheet, sheet) },
                                     { navigator.push(AppRoute.MusicSearch) }, libraryTab = libraryTab, onDownloads = { navigator.push(AppRoute.Downloads) },
+                                    onAiSettings = { navigator.push(AppRoute.AiSettings) },
                                     onAppearance = { navigator.push(AppRoute.Appearance) },
                                     onListenSettings = { navigator.push(AppRoute.ListenSettings) },
                                     onMusicSettings = { navigator.push(AppRoute.MusicSettings) },
@@ -682,6 +683,27 @@ internal fun XmAppContent(
                                 onPlay = { albumId, trackId -> playback?.playEpisode(albumId, trackId) },
                                 onPlaySongs = { songs, index -> musicPlayer?.playback?.playList(songs, index, source = MusicPlaySource(MusicPlaySource.Type.Download)) },
                                 onBack = { navigator.pop() },
+                            )
+                        }
+                    }
+                    entry<AppRoute.AiSettings> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        val voicePool by app.books.multiRoleStore.voicePool.collectAsStateWithLifecycle()
+                        var showVoicePool by rememberSaveable { mutableStateOf(false) }
+                        Surface(Modifier.fillMaxSize()) {
+                            AiSettingsPage(
+                                store = app.aiSettings,
+                                client = app.aiClient,
+                                voicePoolSummary = voicePoolSummaryText(voicePool),
+                                onOpenVoicePool = { showVoicePool = true },
+                                onBack = { navigator.pop() },
+                            )
+                        }
+                        if (showVoicePool) {
+                            VoicePoolSheet(
+                                bookManager = app.books,
+                                readAloud = app.bookReadAloud,
+                                onDismiss = { showVoicePool = false },
                             )
                         }
                     }
@@ -986,6 +1008,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
     onPlayEpisode: (String, String) -> Unit, onPlaySongs: (List<MusicItem>) -> Unit = {}, plugins: PluginsViewModel? = null, onPlugins: () -> Unit = {},
     musicBrowse: MusicBrowseViewModel? = null, onOpenSheet: (MusicSheet, Boolean) -> Unit = { _, _ -> }, onMusicSearch: () -> Unit = {},
     onDownloads: () -> Unit = {},
+    onAiSettings: () -> Unit = {},
     onAppearance: () -> Unit = {}, onListenSettings: () -> Unit = {}, onMusicSettings: () -> Unit = {},
     onBookSettings: () -> Unit = {},
     onBackup: () -> Unit = {},
@@ -1054,6 +1077,9 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                     val active = tasks.size - done
                     stringResource(R.string.downloads_storage_summary, done, active)
                 }
+                val aiConfig = (LocalContext.current.applicationContext as? XmApplication)
+                    ?.aiSettings?.config?.collectAsStateWithLifecycle()?.value
+                val aiSummary = aiConfig?.let { aiSummaryText(it) }
                 MeScreen(
                     viewModel = accounts,
                     language = language,
@@ -1062,6 +1088,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                     onLanguage = { showLanguage = true },
                     onAppearance = onAppearance,
                     onDownloads = onDownloads,
+                    onAiSettings = onAiSettings,
                     onListen = onListenSettings,
                     onMusic = onMusicSettings,
                     onBook = onBookSettings,
@@ -1071,6 +1098,7 @@ private fun TabContent(destination: Destination, holder: SaveableStateHolder, ac
                     bookSummary = bookSummary,
                     appearanceSummary = appearanceSummary,
                     downloadsSummary = downloadsSummary,
+                    aiSummary = aiSummary,
                     versionLabel = updates?.versionLabel?.let { "v$it" },
                 )
                 if (showLanguage) LanguageDialog(language, { showLanguage = false; setAppLanguage(it) }, { showLanguage = false })

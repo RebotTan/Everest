@@ -34,17 +34,19 @@ import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
-internal enum class NarrationTool { Contents, Manager, Speed, Timer, Reading, Purify }
+internal enum class NarrationTool { Contents, Manager, Speed, Timer, Reading, Purify, Cast, VoicePool }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NarrationToolSheet(
     bookManager: BookManager,
     onPurify: () -> Unit,
+    onCast: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val purification by bookManager.replaceRules.state.collectAsStateWithLifecycle()
+    val aiConfig = bookManager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
     val colors = MaterialTheme.colorScheme
 
     FloatingSheet(
@@ -95,6 +97,60 @@ internal fun NarrationToolSheet(
                 checked = settings.ttsAutoNextChapter,
                 onCheckedChange = null,
             )
+        }
+
+        if (onCast != null && aiConfig?.isConfigured == true) {
+            Spacer(Modifier.height(2.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .quietClickable(role = Role.Button, onClick = onCast),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = XmIcons.Outlined.RecordVoiceOver,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.primary,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ai_cast_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(
+                                if (aiConfig.multiRoleEnabled) R.string.ai_multi_role_status_on
+                                else R.string.ai_multi_role_status_off,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = XmIcons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(2.dp))

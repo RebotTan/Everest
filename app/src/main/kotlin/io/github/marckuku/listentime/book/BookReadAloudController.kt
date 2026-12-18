@@ -30,9 +30,19 @@ import io.github.marckuku.listentime.core.book.engine.ReadAloudTextSplitter
 import io.github.marckuku.listentime.core.book.engine.ReadAloudUtterance
 import io.github.marckuku.listentime.core.book.model.Book
 import io.github.marckuku.listentime.core.book.model.BookChapter
+import io.github.marckuku.listentime.core.book.model.HttpTtsEmotion
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.HttpTtsSpeaker
 import io.github.marckuku.listentime.core.book.model.TtsEngineType
+import io.github.marckuku.listentime.core.book.narration.ChapterRoleScript
+import io.github.marckuku.listentime.core.book.narration.MultiRoleAssigner
+import io.github.marckuku.listentime.core.book.narration.RoleGender
+import io.github.marckuku.listentime.core.book.narration.RoleTier
+import io.github.marckuku.listentime.core.book.narration.ScriptLineRole
+import io.github.marckuku.listentime.core.book.narration.SegmentKind
+import io.github.marckuku.listentime.core.book.narration.VoiceRef
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
 import io.github.marckuku.listentime.core.media.ListenRecord
 import io.github.marckuku.listentime.core.media.NarrationPlayback
@@ -89,6 +99,13 @@ private data class ChapterItem(
     override val coverUrl: String?,
 ) : PlaybackItem
 
+data class ParagraphSpeakerChip(
+    val utteranceIndex: Int,
+    val speaker: String,
+    val isExtra: Boolean,
+    val gender: RoleGender,
+)
+
 data class ReadAloudState(
     val processed: ProcessedChapter? = null,
     val paragraphs: List<String> = emptyList(),
@@ -113,6 +130,10 @@ data class ReadAloudState(
     val chapterFinished: Boolean = false,
     val followPosition: Boolean = true,
     val followRestoreNonce: Int = 0,
+    val multiRoleActive: Boolean = false,
+    val multiRoleAnalyzing: Boolean = false,
+    val currentSpeaker: String? = null,
+    val paragraphSpeakers: Map<Int, List<ParagraphSpeakerChip>> = emptyMap(),
 ) {
     internal val timeline = NarrationTimeline(textLength, speechRate)
     val progress get() = if (timeline.durationMs > 0) positionMs().toFloat() / timeline.durationMs else 0f
@@ -152,6 +173,7 @@ class BookReadAloudController(
 
     // Active book session
     private var bookKey = ""
+    val currentBookKey: String get() = bookKey
     var currentBook: Book? = null
         private set(value) {
             field = value
@@ -161,6 +183,15 @@ class BookReadAloudController(
         private set
     private var utterances: List<ReadAloudUtterance> = emptyList()
     private var activeChapterIndex: Int = 0
+    private var activeChapterHash: String = ""
+    private var chapterAssignments: MutableMap<Int, ScriptLineRole> = ConcurrentHashMap()
+    private var llmAssignedIndices: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    private var roleAnalysisJob: Job? = null
+    private var firstWindowReady: CompletableDeferred<Unit> = CompletableDeferred<Unit>().apply { complete(Unit) }
+    private var prewarmedChapterHash: String = ""
+    private val systemSynthMutex = Mutex()
+    private val pendingFileSynths = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    private val synthCounter = AtomicLong(0L)
     private var seekChunk: ReadAloudUtterance? = null
     private var activeUtteranceIndex: Int = 0
         set(value) {
@@ -392,11 +423,43 @@ class BookReadAloudController(
         }
     }
 
+    private fun isMultiRoleActive(): Boolean {
+        val cfg = bookManager.aiSettings?.config?.value ?: return false
+        return cfg.isConfigured && cfg.multiRoleEnabled && bookManager.aiClient != null
+    }
+
     private fun setText(content: ProcessedChapter) {
         val title = content.title
         val body = content.text
         seekChunk = null
-        utterances = ReadAloudTextSplitter.splitChapter(title, body)
+        roleAnalysisJob?.cancel()
+        roleAnalysisJob = null
+        chapterAssignments.clear()
+        llmAssignedIndices.clear()
+
+        val multiRole = isMultiRoleActive()
+        utterances = if (multiRole) {
+            ReadAloudTextSplitter.splitChapterForMultiRole(title, body)
+        } else {
+            ReadAloudTextSplitter.splitChapter(title, body)
+        }
+        activeChapterHash = if (multiRole) sha256("$bookKey|$title|$body") else ""
+
+        if (multiRole && activeChapterHash.isNotEmpty()) {
+            val cached = bookManager.multiRoleStore.readScript(activeChapterHash)
+            if (cached != null) {
+                chapterAssignments.putAll(cached.assignments)
+                llmAssignedIndices.addAll(cached.assignments.keys)
+            }
+            val cast = bookManager.multiRoleStore.castFor(bookKey)
+            val fallback = MultiRoleAssigner.heuristicAssign(utterances, utterances.indices, cast)
+            for ((idx, role) in fallback) {
+                if (!chapterAssignments.containsKey(idx)) {
+                    chapterAssignments[idx] = role
+                }
+            }
+        }
+
         val paragraphs = body.replace("\r\n", "\n")
             .lineSequence()
             .map { it.trim { ch -> ch <= ' ' || ch == '\u3000' } }
@@ -405,7 +468,243 @@ class BookReadAloudController(
         _state.value = state.value.copy(
             processed = content, chapterTitle = title, paragraphs = paragraphs, textLength = (paragraphs.sumOf { it.length + 1 } - 1).coerceAtLeast(0),
             speechRate = bookManager.readerSettings.value.ttsSpeechRate, pausedPositionMs = null, chapterFinished = false,
+            multiRoleActive = multiRole,
+            multiRoleAnalyzing = false,
+            currentSpeaker = null,
+            paragraphSpeakers = if (multiRole) buildParagraphSpeakers() else emptyMap(),
         )
+    }
+
+    fun refreshMultiRoleBindings(requeue: Boolean = true) {
+        mainScope.launch {
+            val st = _state.value
+            val multiNow = isMultiRoleActive()
+            if (!st.isActive) {
+                _state.value = st.copy(multiRoleActive = multiNow)
+                return@launch
+            }
+            val processed = st.processed
+            if (multiNow != st.multiRoleActive && processed != null) {
+                val curOffset = st.timeline.offsetAt(st.positionMs())
+                val wasSpeaking = st.isSpeaking
+                if (wasSpeaking) pause(keepFocus = true)
+                clearPrefetch()
+                setText(processed)
+                selectOffset(curOffset)
+                if (wasSpeaking) {
+                    beginSpeakingCurrentUtterance()
+                } else {
+                    publishPosition()
+                }
+                return@launch
+            }
+            if (multiNow) {
+                _state.value = _state.value.copy(
+                    paragraphSpeakers = buildParagraphSpeakers(),
+                    currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
+                )
+                if (requeue) {
+                    clearPrefetch()
+                    if (st.isSpeaking && utterances.isNotEmpty()) {
+                        keepCursor(_state.value)
+                        beginSpeakingCurrentUtterance()
+                    }
+                }
+            }
+        }
+    }
+
+    fun reassignUtteranceSpeaker(utteranceIndex: Int, speakerName: String) {
+        mainScope.launch {
+            val clean = speakerName.trim()
+            if (clean.isEmpty() || bookKey.isBlank()) return@launch
+            val bookName = currentBook?.name.orEmpty()
+            bookManager.multiRoleStore.upsertManualCharacter(bookKey, bookName, clean)
+            val prev = chapterAssignments[utteranceIndex]
+            chapterAssignments[utteranceIndex] = ScriptLineRole(
+                segmentIndex = utteranceIndex,
+                speaker = clean,
+                emotion = prev?.emotion,
+                manualOverride = true,
+            )
+            llmAssignedIndices.add(utteranceIndex)
+            if (activeChapterHash.isNotEmpty()) {
+                val script = ChapterRoleScript(
+                    chapterHash = activeChapterHash,
+                    assignments = HashMap(chapterAssignments),
+                    complete = true,
+                )
+                withContext(Dispatchers.IO) { bookManager.multiRoleStore.saveScript(script) }
+            }
+            _state.value = _state.value.copy(
+                paragraphSpeakers = buildParagraphSpeakers(),
+                currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
+            )
+            clearPrefetch()
+            if (_state.value.isSpeaking && utteranceIndex == activeUtteranceIndex) {
+                beginSpeakingCurrentUtterance()
+            }
+        }
+    }
+
+    private fun buildParagraphSpeakers(): Map<Int, List<ParagraphSpeakerChip>> {
+        if (!isMultiRoleActive() || utterances.isEmpty()) return emptyMap()
+        val cast = bookManager.multiRoleStore.castFor(bookKey)
+        val byPara = LinkedHashMap<Int, MutableList<ParagraphSpeakerChip>>()
+        for (u in utterances) {
+            if (u.kind != SegmentKind.Dialogue || u.paraIndex < 0) continue
+            val assigned = chapterAssignments[u.index]?.speaker?.takeIf { it.isNotBlank() } ?: continue
+            val character = cast.findByNameOrAlias(assigned)
+            val chip = ParagraphSpeakerChip(
+                utteranceIndex = u.index,
+                speaker = character?.name ?: assigned,
+                isExtra = character == null || character.tier == RoleTier.Extra,
+                gender = character?.gender ?: RoleGender.Unknown,
+            )
+            val list = byPara.getOrPut(u.paraIndex) { mutableListOf() }
+            if (list.none { it.speaker == chip.speaker }) {
+                list += chip
+            }
+        }
+        return byPara
+    }
+
+    private fun resolvedSpeakerName(idx: Int): String? {
+        val u = chunkAt(idx) ?: return null
+        if (u.kind != SegmentKind.Dialogue) return null
+        return chapterAssignments[u.index]?.speaker?.takeIf { it.isNotBlank() }
+    }
+
+    private fun ensureRoleAnalysisRunning(startIdx: Int) {
+        if (!isMultiRoleActive()) return
+        val client = bookManager.aiClient ?: return
+        val book = currentBook ?: return
+        val hash = activeChapterHash
+        if (hash.isEmpty() || utterances.isEmpty()) return
+        val allDialogueIndices = utterances.filter { it.kind == SegmentKind.Dialogue }.map { it.index }
+        if (allDialogueIndices.isEmpty() || allDialogueIndices.all { it in llmAssignedIndices }) {
+            if (!firstWindowReady.isCompleted) firstWindowReady.complete(Unit)
+            return
+        }
+        if (roleAnalysisJob?.isActive == true) return
+
+        val readySignal = CompletableDeferred<Unit>()
+        firstWindowReady = readySignal
+        val snapshotUtterances = utterances.toList()
+        val targetBookKey = bookKey
+        val targetBookName = book.name
+        val emotions = availableEmotionNames()
+
+        _state.value = _state.value.copy(multiRoleAnalyzing = true)
+        roleAnalysisJob = mainScope.launch(Dispatchers.IO) {
+            try {
+                // Stage 1: First window starting at current playback cursor.
+                val firstEnd = minOf(startIdx + MultiRoleAssigner.FirstWindowSize - 1, snapshotUtterances.lastIndex)
+                val firstRange = startIdx.coerceIn(0, snapshotUtterances.lastIndex)..firstEnd
+                runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, firstRange, emotions)
+                readySignal.complete(Unit)
+
+                // Stage 2: Remaining windows in chapter order.
+                var cursor = firstEnd + 1
+                while (cursor <= snapshotUtterances.lastIndex && isActive && activeChapterHash == hash) {
+                    val end = minOf(cursor + MultiRoleAssigner.ChunkWindowSize - 1, snapshotUtterances.lastIndex)
+                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, cursor..end, emotions)
+                    cursor = end + 1
+                }
+                // Backfill earlier windows if playback started mid-chapter.
+                var backCursor = 0
+                while (backCursor < startIdx && isActive && activeChapterHash == hash) {
+                    val end = minOf(backCursor + MultiRoleAssigner.ChunkWindowSize - 1, startIdx - 1)
+                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, backCursor..end, emotions)
+                    backCursor = end + 1
+                }
+                if (activeChapterHash == hash) {
+                    bookManager.multiRoleStore.saveScript(
+                        ChapterRoleScript(
+                            chapterHash = hash,
+                            assignments = HashMap(chapterAssignments),
+                            complete = true,
+                        ),
+                    )
+                }
+            } finally {
+                if (!readySignal.isCompleted) readySignal.complete(Unit)
+                withContext(Dispatchers.Main.immediate) {
+                    if (activeChapterHash == hash) {
+                        _state.value = _state.value.copy(
+                            multiRoleAnalyzing = false,
+                            paragraphSpeakers = buildParagraphSpeakers(),
+                            currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun runRoleWindow(
+        client: io.github.marckuku.listentime.core.ai.LlmClient,
+        targetBookKey: String,
+        targetBookName: String,
+        hash: String,
+        snapshotUtterances: List<ReadAloudUtterance>,
+        range: IntRange,
+        emotions: List<String>,
+    ) {
+        val windowDialogues = snapshotUtterances
+            .subList(range.first, range.last + 1)
+            .filter { it.kind == SegmentKind.Dialogue }
+        if (windowDialogues.isEmpty() || windowDialogues.all { it.index in llmAssignedIndices }) return
+        val cast = bookManager.multiRoleStore.castFor(targetBookKey)
+        val result = MultiRoleAssigner.assignWindow(
+            client = client,
+            bookName = targetBookName,
+            utterances = snapshotUtterances,
+            range = range,
+            existingCast = cast,
+            availableEmotions = emotions,
+        ).getOrNull() ?: return
+
+        if (activeChapterHash != hash) return
+        if (result.discoveredCharacters.isNotEmpty()) {
+            bookManager.multiRoleStore.mergeDiscoveredCharacters(targetBookKey, targetBookName, result.discoveredCharacters)
+        }
+        for ((idx, role) in result.lineRoles) {
+            val existing = chapterAssignments[idx]
+            if (existing?.manualOverride == true) continue
+            chapterAssignments[idx] = role
+            llmAssignedIndices.add(idx)
+        }
+        bookManager.multiRoleStore.saveScript(
+            ChapterRoleScript(
+                chapterHash = hash,
+                assignments = HashMap(chapterAssignments),
+                complete = false,
+            ),
+        )
+        withContext(Dispatchers.Main.immediate) {
+            if (activeChapterHash == hash) {
+                _state.value = _state.value.copy(
+                    paragraphSpeakers = buildParagraphSpeakers(),
+                    currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
+                )
+            }
+        }
+    }
+
+    private fun availableEmotionNames(): List<String> {
+        val pool = bookManager.multiRoleStore.voicePool.value
+        val sourceIds = buildSet {
+            pool.narrator?.httpSourceId?.let(::add)
+            pool.maleMainVoices.mapNotNull { it.httpSourceId }.forEach(::add)
+            pool.femaleMainVoices.mapNotNull { it.httpSourceId }.forEach(::add)
+            activeHttpSource()?.id?.let(::add)
+        }
+        return bookManager.httpTtsSources.value
+            .filter { it.id in sourceIds }
+            .flatMap { it.emotions }
+            .map { it.emotionName }
+            .distinct()
     }
 
     fun detachFollow() {
@@ -672,7 +971,7 @@ class BookReadAloudController(
             val rate = bookManager.readerSettings.value.ttsSpeechRate.coerceIn(0.5f, 3.0f)
             val timeline = NarrationTimeline(st.textLength, rate)
             val source = if (updatedType == TtsEngineType.Http) activeHttpSource() else null
-            val localSpeedOnly = speedOnly && updatedType == TtsEngineType.Http &&
+            val localSpeedOnly = !st.multiRoleActive && speedOnly && updatedType == TtsEngineType.Http &&
                 (source == null || !sourceUsesSpeakSpeed(source))
 
             val adjustedStartAt = if (st.phase == ReadAloudPhase.Speaking && st.paraIndex >= 0) {
@@ -878,6 +1177,7 @@ class BookReadAloudController(
         val engineType = resolvedEngineType()
         val label = resolvedEngineLabel()
         val chTitle = _state.value.chapterTitle
+        val multiRole = isMultiRoleActive()
 
         _state.value = _state.value.copy(
             phase = ReadAloudPhase.Loading, pausedPositionMs = null, chapterFinished = false,
@@ -894,8 +1194,11 @@ class BookReadAloudController(
             engineType = engineType,
             engineLabel = label,
             errorMessage = null,
+            multiRoleActive = multiRole,
+            currentSpeaker = if (multiRole) resolvedSpeakerName(activeUtteranceIndex) else null,
         )
         persistProgress(book, activeChapterIndex, chTitle, utterance.charOffset)
+        if (multiRole) ensureRoleAnalysisRunning(activeUtteranceIndex)
         maybePrefetchNextChapter()
 
         playJob = mainScope.launch {
@@ -908,9 +1211,13 @@ class BookReadAloudController(
                 return@launch
             }
             registerNoisyReceiver()
-            when (engineType) {
-                TtsEngineType.System -> runSystemTts(gen, activeUtteranceIndex)
-                TtsEngineType.Http -> runHttpTts(gen, activeUtteranceIndex)
+            if (multiRole) {
+                runMultiRoleTts(gen, activeUtteranceIndex)
+            } else {
+                when (engineType) {
+                    TtsEngineType.System -> runSystemTts(gen, activeUtteranceIndex)
+                    TtsEngineType.Http -> runHttpTts(gen, activeUtteranceIndex)
+                }
             }
         }
     }
@@ -1039,6 +1346,10 @@ class BookReadAloudController(
         }
 
         override fun onDone(utteranceId: String?) {
+            if (utteranceId != null && utteranceId.startsWith("synth:")) {
+                pendingFileSynths.remove(utteranceId)?.complete(true)
+                return
+            }
             val (gen, idx) = parseUtteranceId(utteranceId) ?: return
             mainScope.launch {
                 if (generation.get() != gen) return@launch
@@ -1054,6 +1365,10 @@ class BookReadAloudController(
         }
 
         override fun onError(utteranceId: String?, errorCode: Int) {
+            if (utteranceId != null && utteranceId.startsWith("synth:")) {
+                pendingFileSynths.remove(utteranceId)?.complete(false)
+                return
+            }
             val (gen, _) = parseUtteranceId(utteranceId) ?: return
             mainScope.launch {
                 if (generation.get() != gen) return@launch
@@ -1078,6 +1393,241 @@ class BookReadAloudController(
         lastAppliedRate = -1f
         lastAppliedPitch = -1f
         queuedUpToIndex = -1
+    }
+
+    // -------------------------------------------------------------------------
+    // Multi-role TTS backend (Unified HTTP + System synthesizeToFile -> ExoPlayer)
+    // -------------------------------------------------------------------------
+
+    private suspend fun runMultiRoleTts(gen: Long, idx: Int) {
+        val u = chunkAt(idx) ?: return
+        // Zero-wait for narration; bounded grace wait for dialogue so playback never stalls on slow networks.
+        if (u.kind == SegmentKind.Dialogue && u.index !in llmAssignedIndices) {
+            withTimeoutOrNull(1_600L) { firstWindowReady.await() }
+            if (generation.get() != gen) return
+        }
+        val settings = bookManager.readerSettings.value
+        val rate = settings.ttsSpeechRate.coerceIn(0.5f, 3.0f)
+        val pitch = settings.ttsPitch.coerceIn(0.5f, 2.0f)
+        val resolved = resolveEffectiveVoice(idx)
+
+        val audioFile = try {
+            scheduleMultiRolePrefetch(idx, rate, pitch, resolved).await()
+        } catch (e: Exception) {
+            if (generation.get() != gen) return
+            failPlayback(e.message ?: "Multi-role TTS failed")
+            return
+        }
+        if (generation.get() != gen) return
+
+        val player = sharedPlayer.value ?: return
+        player.volume = 1f
+        val httpSrc = resolved.httpSource
+        val playbackRate = if (resolved.useSystem || (httpSrc != null && sourceUsesSpeakSpeed(httpSrc))) 1.0f else rate
+        player.playbackParameters = PlaybackParameters(playbackRate)
+        val clip = MediaItem.Builder().setMediaId("tts:$gen").setUri(Uri.fromFile(audioFile)).build()
+        player.setMediaSource(androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(
+            androidx.media3.datasource.FileDataSource.Factory(),
+        ).createMediaSource(clip))
+        player.prepare()
+        player.play()
+        _state.value = _state.value.copy(
+            phase = ReadAloudPhase.Speaking,
+            speechStartedAt = SystemClock.elapsedRealtime(),
+            errorMessage = null,
+            currentSpeaker = resolvedSpeakerName(idx),
+        )
+
+        for (lookahead in (idx + 1)..minOf(idx + HTTP_PREFETCH_COUNT, utterances.lastIndex)) {
+            val nextVoice = resolveEffectiveVoice(lookahead)
+            scheduleMultiRolePrefetch(lookahead, rate, pitch, nextVoice)
+        }
+    }
+
+    private data class EffectiveVoice(
+        val useSystem: Boolean,
+        val httpSource: HttpTtsSource? = null,
+        val httpSpeaker: HttpTtsSpeaker? = null,
+        val httpEmotion: HttpTtsEmotion? = null,
+        val systemEnginePkg: String = "",
+        val systemVoiceName: String = "",
+    )
+
+    private fun resolveEffectiveVoice(idx: Int): EffectiveVoice {
+        val u = chunkAt(idx)
+        val role = u?.let { chapterAssignments[it.index] }
+        val pool = bookManager.multiRoleStore.voicePool.value
+        val avoid = buildSet {
+            for (neighbor in (idx - 2)..(idx + 2)) {
+                if (neighbor == idx) continue
+                val nU = utterances.getOrNull(neighbor) ?: continue
+                if (nU.kind != SegmentKind.Dialogue) continue
+                val nSp = chapterAssignments[nU.index]?.speaker ?: continue
+                if (nSp == role?.speaker) continue
+                val nChar = bookManager.multiRoleStore.castFor(bookKey).findByNameOrAlias(nSp)
+                (nChar?.pinnedVoice?.storageKey ?: nChar?.autoVoiceKey)?.let(::add)
+            }
+        }
+        val ref: VoiceRef? = if (u != null) {
+            bookManager.multiRoleStore.resolveVoiceForSegment(
+                kind = u.kind,
+                speakerName = role?.speaker,
+                bookKey = bookKey,
+                pool = pool,
+                avoidVoiceKeys = avoid,
+            )
+        } else {
+            pool.narrator
+        }
+        val settings = bookManager.readerSettings.value
+        if (ref != null) {
+            if (ref.engineType == TtsEngineType.Http) {
+                val src = ref.httpSourceId?.let { bookManager.httpTtsStore.get(it) } ?: activeHttpSource()
+                if (src != null) {
+                    val speaker = ref.httpToneId?.takeIf { it.isNotBlank() }?.let { tid ->
+                        src.speakers.firstOrNull { it.toneID == tid }
+                    } ?: src.activeSpeaker()
+                    val emotion = role?.emotion?.takeIf { it.isNotBlank() }?.let { emo ->
+                        src.emotions.firstOrNull { it.emotionName == emo || it.emotionTag.equals(emo, ignoreCase = true) }
+                    } ?: src.activeEmotion()
+                    return EffectiveVoice(
+                        useSystem = false,
+                        httpSource = src,
+                        httpSpeaker = speaker,
+                        httpEmotion = emotion,
+                    )
+                }
+            } else {
+                return EffectiveVoice(
+                    useSystem = true,
+                    systemEnginePkg = ref.systemEnginePkg.ifBlank { settings.ttsSystemEnginePkg },
+                    systemVoiceName = ref.systemVoiceName.ifBlank { settings.ttsSystemVoiceName },
+                )
+            }
+        }
+        // Fallback to active default TTS engine.
+        val defaultSrc = if (resolvedEngineType() == TtsEngineType.Http) activeHttpSource() else null
+        return if (defaultSrc != null) {
+            val emotion = role?.emotion?.takeIf { it.isNotBlank() }?.let { emo ->
+                defaultSrc.emotions.firstOrNull { it.emotionName == emo || it.emotionTag.equals(emo, ignoreCase = true) }
+            } ?: defaultSrc.activeEmotion()
+            EffectiveVoice(
+                useSystem = false,
+                httpSource = defaultSrc,
+                httpSpeaker = defaultSrc.activeSpeaker(),
+                httpEmotion = emotion,
+            )
+        } else {
+            EffectiveVoice(
+                useSystem = true,
+                systemEnginePkg = settings.ttsSystemEnginePkg,
+                systemVoiceName = settings.ttsSystemVoiceName,
+            )
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun scheduleMultiRolePrefetch(
+        idx: Int,
+        rate: Float,
+        pitch: Float,
+        voice: EffectiveVoice,
+    ): Deferred<File> {
+        prefetchMap[idx]?.let { existing ->
+            val completedOk = existing.isCompleted && !existing.isCancelled && existing.getCompletionExceptionOrNull() == null
+            if (existing.isActive || completedOk) return existing
+        }
+        val text = chunkAt(idx)?.text.orEmpty()
+        val job = mainScope.async(Dispatchers.IO) {
+            if (!voice.useSystem && voice.httpSource != null) {
+                val source = voice.httpSource
+                val stateSig = io.github.marckuku.listentime.core.book.store.SourceStateStore.stateSignature(source.getKey())
+                val cacheVer = io.github.marckuku.listentime.core.book.engine.BookMemoryCache.version
+                val cacheKey = sha256(
+                    "mr:http|${source.id}|${source.url}|${voice.httpSpeaker?.toneID}|${voice.httpEmotion?.emotionTag}|" +
+                        "$stateSig|$cacheVer|${if (sourceUsesSpeakSpeed(source)) rate else 1f}|$text",
+                )
+                val cachedFile = File(ttsCacheDir, "$cacheKey.audio")
+                if (cachedFile.exists() && cachedFile.length() > 0L) {
+                    cachedFile.setLastModified(System.currentTimeMillis())
+                    return@async cachedFile
+                }
+                var lastErr: Exception? = null
+                for (attempt in 0 until 2) {
+                    try {
+                        val res = HttpTtsSynthesizer.synthesize(
+                            source = source,
+                            text = text,
+                            rateMultiplier = rate,
+                            speakerOverride = voice.httpSpeaker,
+                            emotionOverride = voice.httpEmotion,
+                        )
+                        val tmp = File(ttsCacheDir, "$cacheKey.tmp")
+                        tmp.writeBytes(res.bytes)
+                        if (!tmp.renameTo(cachedFile)) {
+                            cachedFile.writeBytes(res.bytes)
+                            tmp.delete()
+                        }
+                        trimTtsCacheIfNeeded()
+                        return@async cachedFile
+                    } catch (e: Exception) {
+                        lastErr = e
+                        if (attempt == 0) delay(400L)
+                    }
+                }
+                throw lastErr ?: IllegalStateException("HTTP TTS synthesis failed")
+            } else {
+                val cacheKey = sha256("mr:sys|${voice.systemEnginePkg}|${voice.systemVoiceName}|$rate|$pitch|$text")
+                val cachedFile = File(ttsCacheDir, "$cacheKey.wav")
+                if (cachedFile.exists() && cachedFile.length() > 44L) {
+                    cachedFile.setLastModified(System.currentTimeMillis())
+                    return@async cachedFile
+                }
+                synthesizeSystemToFile(voice.systemEnginePkg, voice.systemVoiceName, text, rate, pitch, cachedFile)
+                trimTtsCacheIfNeeded()
+                cachedFile
+            }
+        }
+        prefetchMap[idx] = job
+        return job
+    }
+
+    private suspend fun synthesizeSystemToFile(
+        enginePkg: String,
+        voiceName: String,
+        text: String,
+        rate: Float,
+        pitch: Float,
+        targetFile: File,
+    ) {
+        systemSynthMutex.withLock {
+            val synthId = "synth:${synthCounter.incrementAndGet()}"
+            val done = CompletableDeferred<Boolean>()
+            pendingFileSynths[synthId] = done
+            val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp.wav")
+            try {
+                val started = withContext(Dispatchers.Main.immediate) {
+                    val ready = ensureSystemTts(enginePkg)
+                    val tts = if (ready) systemTts else null
+                    if (tts == null) return@withContext false
+                    applySystemTtsParams(tts, voiceName, rate, pitch)
+                    tts.synthesizeToFile(text, null, tmpFile, synthId) == TextToSpeech.SUCCESS
+                }
+                if (!started) error("System TTS synthesizeToFile failed")
+                val ok = withTimeoutOrNull(25_000L) { done.await() } == true
+                if (!ok || !tmpFile.exists() || tmpFile.length() <= 0L) {
+                    error("System TTS audio output empty")
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tmpFile.renameTo(targetFile)) {
+                    tmpFile.copyTo(targetFile, overwrite = true)
+                    tmpFile.delete()
+                }
+            } finally {
+                pendingFileSynths.remove(synthId)
+                tmpFile.delete()
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1275,12 +1825,51 @@ class BookReadAloudController(
     private fun maybePrefetchNextChapter() {
         val book = currentBook ?: return
         if (!bookManager.readerSettings.value.ttsAutoNextChapter) return
-        if (utterances.isEmpty() || activeUtteranceIndex < utterances.size - 3) return
+        val multiRole = isMultiRoleActive()
+        val threshold = if (multiRole) {
+            minOf((utterances.size * 0.7f).toInt(), (utterances.size - 10).coerceAtLeast(0))
+        } else {
+            utterances.size - 3
+        }
+        if (utterances.isEmpty() || activeUtteranceIndex < threshold) return
         val nextIdx = findReadableNeighborIndex(activeChapterIndex, 1) ?: return
         val nextCh = currentChapters.getOrNull(nextIdx) ?: return
-        if (bookManager.readCachedChapterContent(book.bookUrl, nextCh) != null) return
         mainScope.launch(Dispatchers.IO) {
-            runCatching { bookManager.loadChapterContent(book, nextCh, currentChapters, forceRefresh = false) }
+            val body = bookManager.readCachedChapterContent(book.bookUrl, nextCh)
+                ?: bookManager.loadChapterContent(book, nextCh, currentChapters, forceRefresh = false).getOrNull()
+                ?: return@launch
+            if (!multiRole) return@launch
+            val client = bookManager.aiClient ?: return@launch
+            val processed = processCurrent(book, nextCh, body)
+            val nextHash = sha256("$bookKey|${processed.title}|${processed.text}")
+            if (nextHash == prewarmedChapterHash) return@launch
+            if (bookManager.multiRoleStore.readScript(nextHash)?.complete == true) {
+                prewarmedChapterHash = nextHash
+                return@launch
+            }
+            prewarmedChapterHash = nextHash
+            val nextUtterances = ReadAloudTextSplitter.splitChapterForMultiRole(processed.title, processed.text)
+            if (nextUtterances.isEmpty()) return@launch
+            val firstEnd = minOf(MultiRoleAssigner.FirstWindowSize - 1, nextUtterances.lastIndex)
+            val cast = bookManager.multiRoleStore.castFor(bookKey)
+            val res = MultiRoleAssigner.assignWindow(
+                client = client,
+                bookName = book.name,
+                utterances = nextUtterances,
+                range = 0..firstEnd,
+                existingCast = cast,
+                availableEmotions = availableEmotionNames(),
+            ).getOrNull() ?: return@launch
+            if (res.discoveredCharacters.isNotEmpty()) {
+                bookManager.multiRoleStore.mergeDiscoveredCharacters(bookKey, book.name, res.discoveredCharacters)
+            }
+            bookManager.multiRoleStore.saveScript(
+                ChapterRoleScript(
+                    chapterHash = nextHash,
+                    assignments = res.lineRoles,
+                    complete = firstEnd >= nextUtterances.lastIndex,
+                ),
+            )
         }
     }
 
@@ -1319,6 +1908,11 @@ class BookReadAloudController(
         generation.incrementAndGet()
         playJob?.cancel()
         playJob = null
+        roleAnalysisJob?.cancel()
+        roleAnalysisJob = null
+        activeChapterHash = ""
+        chapterAssignments.clear()
+        llmAssignedIndices.clear()
         sleepTimer.cancel()
         seekChunk = null
         pausedByTransientFocusLoss = false

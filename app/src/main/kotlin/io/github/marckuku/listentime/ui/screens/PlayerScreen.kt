@@ -219,6 +219,7 @@ internal fun PlayerSheet(
         var showTranscriptSettings by remember(episode?.album?.id, episode?.track?.id) { mutableStateOf(false) }
         var hasOfficialTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
         var preferGeneratedTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
+    var preferRefinedTranscript by remember(episode?.track?.id) { mutableStateOf(true) }
         fun startEpisodeTranscription(target: PlaybackSelection, resetExisting: Boolean = false) {
             transcriptCoordinator?.startManual(
                 albumId = target.album.id,
@@ -302,6 +303,7 @@ internal fun PlayerSheet(
                                         transcript = transcript,
                                         speech = speech,
                                         preferGenerated = preferGeneratedTranscript,
+                                        preferRefined = preferRefinedTranscript,
                                         fetchOfficial = { id, force ->
                                             transcriptCoordinator?.officialManuscript(id, forceRefresh = force)
                                                 ?: transcript.manuscript(id)
@@ -429,10 +431,14 @@ internal fun PlayerSheet(
             PlayerTranscriptSettingsSheet(
                 albumId = episode.album.id,
                 albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
+                episodeTitle = episode.track.title,
+                albumIntro = episode.album.intro,
                 trackId = episode.track.id,
                 hasOfficialTranscript = hasOfficialTranscript,
                 preferGenerated = preferGeneratedTranscript,
                 onPreferGenerated = { preferGeneratedTranscript = it },
+                preferRefined = preferRefinedTranscript,
+                onPreferRefined = { preferRefinedTranscript = it },
                 speech = speech,
                 onTranscribe = { startEpisodeTranscription(episode, resetExisting = true) },
                 onDismiss = { showTranscriptSettings = false },

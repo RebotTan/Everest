@@ -2,6 +2,7 @@ package io.github.marckuku.listentime.backup
 
 import io.github.marckuku.listentime.core.account.AccountSnapshot
 import io.github.marckuku.listentime.core.account.AccountSnapshotCodec
+import io.github.marckuku.listentime.core.ai.AiConfig
 import io.github.marckuku.listentime.core.book.BookBackupData
 import io.github.marckuku.listentime.core.book.ZIP_ASSET_BG_PREFIX
 import io.github.marckuku.listentime.core.book.ZIP_ASSET_COVER_PREFIX
@@ -104,6 +105,7 @@ data class BackupSettingsPayload(
     val glossaries: List<AlbumGlossary>?,
     val autoTranscribe: Boolean? = null,
     val musicBrowsePrefs: MusicBrowsePrefsSnapshot? = null,
+    val aiConfig: AiConfig? = null,
 )
 
 /** File streamed into a ZIP archive at [entryPath]. */
@@ -529,6 +531,7 @@ object BackupArchive {
             put("glossaries", json.encodeToJsonElement(ListSerializer(AlbumGlossary.serializer()), list))
         }
         s.autoTranscribe?.let { put("autoTranscribe", it) }
+        s.aiConfig?.let { put("aiConfig", json.encodeToJsonElement(AiConfig.serializer(), it)) }
     }
 
     private fun decodeSettings(root: JsonObject): BackupSettingsPayload {
@@ -595,6 +598,9 @@ object BackupArchive {
             glossaries = glossaries,
             autoTranscribe = root.bool("autoTranscribe"),
             musicBrowsePrefs = musicBrowsePrefs,
+            aiConfig = (root["aiConfig"] as? JsonObject)?.let { obj ->
+                runCatching { json.decodeFromJsonElement(AiConfig.serializer(), obj) }.getOrNull()
+            },
         )
     }
 

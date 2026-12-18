@@ -88,6 +88,7 @@ dependencies {
     implementation(project(":core:media"))
     implementation(project(":core:download"))
     implementation(project(":core:plugin"))
+    implementation(project(":core:ai"))
     implementation(project(":core:speech"))
     implementation(project(":core:book"))
     implementation(libs.androidx.media3.exoplayer)

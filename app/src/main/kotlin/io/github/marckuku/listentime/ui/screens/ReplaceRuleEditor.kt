@@ -24,9 +24,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.book.BookManager
 import io.github.marckuku.listentime.core.book.ProcessedChapter
+import io.github.marckuku.listentime.core.book.ai.CandidatePurifyRule
+import io.github.marckuku.listentime.core.book.ai.SmartPurifyEngine
 import io.github.marckuku.listentime.core.book.engine.BookHttpClient
 import io.github.marckuku.listentime.core.book.engine.BookNetworkUtils
 import io.github.marckuku.listentime.core.book.model.Book
@@ -75,6 +78,18 @@ internal fun RuleEditor(
     var running by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<ProcessedChapter?>(null) }
     var before by remember { mutableStateOf(false) }
+    val aiConfig = manager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
+    val canSmartGeneralize = aiConfig?.isConfigured == true &&
+        aiConfig.smartPurifyEnabled &&
+        manager.aiClient != null &&
+        book != null &&
+        chapter != null &&
+        content != null
+    var generalizing by remember { mutableStateOf(false) }
+    var preGeneralizeDraft by remember { mutableStateOf<ReplaceRule?>(null) }
+    var smartResult by remember { mutableStateOf<CandidatePurifyRule?>(null) }
+    var smartError by remember { mutableStateOf(false) }
+    var smartShowBefore by remember { mutableStateOf(false) }
 
     fun submit(test: Boolean) {
         val rule = draft.copy(
@@ -125,14 +140,155 @@ internal fun RuleEditor(
             modifier = Modifier.fillMaxWidth(),
             label = stringResource(R.string.purify_name),
         )
+        if (canSmartGeneralize) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.purify_pattern),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (generalizing) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = stringResource(R.string.ai_purify_generalizing),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else if (preGeneralizeDraft != null) {
+                    SettingsPillButton(
+                        label = stringResource(R.string.ai_purify_restore_literal),
+                        neutral = true,
+                        onClick = {
+                            preGeneralizeDraft?.let { draft = it }
+                            preGeneralizeDraft = null
+                            smartResult = null
+                            smartError = false
+                        },
+                    )
+                } else {
+                    SettingsPillButton(
+                        label = stringResource(R.string.ai_purify_generalize),
+                        enabled = draft.pattern.isNotBlank() && !running,
+                        trailingIcon = XmIcons.Outlined.AutoAwesome,
+                        onClick = {
+                            val client = manager.aiClient ?: return@SettingsPillButton
+                            val curBook = book
+                            val curChapter = chapter
+                            val curContent = content
+                            generalizing = true
+                            smartError = false
+                            val snapshot = draft
+                            scope.launch {
+                                val res = SmartPurifyEngine.generalizeSelection(
+                                    client = client,
+                                    processor = manager.contentProcessor,
+                                    book = curBook,
+                                    chapter = curChapter,
+                                    content = curContent,
+                                    selectedText = snapshot.pattern,
+                                    baseConfig = config,
+                                )
+                                generalizing = false
+                                res.onSuccess { verified ->
+                                    preGeneralizeDraft = snapshot
+                                    smartResult = verified
+                                    smartShowBefore = false
+                                    draft = draft.copy(
+                                        name = verified.rule.name,
+                                        pattern = verified.rule.pattern,
+                                        replacement = verified.rule.replacement,
+                                        isRegex = verified.rule.isRegex,
+                                        scope = verified.rule.scope,
+                                    )
+                                    error = false
+                                }.onFailure {
+                                    smartError = true
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
         XmTextField(
             value = draft.pattern,
-            onValueChange = { draft = draft.copy(pattern = it); error = false },
+            onValueChange = { draft = draft.copy(pattern = it); error = false; smartError = false },
             modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.purify_pattern),
+            label = if (canSmartGeneralize) null else stringResource(R.string.purify_pattern),
+            placeholder = if (canSmartGeneralize) stringResource(R.string.purify_pattern) else null,
             maxLines = 6,
             isError = error,
         )
+        if (smartError) {
+            Text(
+                text = stringResource(R.string.ai_purify_generalize_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        smartResult?.let { verified ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                RuleChips {
+                    FilterChip(
+                        selected = smartShowBefore,
+                        onClick = { smartShowBefore = true },
+                        shape = CircleShape,
+                        label = { Text(stringResource(R.string.purify_before)) },
+                    )
+                    FilterChip(
+                        selected = !smartShowBefore,
+                        onClick = { smartShowBefore = false },
+                        shape = CircleShape,
+                        label = { Text(stringResource(R.string.purify_after)) },
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.purify_hits, verified.hitCount),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            val snippet = remember(verified, smartShowBefore) {
+                val src = if (smartShowBefore) verified.preview.original else verified.preview.text
+                val sample = verified.sampleMatch
+                val pos = if (sample.isNotEmpty()) verified.preview.original.indexOf(sample) else -1
+                if (pos >= 0) {
+                    val start = (pos - 60).coerceAtLeast(0).coerceAtMost(src.length)
+                    val end = (pos + sample.length + 120).coerceAtMost(src.length)
+                    src.substring(start, end).trim()
+                } else {
+                    src.take(220).trim()
+                }
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Text(
+                    text = snippet,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(12.dp),
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         XmTextField(
             value = draft.replacement,
             onValueChange = { draft = draft.copy(replacement = it) },

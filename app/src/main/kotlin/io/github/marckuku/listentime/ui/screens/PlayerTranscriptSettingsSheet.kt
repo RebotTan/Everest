@@ -56,6 +56,7 @@ import io.github.marckuku.listentime.core.speech.GlossaryPronoun
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.ModelError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
+import io.github.marckuku.listentime.core.speech.TranscriptRefineState
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsCard
@@ -75,10 +76,14 @@ import io.github.marckuku.listentime.ui.icons.XmIcons
 internal fun PlayerTranscriptSettingsSheet(
     albumId: String,
     albumTitle: String,
+    episodeTitle: String = "",
+    albumIntro: String? = null,
     trackId: String,
     hasOfficialTranscript: Boolean,
     preferGenerated: Boolean,
     onPreferGenerated: (Boolean) -> Unit,
+    preferRefined: Boolean = true,
+    onPreferRefined: (Boolean) -> Unit = {},
     speech: TranscriptManager,
     onTranscribe: () -> Unit,
     onDismiss: () -> Unit,
@@ -92,11 +97,25 @@ internal fun PlayerTranscriptSettingsSheet(
     val autoTranscribe by speech.autoTranscribe.collectAsStateWithLifecycle()
     val states by speech.states.collectAsStateWithLifecycle()
     val episodeState = states[trackId] ?: EpisodeTranscriptionState.Idle
+    val refineStates by speech.refiningStates.collectAsStateWithLifecycle()
+    val refineState = refineStates[trackId] ?: TranscriptRefineState.Idle
+    val aiConfig = speech.aiSettings?.config?.collectAsStateWithLifecycle()?.value
+    val aiReady = aiConfig?.isConfigured == true && speech.aiClient != null
     val entries = glossaries[albumId]?.entries.orEmpty()
     val context = LocalContext.current
 
     val isRunning = episodeState is EpisodeTranscriptionState.Running
-    val hasGenerated = episodeState is EpisodeTranscriptionState.Ready && episodeState.transcript.cues.isNotEmpty()
+    val isRefining = refineState is TranscriptRefineState.Running
+    val hasGenerated = when (episodeState) {
+        is EpisodeTranscriptionState.Ready -> episodeState.transcript.cues.isNotEmpty()
+        is EpisodeTranscriptionState.Running -> episodeState.cues.isNotEmpty()
+        else -> false
+    }
+    val hasRefined = when (episodeState) {
+        is EpisodeTranscriptionState.Ready -> episodeState.transcript.refinedCues.isNotEmpty()
+        is EpisodeTranscriptionState.Running -> episodeState.refinedCues.isNotEmpty()
+        else -> false
+    }
 
     FloatingSheet(
         onDismiss = onDismiss,
@@ -134,6 +153,19 @@ internal fun PlayerTranscriptSettingsSheet(
                         )
                     },
                     onSelect = onPreferGenerated,
+                )
+            }
+
+            if (aiReady && hasRefined) {
+                SheetPresets(
+                    options = listOf(true, false),
+                    selected = preferRefined,
+                    label = { refined ->
+                        stringResource(
+                            if (refined) R.string.ai_asr_view_refined else R.string.ai_asr_view_raw,
+                        )
+                    },
+                    onSelect = onPreferRefined,
                 )
             }
 
@@ -183,6 +215,52 @@ internal fun PlayerTranscriptSettingsSheet(
                     onClick = { speech.setAutoTranscribe(!autoTranscribe) },
                     trailing = { Switch(checked = autoTranscribe, onCheckedChange = null) },
                 )
+
+                if (aiReady) {
+                    val autoRefine = aiConfig.asrRefineAutoEnabled
+                    SettingsDivider()
+                    SettingsRow(
+                        title = stringResource(R.string.ai_asr_auto_title),
+                        icon = XmIcons.Outlined.AutoAwesome,
+                        supporting = stringResource(R.string.ai_asr_auto_hint),
+                        role = Role.Switch,
+                        onClick = {
+                            speech.aiSettings?.update { it.copy(asrRefineAutoEnabled = !it.asrRefineAutoEnabled) }
+                        },
+                        trailing = { Switch(checked = autoRefine, onCheckedChange = null) },
+                    )
+                    if (hasGenerated && !isRunning) {
+                        SettingsDivider()
+                        if (isRefining) {
+                            SettingsRow(
+                                title = stringResource(R.string.ai_asr_cancel_refine),
+                                icon = XmIcons.Outlined.Cancel,
+                                onClick = { speech.cancelRefine(trackId) },
+                            )
+                        } else {
+                            SettingsRow(
+                                title = stringResource(
+                                    if (hasRefined) R.string.ai_asr_refine_again else R.string.ai_asr_refine_now,
+                                ),
+                                icon = XmIcons.Outlined.Refresh,
+                                supporting = stringResource(R.string.ai_asr_refine_now_hint),
+                                onClick = {
+                                    onPreferGenerated(true)
+                                    onPreferRefined(true)
+                                    speech.refineEpisode(
+                                        albumId = albumId,
+                                        albumTitle = albumTitle,
+                                        trackId = trackId,
+                                        episodeTitle = episodeTitle,
+                                        albumIntro = albumIntro,
+                                        resetExisting = true,
+                                    )
+                                    onDismiss()
+                                },
+                            )
+                        }
+                    }
+                }
 
                 SettingsDivider()
                 SpeechPackStatusRow(

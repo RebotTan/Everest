@@ -78,13 +78,17 @@ import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
 import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
 import io.github.marckuku.listentime.core.speech.GlossaryCorrector
 import io.github.marckuku.listentime.core.speech.GlossaryEntry
+import io.github.marckuku.listentime.core.speech.GlossarySuggestion
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.TranscriptCue
 import io.github.marckuku.listentime.core.speech.TranscriptError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
+import io.github.marckuku.listentime.core.speech.TranscriptRefineState
 import io.github.marckuku.listentime.ui.components.InlineError
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
@@ -115,6 +119,7 @@ internal fun TranscriptPanel(
     transcript: XmlyTranscript,
     speech: TranscriptManager?,
     preferGenerated: Boolean,
+    preferRefined: Boolean = true,
     fetchOfficial: suspend (trackId: String, forceRefresh: Boolean) -> String? = { id, _ -> transcript.manuscript(id) },
     onOfficialLoaded: (Boolean) -> Unit,
     onRequestTranscribe: () -> Unit,
@@ -146,6 +151,8 @@ internal fun TranscriptPanel(
 
     val allStates = speech?.states?.collectAsStateWithLifecycle()?.value.orEmpty()
     val episodeSpeech = allStates[trackId] ?: EpisodeTranscriptionState.Idle
+    val refineStates = speech?.refiningStates?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val refineState = refineStates[trackId] ?: TranscriptRefineState.Idle
     val modelState = speech?.models?.state?.collectAsStateWithLifecycle()?.value ?: ModelDownloadState.NotInstalled
     val allGlossaries = speech?.glossaries?.glossaries?.collectAsStateWithLifecycle()?.value.orEmpty()
     val glossaryEntries = allGlossaries[albumId]?.entries.orEmpty()
@@ -215,6 +222,8 @@ internal fun TranscriptPanel(
                 GeneratedTranscriptContent(
                     trackId = trackId,
                     state = episodeSpeech,
+                    refineState = refineState,
+                    preferRefined = preferRefined,
                     modelState = modelState,
                     pendingAutoStart = pendingAutoStart,
                     glossaryEntries = glossaryEntries,
@@ -222,6 +231,9 @@ internal fun TranscriptPanel(
                     pauseAutoFollow = quickFixCue != null,
                     onStart = ::triggerTranscribe,
                     onCancel = { speech.cancel(trackId) },
+                    onCancelRefine = { speech.cancelRefine(trackId) },
+                    onAcceptSuggestions = { speech.acceptGlossarySuggestions(albumId, albumTitle, trackId) },
+                    onDismissSuggestions = { speech.dismissGlossarySuggestions(trackId) },
                     onCancelDownload = {
                         pendingAutoStart = false
                         speech.models.cancelDownload()
@@ -322,6 +334,8 @@ internal fun TranscriptPanel(
 private fun GeneratedTranscriptContent(
     trackId: String,
     state: EpisodeTranscriptionState,
+    refineState: TranscriptRefineState,
+    preferRefined: Boolean,
     modelState: ModelDownloadState,
     pendingAutoStart: Boolean,
     glossaryEntries: List<GlossaryEntry>,
@@ -329,6 +343,9 @@ private fun GeneratedTranscriptContent(
     pauseAutoFollow: Boolean,
     onStart: () -> Unit,
     onCancel: () -> Unit,
+    onCancelRefine: () -> Unit,
+    onAcceptSuggestions: () -> Unit,
+    onDismissSuggestions: () -> Unit,
     onCancelDownload: () -> Unit,
     onSeek: (Long) -> Unit,
     onLongPressCue: (TranscriptCue) -> Unit,
@@ -432,13 +449,32 @@ private fun GeneratedTranscriptContent(
         is EpisodeTranscriptionState.Running, is EpisodeTranscriptionState.Ready -> {
             val isRunning = state is EpisodeTranscriptionState.Running
             val waitingForAudio = (state as? EpisodeTranscriptionState.Running)?.waitingForAudio == true
+            val isRefining = refineState is TranscriptRefineState.Running
             val rawCues = when (state) {
                 is EpisodeTranscriptionState.Running -> state.cues
                 is EpisodeTranscriptionState.Ready -> state.transcript.cues
             }
-            val correctedCues = remember(rawCues, glossaryEntries) {
-                GlossaryCorrector.applyToCues(rawCues, glossaryEntries)
+            val refinedCues = when (state) {
+                is EpisodeTranscriptionState.Running -> state.refinedCues
+                is EpisodeTranscriptionState.Ready -> state.transcript.refinedCues
             }
+            val suggestions: List<GlossarySuggestion> = when (state) {
+                is EpisodeTranscriptionState.Running -> state.glossarySuggestions
+                is EpisodeTranscriptionState.Ready -> state.transcript.glossarySuggestions
+            }
+            val displaySourceCues = remember(rawCues, refinedCues, preferRefined) {
+                if (preferRefined && refinedCues.isNotEmpty()) {
+                    val lastRefinedEnd = refinedCues.maxOf { it.endMs }
+                    val trailingRaw = rawCues.filter { it.startMs >= lastRefinedEnd + 500L }
+                    if (trailingRaw.isEmpty()) refinedCues else (refinedCues + trailingRaw).sortedBy { it.startMs }
+                } else {
+                    rawCues
+                }
+            }
+            val correctedCues = remember(displaySourceCues, glossaryEntries) {
+                GlossaryCorrector.applyToCues(displaySourceCues, glossaryEntries)
+            }
+            val showOverlay = isRunning || isRefining || (preferRefined && suggestions.isNotEmpty())
             if (!isRunning && correctedCues.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding), contentAlignment = Alignment.Center) {
                     Column(
@@ -471,28 +507,52 @@ private fun GeneratedTranscriptContent(
                             pauseAutoFollow = pauseAutoFollow,
                             onSeek = onSeek,
                             onLongPressCue = onLongPressCue,
-                            modifier = Modifier.fillMaxSize().padding(bottom = if (isRunning) 68.dp else 0.dp),
+                            modifier = Modifier.fillMaxSize().padding(bottom = if (showOverlay) 68.dp else 0.dp),
                         )
                     }
-                    TranscriptStatusOverlay(
-                        running = isRunning,
-                        waitingForAudio = waitingForAudio,
-                        onCancel = onCancel,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
-                    )
+                    when {
+                        isRunning -> TranscriptStatusOverlay(
+                            running = true,
+                            label = stringResource(
+                                if (waitingForAudio) R.string.transcript_speech_following
+                                else R.string.transcript_speech_running,
+                            ),
+                            muted = waitingForAudio,
+                            onCancel = onCancel,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
+                        )
+                        isRefining -> TranscriptStatusOverlay(
+                            running = true,
+                            label = stringResource(R.string.ai_asr_refining),
+                            muted = false,
+                            onCancel = onCancelRefine,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
+                        )
+                        preferRefined && suggestions.isNotEmpty() -> GlossarySuggestionOverlay(
+                            count = suggestions.size,
+                            onAccept = onAcceptSuggestions,
+                            onDismiss = onDismissSuggestions,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** Floating status pill shown only while transcription is active so completed transcripts stay edge-to-edge. */
+/** Floating status pill shown only while transcription or refinement is active so completed transcripts stay edge-to-edge. */
 @Composable
 private fun TranscriptStatusOverlay(
     running: Boolean,
-    waitingForAudio: Boolean,
+    label: String,
+    muted: Boolean,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -513,12 +573,9 @@ private fun TranscriptStatusOverlay(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    stringResource(
-                        if (waitingForAudio) R.string.transcript_speech_following
-                        else R.string.transcript_speech_running,
-                    ),
+                    label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (waitingForAudio) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                 )
                 TextButton(
                     onClick = onCancel,
@@ -526,6 +583,45 @@ private fun TranscriptStatusOverlay(
                 ) {
                     Text(stringResource(R.string.transcript_speech_cancel))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlossarySuggestionOverlay(
+    count: Int,
+    onAccept: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.frostedDock(28.dp)) {
+        Row(
+            Modifier
+                .heightIn(min = 36.dp)
+                .padding(start = 14.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.ai_asr_glossary_found, count),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            TextButton(
+                onClick = onAccept,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text(stringResource(R.string.ai_asr_glossary_add_all))
+            }
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.action_close),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -662,6 +758,7 @@ private fun SyncedCueList(
                 val distance = if (activeIndex >= 0) abs(index - activeIndex) else Int.MAX_VALUE
                 TranscriptCueRow(
                     text = cue.text,
+                    speaker = cue.speaker,
                     distance = distance,
                     hasActive = activeIndex >= 0,
                     browsing = browsing,
@@ -685,6 +782,7 @@ private fun SyncedCueList(
 @Composable
 private fun TranscriptCueRow(
     text: String,
+    speaker: String?,
     distance: Int,
     hasActive: Boolean,
     browsing: Boolean,
@@ -719,7 +817,7 @@ private fun TranscriptCueRow(
     )
 
     // Keep identical font weight across states and apply scale via graphicsLayer so wrapping never shifts row height.
-    Box(
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = TranscriptRowInset)
@@ -731,7 +829,23 @@ private fun TranscriptCueRow(
                 top = 8.dp,
                 bottom = 8.dp,
             ),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (!speaker.isNullOrBlank()) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (active) 0.9f else 0.6f),
+                modifier = Modifier.graphicsLayer { this.alpha = alpha },
+            ) {
+                Text(
+                    text = speaker,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
         Text(
             text = text,
             style = MaterialTheme.typography.bodyLarge.copy(

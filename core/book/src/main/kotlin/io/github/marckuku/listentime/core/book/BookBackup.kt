@@ -7,6 +7,7 @@ import io.github.marckuku.listentime.core.book.model.BookSource
 import io.github.marckuku.listentime.core.book.model.HttpTtsSource
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.RssSource
+import io.github.marckuku.listentime.core.book.narration.MultiRoleBackupData
 import io.github.marckuku.listentime.core.book.store.CoverScope
 import io.github.marckuku.listentime.core.book.store.Purification
 import kotlinx.serialization.Serializable
@@ -32,6 +33,7 @@ data class BookBackupData(
     val httpTts: List<HttpTtsSource> = emptyList(),
     val coverScope: CoverScope = CoverScope(),
     val localTocs: Map<String, List<BookChapter>> = emptyMap(),
+    val multiRole: MultiRoleBackupData? = null,
 ) {
     val localBookCount: Int get() = if (includeLocalBooks) shelf.count { it.isLocal } else 0
 

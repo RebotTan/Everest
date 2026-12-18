@@ -1,5 +1,7 @@
 package io.github.marckuku.listentime.core.book
 
+import io.github.marckuku.listentime.core.ai.AiSettingsStore
+import io.github.marckuku.listentime.core.ai.LlmClient
 import io.github.marckuku.listentime.core.book.engine.BookHttpClient
 import io.github.marckuku.listentime.core.book.engine.BookNetworkUtils
 import io.github.marckuku.listentime.core.book.engine.BookRateLimiter
@@ -70,7 +72,11 @@ data class SourceTestResult(
 /**
  * High-level coordinator for book sources, bookshelf, search, chapter loading and source switching.
  */
-class BookManager(rootDir: File) {
+class BookManager(
+    rootDir: File,
+    val aiSettings: AiSettingsStore? = null,
+    val aiClient: LlmClient? = null,
+) {
     private val bookDir = File(rootDir, "books").apply {
         mkdirs()
         io.github.marckuku.listentime.core.book.store.SourceStateStore.init(this)
@@ -86,6 +92,7 @@ class BookManager(rootDir: File) {
     val contentProcessor = BookContentProcessor(replaceRules)
     val readerSettingsStore = ReaderSettingsStore(bookDir)
     val httpTtsStore = HttpTtsStore(bookDir)
+    val multiRoleStore = io.github.marckuku.listentime.core.book.narration.MultiRoleStore(bookDir)
     val cacheDownloader = BookCacheDownloader(
         sourceStore = sourceStore,
         chapterCache = chapterCache,
@@ -903,6 +910,7 @@ class BookManager(rootDir: File) {
             httpTts = httpTtsStore.sources.value,
             coverScope = covers.scope(),
             localTocs = localTocs,
+            multiRole = multiRoleStore.exportBackup(),
         )
         return BookBackupExport(
             data = data,
@@ -991,6 +999,7 @@ class BookManager(rootDir: File) {
         replaceRules.replace(data.purification)
         httpTtsStore.replaceAll(data.httpTts)
         covers.saveScope(data.coverScope)
+        data.multiRole?.let { multiRoleStore.restoreBackup(it) }
     }
 
     private fun matchChapterIndex(

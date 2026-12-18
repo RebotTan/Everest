@@ -73,6 +73,7 @@ internal fun SpeechSettingsSection(
     val context = LocalContext.current
     val modelState by speech.models.state.collectAsStateWithLifecycle()
     val autoTranscribe by speech.autoTranscribe.collectAsStateWithLifecycle()
+    val aiConfig = speech.aiSettings?.config?.collectAsStateWithLifecycle()?.value
     val glossaries by speech.glossaries.glossaries.collectAsStateWithLifecycle()
     val modifiedCount = remember(glossaries) { glossaries.values.count { it.entries.isNotEmpty() } }
 
@@ -99,6 +100,21 @@ internal fun SpeechSettingsSection(
                 onClick = { speech.setAutoTranscribe(!autoTranscribe) },
                 trailing = { XmSwitch(checked = autoTranscribe, onCheckedChange = null) },
             )
+        }
+        if (aiConfig?.isConfigured == true) {
+            item { shape ->
+                val autoRefine = aiConfig.asrRefineAutoEnabled
+                SplicedSettingsRow(
+                    shape = shape,
+                    title = stringResource(R.string.ai_asr_auto_title),
+                    icon = XmIcons.Outlined.Lyrics,
+                    tone = SettingsTone.Listen,
+                    supporting = stringResource(R.string.ai_asr_auto_hint),
+                    checked = autoRefine,
+                    onClick = { speech.aiSettings?.update { it.copy(asrRefineAutoEnabled = !it.asrRefineAutoEnabled) } },
+                    trailing = { XmSwitch(checked = autoRefine, onCheckedChange = null) },
+                )
+            }
         }
         item { shape ->
             SpeechPackStatusSplicedItem(
