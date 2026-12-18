@@ -69,6 +69,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
 import io.github.marckuku.listentime.core.speech.GlossaryCorrector
 import io.github.marckuku.listentime.core.speech.GlossaryEntry
+import io.github.marckuku.listentime.core.speech.GlossaryExtractState
 import io.github.marckuku.listentime.core.speech.GlossarySuggestion
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.TimeRange
@@ -93,6 +95,7 @@ import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.core.speech.TranscriptRefineState
 import io.github.marckuku.listentime.ui.components.InlineError
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlin.math.abs
@@ -122,6 +125,7 @@ internal fun TranscriptPanel(
     speech: TranscriptManager?,
     preferGenerated: Boolean,
     preferRefined: Boolean = true,
+    onPreferRefined: (Boolean) -> Unit = {},
     fetchOfficial: suspend (trackId: String, forceRefresh: Boolean) -> String? = { id, _ -> transcript.manuscript(id) },
     onOfficialLoaded: (Boolean) -> Unit,
     onRequestTranscribe: () -> Unit,
@@ -156,9 +160,18 @@ internal fun TranscriptPanel(
     val episodeSpeech = allStates[trackId] ?: EpisodeTranscriptionState.Idle
     val refineStates = speech?.refiningStates?.collectAsStateWithLifecycle()?.value.orEmpty()
     val refineState = refineStates[trackId] ?: TranscriptRefineState.Idle
+    val extractStates = speech?.glossaryExtractStates?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val extractState = extractStates[albumId] ?: GlossaryExtractState.Idle
     val modelState = speech?.models?.state?.collectAsStateWithLifecycle()?.value ?: ModelDownloadState.NotInstalled
     val allGlossaries = speech?.glossaries?.glossaries?.collectAsStateWithLifecycle()?.value.orEmpty()
     val glossaryEntries = allGlossaries[albumId]?.entries.orEmpty()
+
+    LaunchedEffect(extractState, albumId, speech) {
+        if (extractState is GlossaryExtractState.Completed && speech != null) {
+            delay(4_000L)
+            speech.dismissGlossaryExtractNotice(albumId)
+        }
+    }
 
     var showDownloadPrompt by remember { mutableStateOf(false) }
     var showAutoTranscribePrompt by remember { mutableStateOf(false) }
@@ -226,7 +239,9 @@ internal fun TranscriptPanel(
                     trackId = trackId,
                     state = episodeSpeech,
                     refineState = refineState,
+                    extractState = extractState,
                     preferRefined = preferRefined,
+                    onPreferRefined = onPreferRefined,
                     modelState = modelState,
                     pendingAutoStart = pendingAutoStart,
                     glossaryEntries = glossaryEntries,
@@ -237,6 +252,7 @@ internal fun TranscriptPanel(
                     onCancelRefine = { speech.cancelRefine(trackId) },
                     onRetryRefine = onRequestRefine,
                     onDismissRefineNotice = { speech.dismissRefineNotice(trackId) },
+                    onDismissExtractNotice = { speech.dismissGlossaryExtractNotice(albumId) },
                     onAcceptSuggestions = { speech.acceptGlossarySuggestions(albumId, albumTitle, trackId) },
                     onDismissSuggestions = { speech.dismissGlossarySuggestions(trackId) },
                     onCancelDownload = {
@@ -274,6 +290,19 @@ internal fun TranscriptPanel(
                     )
                 }
             }
+        }
+
+        // When not inside the active synced cue overlay, still surface background album glossary extraction status.
+        val cueOverlayHandlesExtract = showGenerated &&
+            (episodeSpeech is EpisodeTranscriptionState.Running || episodeSpeech is EpisodeTranscriptionState.Ready)
+        if (!cueOverlayHandlesExtract && extractState !is GlossaryExtractState.Idle && speech != null) {
+            GlossaryExtractOverlay(
+                state = extractState,
+                onDismiss = { speech.dismissGlossaryExtractNotice(albumId) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
+            )
         }
     }
 
@@ -340,7 +369,9 @@ private fun GeneratedTranscriptContent(
     trackId: String,
     state: EpisodeTranscriptionState,
     refineState: TranscriptRefineState,
+    extractState: GlossaryExtractState,
     preferRefined: Boolean,
+    onPreferRefined: (Boolean) -> Unit,
     modelState: ModelDownloadState,
     pendingAutoStart: Boolean,
     glossaryEntries: List<GlossaryEntry>,
@@ -351,6 +382,7 @@ private fun GeneratedTranscriptContent(
     onCancelRefine: () -> Unit,
     onRetryRefine: () -> Unit,
     onDismissRefineNotice: () -> Unit,
+    onDismissExtractNotice: () -> Unit,
     onAcceptSuggestions: () -> Unit,
     onDismissSuggestions: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -501,10 +533,15 @@ private fun GeneratedTranscriptContent(
                     onDismissRefineNotice()
                 }
             }
+            val extractCompleted = extractState as? GlossaryExtractState.Completed
+            val extractFailed = extractState as? GlossaryExtractState.Failed
+            val isExtracting = extractState is GlossaryExtractState.Running
             val activelyDecoding = isRunning && !waitingForAudio
             val showCompletedPill = refineCompleted != null && suggestions.isEmpty() && !activelyDecoding && !isRefining
+            val showExtractPill = (isExtracting || extractCompleted != null || extractFailed != null) &&
+                !activelyDecoding && !isRefining && refineFailed == null
             val showOverlay = isRunning || isRefining || refineFailed != null ||
-                (preferRefined && suggestions.isNotEmpty()) || showCompletedPill
+                (preferRefined && suggestions.isNotEmpty()) || showCompletedPill || showExtractPill
             if (!isRunning && correctedCues.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding), contentAlignment = Alignment.Center) {
                     Column(
@@ -538,6 +575,15 @@ private fun GeneratedTranscriptContent(
                             onSeek = onSeek,
                             onLongPressCue = onLongPressCue,
                             modifier = Modifier.fillMaxSize().padding(bottom = if (showOverlay) 68.dp else 0.dp),
+                        )
+                    }
+                    if (refinedCues.isNotEmpty()) {
+                        RefinedViewFloatingToggle(
+                            preferRefined = preferRefined,
+                            onToggle = { onPreferRefined(!preferRefined) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = PlayerPagePadding),
                         )
                     }
                     val overlayModifier = Modifier
@@ -592,6 +638,11 @@ private fun GeneratedTranscriptContent(
                             onDismiss = onDismissRefineNotice,
                             modifier = overlayModifier,
                         )
+                        isExtracting || extractFailed != null || extractCompleted != null -> GlossaryExtractOverlay(
+                            state = extractState,
+                            onDismiss = onDismissExtractNotice,
+                            modifier = overlayModifier,
+                        )
                         isRunning -> TranscriptStatusOverlay(
                             running = true,
                             label = stringResource(R.string.transcript_speech_following),
@@ -604,6 +655,99 @@ private fun GeneratedTranscriptContent(
                 }
             }
         }
+    }
+}
+
+/** Compact liquid-glass pill floating at top-right of the transcript body to switch between Refined and Raw views. */
+@Composable
+private fun RefinedViewFloatingToggle(
+    preferRefined: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (preferRefined) scheme.primary else scheme.onSurfaceVariant
+    Box(
+        modifier = modifier
+            .frostedDock(20.dp)
+            .clip(CircleShape)
+            .quietClickable(role = Role.Button, onClick = onToggle),
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = XmIcons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = stringResource(if (preferRefined) R.string.ai_asr_view_refined else R.string.ai_asr_view_raw),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = tint,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlossaryExtractOverlay(
+    state: GlossaryExtractState,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        GlossaryExtractState.Idle -> Unit
+        GlossaryExtractState.Running -> Box(modifier.frostedDock(28.dp)) {
+            Row(
+                Modifier
+                    .heightIn(min = 36.dp)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(R.string.ai_glossary_extracting),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        is GlossaryExtractState.Failed -> TranscriptNoticeOverlay(
+            label = stringResource(
+                R.string.ai_glossary_extract_failed,
+                state.message?.takeIf { it.isNotBlank() } ?: "error",
+            ),
+            isError = true,
+            actionLabel = null,
+            onAction = null,
+            onDismiss = onDismiss,
+            modifier = modifier,
+        )
+        is GlossaryExtractState.Completed -> TranscriptNoticeOverlay(
+            label = if (state.addedCount > 0) {
+                stringResource(R.string.ai_glossary_extract_done, state.addedCount)
+            } else {
+                stringResource(R.string.ai_glossary_extract_empty)
+            },
+            isError = false,
+            actionLabel = null,
+            onAction = null,
+            onDismiss = onDismiss,
+            modifier = modifier,
+        )
     }
 }
 

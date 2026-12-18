@@ -78,6 +78,11 @@ class TranscriptManager(
     private val mutableRefineStates = MutableStateFlow<Map<String, TranscriptRefineState>>(emptyMap())
     val refiningStates: StateFlow<Map<String, TranscriptRefineState>> = mutableRefineStates.asStateFlow()
 
+    private val extractLock = Any()
+    private val extractJobs = HashMap<String, Job>()
+    private val mutableExtractStates = MutableStateFlow<Map<String, GlossaryExtractState>>(emptyMap())
+    val glossaryExtractStates: StateFlow<Map<String, GlossaryExtractState>> = mutableExtractStates.asStateFlow()
+
     private val mutableStates = MutableStateFlow<Map<String, EpisodeTranscriptionState>>(emptyMap())
     val states: StateFlow<Map<String, EpisodeTranscriptionState>> = mutableStates.asStateFlow()
 
@@ -434,30 +439,69 @@ class TranscriptManager(
     }
 
     /**
-     * Uses the configured LLM to extract character names, pronouns, and proper nouns from an album's intro & poster
-     * images, merging them into [glossaries]. Returns the number of newly added/updated entries.
+     * Launches album glossary extraction on [TranscriptManager]'s process-wide scope so closing the settings sheet
+     * never cancels an in-flight extraction. Progress and result are exposed via [glossaryExtractStates].
      */
-    suspend fun extractGlossaryFromAlbum(
+    fun startExtractGlossaryFromAlbum(
         albumId: String,
         albumTitle: String,
         albumIntro: String?,
-        richIntroHtml: String?,
-    ): Result<Int> {
-        val client = aiClient ?: return Result.failure(IllegalStateException("AI service is not configured"))
+        fetchRichIntro: suspend () -> String?,
+    ) {
+        if (albumId.isBlank()) return
+        val client = aiClient ?: return
         val cfg = aiSettings?.config?.value
-        if (cfg == null || !cfg.isConfigured) {
-            return Result.failure(IllegalStateException("AI service is not configured"))
+        if (cfg == null || !cfg.isConfigured) return
+
+        synchronized(extractLock) {
+            if (extractJobs[albumId]?.isActive == true) return
+            setExtractState(albumId, GlossaryExtractState.Running)
+            extractJobs[albumId] = scope.launch(Dispatchers.IO) {
+                try {
+                    val richHtml = runCatching { fetchRichIntro() }.getOrNull()
+                    val existing = glossaries.entriesFor(albumId)
+                    val extracted = AlbumGlossaryExtractor.extractFromAlbum(
+                        client = client,
+                        albumTitle = albumTitle,
+                        albumIntro = albumIntro,
+                        richIntroHtml = richHtml,
+                        existing = existing,
+                    ).getOrElse { err ->
+                        if (err is CancellationException) throw err
+                        setExtractState(albumId, GlossaryExtractState.Failed(err.message?.trim()?.take(80)))
+                        return@launch
+                    }
+                    val changed = glossaries.mergeExtractedEntries(albumId, albumTitle, extracted)
+                    setExtractState(albumId, GlossaryExtractState.Completed(changed))
+                } catch (cancelled: CancellationException) {
+                    setExtractState(albumId, GlossaryExtractState.Idle)
+                    throw cancelled
+                } catch (err: Throwable) {
+                    setExtractState(albumId, GlossaryExtractState.Failed(err.message?.trim()?.take(80)))
+                } finally {
+                    synchronized(extractLock) {
+                        if (extractJobs[albumId]?.isActive == false) extractJobs.remove(albumId)
+                    }
+                }
+            }
         }
-        val existing = glossaries.entriesFor(albumId)
-        val extracted = AlbumGlossaryExtractor.extractFromAlbum(
-            client = client,
-            albumTitle = albumTitle,
-            albumIntro = albumIntro,
-            richIntroHtml = richIntroHtml,
-            existing = existing,
-        ).getOrElse { return Result.failure(it) }
-        val changed = glossaries.mergeExtractedEntries(albumId, albumTitle, extracted)
-        return Result.success(changed)
+    }
+
+    fun dismissGlossaryExtractNotice(albumId: String) {
+        synchronized(extractLock) {
+            val cur = mutableExtractStates.value[albumId]
+            if (cur is GlossaryExtractState.Completed || cur is GlossaryExtractState.Failed) {
+                setExtractState(albumId, GlossaryExtractState.Idle)
+            }
+        }
+    }
+
+    private fun setExtractState(albumId: String, state: GlossaryExtractState) {
+        synchronized(extractLock) {
+            val next = mutableExtractStates.value.toMutableMap()
+            if (state is GlossaryExtractState.Idle) next.remove(albumId) else next[albumId] = state
+            mutableExtractStates.value = next
+        }
     }
 
     private fun cancelAllRefines() {

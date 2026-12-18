@@ -928,6 +928,7 @@ internal fun SettingsRow(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     supporting: String? = null,
+    supportingMaxLines: Int = 2,
     enabled: Boolean = true,
     role: Role? = Role.Button,
     onClick: (() -> Unit)? = null,
@@ -954,7 +955,7 @@ internal fun SettingsRow(
             if (supporting != null) {
                 Text(
                     supporting, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = supportingMaxLines, overflow = TextOverflow.Ellipsis,
                 )
             }
         }

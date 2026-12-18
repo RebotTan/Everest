@@ -304,6 +304,7 @@ internal fun PlayerSheet(
                                         speech = speech,
                                         preferGenerated = preferGeneratedTranscript,
                                         preferRefined = preferRefinedTranscript,
+                                        onPreferRefined = { preferRefinedTranscript = it },
                                         fetchOfficial = { id, force ->
                                             transcriptCoordinator?.officialManuscript(id, forceRefresh = force)
                                                 ?: transcript.manuscript(id)
@@ -449,7 +450,6 @@ internal fun PlayerSheet(
                 hasOfficialTranscript = hasOfficialTranscript,
                 preferGenerated = preferGeneratedTranscript,
                 onPreferGenerated = { preferGeneratedTranscript = it },
-                preferRefined = preferRefinedTranscript,
                 onPreferRefined = { preferRefinedTranscript = it },
                 speech = speech,
                 onTranscribe = { startEpisodeTranscription(episode, resetExisting = true) },

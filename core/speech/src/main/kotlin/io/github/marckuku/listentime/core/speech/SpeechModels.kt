@@ -35,6 +35,14 @@ sealed interface TranscriptRefineState {
     data class Failed(val message: String? = null) : TranscriptRefineState
 }
 
+/** Extraction lifecycle for pulling character/term glossaries from an album's intro and poster images. */
+sealed interface GlossaryExtractState {
+    data object Idle : GlossaryExtractState
+    data object Running : GlossaryExtractState
+    data class Completed(val addedCount: Int) : GlossaryExtractState
+    data class Failed(val message: String? = null) : GlossaryExtractState
+}
+
 /** One half-open audio interval `[startMs, endMs)` that has already been decoded by on-device ASR. */
 @Serializable
 data class TimeRange(

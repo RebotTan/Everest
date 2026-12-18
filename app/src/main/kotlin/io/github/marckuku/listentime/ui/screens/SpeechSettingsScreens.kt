@@ -434,6 +434,8 @@ internal fun SpeechGlossariesPage(
             val context = LocalContext.current
             val app = context.applicationContext as? XmApplication
             val aiReady = speech.aiSettings?.config?.collectAsStateWithLifecycle()?.value?.isConfigured == true && speech.aiClient != null
+            val extractStates by speech.glossaryExtractStates.collectAsStateWithLifecycle()
+            val extractState = extractStates[selectedAlbum.albumId] ?: io.github.marckuku.listentime.core.speech.GlossaryExtractState.Idle
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -444,18 +446,18 @@ internal fun SpeechGlossariesPage(
                     albumTitle = selectedAlbum.albumTitle,
                     entries = selectedAlbum.entries,
                     store = speech.glossaries,
-                    onExtractFromAlbum = if (aiReady && selectedAlbum.albumId.isNotBlank()) ({
-                        val richHtml = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { app?.album?.introduction(selectedAlbum.albumId, app.accounts.primaryCredentials()) }.getOrNull()
-                        }
-                        speech.extractGlossaryFromAlbum(
+                    extractState = extractState,
+                    onStartExtract = if (aiReady && selectedAlbum.albumId.isNotBlank()) ({
+                        speech.startExtractGlossaryFromAlbum(
                             albumId = selectedAlbum.albumId,
                             albumTitle = selectedAlbum.albumTitle,
                             albumIntro = null,
-                            richIntroHtml = richHtml,
+                            fetchRichIntro = {
+                                runCatching { app?.album?.introduction(selectedAlbum.albumId, app.accounts.primaryCredentials()) }.getOrNull()
+                            },
                         )
                     }) else null,
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(14.dp),
                 )
             }
         }
