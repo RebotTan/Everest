@@ -2,6 +2,7 @@
 
 package io.github.marckuku.listentime.ui.screens
 
+import io.github.marckuku.listentime.ui.components.frostedDock
 import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -331,10 +332,16 @@ private fun NarrationText(
                             if (state.multiRoleActive) {
                                 append(" · ")
                                 append(
-                                    stringResource(
-                                        if (state.multiRoleAnalyzing) R.string.ai_multi_role_analyzing
-                                        else R.string.ai_multi_role_badge,
-                                    ),
+                                    when {
+                                        state.multiRoleAnalyzing && state.multiRoleTotalDialogues > 0 -> stringResource(
+                                            R.string.ai_multi_role_analyzing_progress,
+                                            state.multiRoleDoneDialogues,
+                                            state.multiRoleTotalDialogues,
+                                        )
+                                        state.multiRoleAnalyzing -> stringResource(R.string.ai_multi_role_analyzing)
+                                        state.multiRoleError != null -> stringResource(R.string.ai_multi_role_failed)
+                                        else -> stringResource(R.string.ai_multi_role_badge)
+                                    },
                                 )
                             }
                         }
@@ -430,6 +437,77 @@ private fun NarrationText(
                         ),
                         color = textColor,
                     )
+                }
+            }
+        }
+        if (state.multiRoleActive && (state.multiRoleAnalyzing || state.multiRoleError != null)) {
+            val scheme = MaterialTheme.colorScheme
+            val isError = !state.multiRoleAnalyzing && state.multiRoleError != null
+            val pillLabel = when {
+                state.multiRoleAnalyzing && state.multiRoleTotalDialogues > 0 -> stringResource(
+                    R.string.ai_multi_role_analyzing_progress,
+                    state.multiRoleDoneDialogues,
+                    state.multiRoleTotalDialogues,
+                )
+                state.multiRoleAnalyzing -> stringResource(R.string.ai_multi_role_analyzing)
+                !state.multiRoleError.isNullOrBlank() -> stringResource(
+                    R.string.ai_multi_role_failed_detail,
+                    state.multiRoleError.orEmpty(),
+                )
+                else -> stringResource(R.string.ai_multi_role_failed)
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp, end = if (!follow) 52.dp else 0.dp)
+                    .frostedDock(28.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .padding(start = 12.dp, end = if (isError) 6.dp else 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (state.multiRoleAnalyzing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = scheme.primary,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = XmIcons.Outlined.ErrorOutline,
+                            contentDescription = null,
+                            tint = scheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = if (isError) scheme.error else scheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isError) {
+                        TextButton(
+                            onClick = controller::retryMultiRoleAnalysis,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(stringResource(R.string.action_retry))
+                        }
+                        TextButton(
+                            onClick = controller::dismissMultiRoleError,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_close),
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }

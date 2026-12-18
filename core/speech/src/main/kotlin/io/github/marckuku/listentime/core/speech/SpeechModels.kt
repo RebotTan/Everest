@@ -22,8 +22,17 @@ data class GlossarySuggestion(
 /** Refinement lifecycle for one episode's generated transcript. */
 sealed interface TranscriptRefineState {
     data object Idle : TranscriptRefineState
-    data class Running(val refinedUpToMs: Long = 0L) : TranscriptRefineState
-    data object Failed : TranscriptRefineState
+    data class Running(
+        val refinedCues: Int = 0,
+        val totalCues: Int = 0,
+        val refinedUpToMs: Long = 0L,
+    ) : TranscriptRefineState
+    data class Completed(
+        val refinedCues: Int,
+        val totalCues: Int,
+        val suggestionCount: Int = 0,
+    ) : TranscriptRefineState
+    data class Failed(val message: String? = null) : TranscriptRefineState
 }
 
 /** One half-open audio interval `[startMs, endMs)` that has already been decoded by on-device ASR. */

@@ -1422,6 +1422,11 @@
     <string name="ai_asr_view_refined">精修文稿</string>
     <string name="ai_asr_view_raw">原始识别</string>
     <string name="ai_asr_refining">正在精修文稿</string>
+    <string name="ai_asr_refining_progress">精修文稿 %1$d/%2$d</string>
+    <string name="ai_asr_running_and_refining">识别中 · 精修 %1$d/%2$d</string>
+    <string name="ai_asr_refine_done">已精修 %1$d 句</string>
+    <string name="ai_asr_refine_failed">精修失败</string>
+    <string name="ai_asr_refine_failed_detail">精修失败：%1$s</string>
     <string name="ai_asr_cancel_refine">取消精修</string>
     <string name="ai_asr_refine_now">精修本集文稿</string>
     <string name="ai_asr_refine_again">重新精修本集</string>
@@ -1446,12 +1451,14 @@
     <string name="ai_multi_role_status_off">未开启</string>
     <string name="ai_multi_role_badge">多角色</string>
     <string name="ai_multi_role_analyzing">角色分配中</string>
+    <string name="ai_multi_role_analyzing_progress">角色分配中 %1$d/%2$d</string>
+    <string name="ai_multi_role_failed">角色分配失败</string>
+    <string name="ai_multi_role_failed_detail">角色分配失败：%1$s</string>
     <string name="ai_cast_empty">开启多角色朗读后，将自动识别本章登场角色并在此管理。</string>
     <string name="ai_cast_main_section">主要角色 (%1$d)</string>
     <string name="ai_cast_extra_section">龙套 (%1$d) · %2$s</string>
     <string name="ai_cast_voice_locked">%1$s · 已锁定</string>
     <string name="ai_cast_mark_extra">设为龙套</string>
-    <string name="ai_cast_mark_main">独立配音</string>
     <string name="ai_cast_extra_chip">龙套 · %1$s</string>
     <string name="ai_cast_reassign_title">指定说话人</string>
     <string name="ai_cast_new_name_placeholder">输入新角色名</string>

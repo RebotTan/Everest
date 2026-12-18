@@ -1462,6 +1462,11 @@
     <string name="ai_asr_view_refined">Refined</string>
     <string name="ai_asr_view_raw">Original</string>
     <string name="ai_asr_refining">Refining transcript</string>
+    <string name="ai_asr_refining_progress">Refining %1$d/%2$d</string>
+    <string name="ai_asr_running_and_refining">Transcribing · Refining %1$d/%2$d</string>
+    <string name="ai_asr_refine_done">Refined %1$d lines</string>
+    <string name="ai_asr_refine_failed">Refinement failed</string>
+    <string name="ai_asr_refine_failed_detail">Refinement failed: %1$s</string>
     <string name="ai_asr_cancel_refine">Stop refining</string>
     <string name="ai_asr_refine_now">Refine episode</string>
     <string name="ai_asr_refine_again">Refine again</string>
@@ -1486,12 +1491,14 @@
     <string name="ai_multi_role_status_off">Off</string>
     <string name="ai_multi_role_badge">Multi-voice</string>
     <string name="ai_multi_role_analyzing">Assigning voices</string>
+    <string name="ai_multi_role_analyzing_progress">Assigning voices %1$d/%2$d</string>
+    <string name="ai_multi_role_failed">Voice assignment failed</string>
+    <string name="ai_multi_role_failed_detail">Voice assignment failed: %1$s</string>
     <string name="ai_cast_empty">Turn on multi-character narration to identify speakers in this book.</string>
     <string name="ai_cast_main_section">Main cast (%1$d)</string>
     <string name="ai_cast_extra_section">Extras (%1$d) · %2$s</string>
     <string name="ai_cast_voice_locked">%1$s · Locked</string>
     <string name="ai_cast_mark_extra">Set extra</string>
-    <string name="ai_cast_mark_main">Own voice</string>
     <string name="ai_cast_extra_chip">Extra · %1$s</string>
     <string name="ai_cast_reassign_title">Assign speaker</string>
     <string name="ai_cast_new_name_placeholder">New character name</string>

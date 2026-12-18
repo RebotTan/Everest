@@ -310,6 +310,18 @@ internal fun PlayerSheet(
                                         },
                                         onOfficialLoaded = { hasOfficialTranscript = it },
                                         onRequestTranscribe = { startEpisodeTranscription(episode) },
+                                        onRequestRefine = {
+                                            preferGeneratedTranscript = true
+                                            preferRefinedTranscript = true
+                                            speech?.refineEpisode(
+                                                albumId = episode.album.id,
+                                                albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
+                                                trackId = episode.track.id,
+                                                episodeTitle = episode.track.title,
+                                                albumIntro = episode.album.intro,
+                                                resetExisting = false,
+                                            )
+                                        },
                                         onSeek = { targetMs -> playback.seekTo(targetMs) },
                                         modifier = Modifier.fillMaxSize(),
                                     )

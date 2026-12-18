@@ -132,6 +132,9 @@ data class ReadAloudState(
     val followRestoreNonce: Int = 0,
     val multiRoleActive: Boolean = false,
     val multiRoleAnalyzing: Boolean = false,
+    val multiRoleDoneDialogues: Int = 0,
+    val multiRoleTotalDialogues: Int = 0,
+    val multiRoleError: String? = null,
     val currentSpeaker: String? = null,
     val paragraphSpeakers: Map<Int, List<ParagraphSpeakerChip>> = emptyMap(),
 ) {
@@ -595,35 +598,48 @@ class BookReadAloudController(
         val targetBookName = book.name
         val emotions = availableEmotionNames()
 
-        _state.value = _state.value.copy(multiRoleAnalyzing = true)
+        _state.value = _state.value.copy(
+            multiRoleAnalyzing = true,
+            multiRoleDoneDialogues = allDialogueIndices.count { it in llmAssignedIndices },
+            multiRoleTotalDialogues = allDialogueIndices.size,
+            multiRoleError = null,
+        )
         roleAnalysisJob = mainScope.launch(Dispatchers.IO) {
+            var anySucceeded = false
+            var lastError: String? = null
             try {
                 // Stage 1: First window starting at current playback cursor.
                 val firstEnd = minOf(startIdx + MultiRoleAssigner.FirstWindowSize - 1, snapshotUtterances.lastIndex)
                 val firstRange = startIdx.coerceIn(0, snapshotUtterances.lastIndex)..firstEnd
-                runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, firstRange, emotions)
+                runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, firstRange, emotions, allDialogueIndices.size)
+                    .onSuccess { if (it) anySucceeded = true }
+                    .onFailure { lastError = it.message?.trim()?.take(80) }
                 readySignal.complete(Unit)
 
                 // Stage 2: Remaining windows in chapter order.
                 var cursor = firstEnd + 1
                 while (cursor <= snapshotUtterances.lastIndex && isActive && activeChapterHash == hash) {
                     val end = minOf(cursor + MultiRoleAssigner.ChunkWindowSize - 1, snapshotUtterances.lastIndex)
-                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, cursor..end, emotions)
+                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, cursor..end, emotions, allDialogueIndices.size)
+                        .onSuccess { if (it) anySucceeded = true }
+                        .onFailure { lastError = it.message?.trim()?.take(80) }
                     cursor = end + 1
                 }
                 // Backfill earlier windows if playback started mid-chapter.
                 var backCursor = 0
                 while (backCursor < startIdx && isActive && activeChapterHash == hash) {
                     val end = minOf(backCursor + MultiRoleAssigner.ChunkWindowSize - 1, startIdx - 1)
-                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, backCursor..end, emotions)
+                    runRoleWindow(client, targetBookKey, targetBookName, hash, snapshotUtterances, backCursor..end, emotions, allDialogueIndices.size)
+                        .onSuccess { if (it) anySucceeded = true }
+                        .onFailure { lastError = it.message?.trim()?.take(80) }
                     backCursor = end + 1
                 }
-                if (activeChapterHash == hash) {
+                if (activeChapterHash == hash && (anySucceeded || lastError == null)) {
                     bookManager.multiRoleStore.saveScript(
                         ChapterRoleScript(
                             chapterHash = hash,
                             assignments = HashMap(chapterAssignments),
-                            complete = true,
+                            complete = lastError == null,
                         ),
                     )
                 }
@@ -631,8 +647,12 @@ class BookReadAloudController(
                 if (!readySignal.isCompleted) readySignal.complete(Unit)
                 withContext(Dispatchers.Main.immediate) {
                     if (activeChapterHash == hash) {
+                        val doneCount = allDialogueIndices.count { it in llmAssignedIndices }
                         _state.value = _state.value.copy(
                             multiRoleAnalyzing = false,
+                            multiRoleDoneDialogues = doneCount,
+                            multiRoleTotalDialogues = allDialogueIndices.size,
+                            multiRoleError = if (!anySucceeded) lastError else null,
                             paragraphSpeakers = buildParagraphSpeakers(),
                             currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
                         )
@@ -640,6 +660,18 @@ class BookReadAloudController(
                 }
             }
         }
+    }
+
+    fun retryMultiRoleAnalysis() {
+        if (activeChapterHash.isBlank()) return
+        _state.value = _state.value.copy(multiRoleError = null)
+        roleAnalysisJob?.cancel()
+        roleAnalysisJob = null
+        ensureRoleAnalysisRunning(activeUtteranceIndex.coerceAtLeast(0))
+    }
+
+    fun dismissMultiRoleError() {
+        _state.value = _state.value.copy(multiRoleError = null)
     }
 
     private suspend fun runRoleWindow(
@@ -650,11 +682,14 @@ class BookReadAloudController(
         snapshotUtterances: List<ReadAloudUtterance>,
         range: IntRange,
         emotions: List<String>,
-    ) {
+        totalDialogues: Int,
+    ): Result<Boolean> {
         val windowDialogues = snapshotUtterances
             .subList(range.first, range.last + 1)
             .filter { it.kind == SegmentKind.Dialogue }
-        if (windowDialogues.isEmpty() || windowDialogues.all { it.index in llmAssignedIndices }) return
+        if (windowDialogues.isEmpty() || windowDialogues.all { it.index in llmAssignedIndices }) {
+            return Result.success(false)
+        }
         val cast = bookManager.multiRoleStore.castFor(targetBookKey)
         val result = MultiRoleAssigner.assignWindow(
             client = client,
@@ -663,9 +698,12 @@ class BookReadAloudController(
             range = range,
             existingCast = cast,
             availableEmotions = emotions,
-        ).getOrNull() ?: return
+        ).getOrElse { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            return Result.failure(err)
+        }
 
-        if (activeChapterHash != hash) return
+        if (activeChapterHash != hash) return Result.success(false)
         if (result.discoveredCharacters.isNotEmpty()) {
             bookManager.multiRoleStore.mergeDiscoveredCharacters(targetBookKey, targetBookName, result.discoveredCharacters)
         }
@@ -684,12 +722,17 @@ class BookReadAloudController(
         )
         withContext(Dispatchers.Main.immediate) {
             if (activeChapterHash == hash) {
+                val doneCount = snapshotUtterances.count { it.kind == SegmentKind.Dialogue && it.index in llmAssignedIndices }
                 _state.value = _state.value.copy(
+                    multiRoleDoneDialogues = doneCount,
+                    multiRoleTotalDialogues = totalDialogues,
+                    multiRoleError = null,
                     paragraphSpeakers = buildParagraphSpeakers(),
                     currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
                 )
             }
         }
+        return Result.success(true)
     }
 
     private fun availableEmotionNames(): List<String> {

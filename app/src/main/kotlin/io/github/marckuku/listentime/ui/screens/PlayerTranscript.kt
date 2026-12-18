@@ -80,11 +80,13 @@ import io.github.marckuku.listentime.core.model.XmlyException
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
 import io.github.marckuku.listentime.core.speech.GlossaryCorrector
 import io.github.marckuku.listentime.core.speech.GlossaryEntry
 import io.github.marckuku.listentime.core.speech.GlossarySuggestion
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
+import io.github.marckuku.listentime.core.speech.TimeRange
 import io.github.marckuku.listentime.core.speech.TranscriptCue
 import io.github.marckuku.listentime.core.speech.TranscriptError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
@@ -123,6 +125,7 @@ internal fun TranscriptPanel(
     fetchOfficial: suspend (trackId: String, forceRefresh: Boolean) -> String? = { id, _ -> transcript.manuscript(id) },
     onOfficialLoaded: (Boolean) -> Unit,
     onRequestTranscribe: () -> Unit,
+    onRequestRefine: () -> Unit = {},
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -232,6 +235,8 @@ internal fun TranscriptPanel(
                     onStart = ::triggerTranscribe,
                     onCancel = { speech.cancel(trackId) },
                     onCancelRefine = { speech.cancelRefine(trackId) },
+                    onRetryRefine = onRequestRefine,
+                    onDismissRefineNotice = { speech.dismissRefineNotice(trackId) },
                     onAcceptSuggestions = { speech.acceptGlossarySuggestions(albumId, albumTitle, trackId) },
                     onDismissSuggestions = { speech.dismissGlossarySuggestions(trackId) },
                     onCancelDownload = {
@@ -344,6 +349,8 @@ private fun GeneratedTranscriptContent(
     onStart: () -> Unit,
     onCancel: () -> Unit,
     onCancelRefine: () -> Unit,
+    onRetryRefine: () -> Unit,
+    onDismissRefineNotice: () -> Unit,
     onAcceptSuggestions: () -> Unit,
     onDismissSuggestions: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -449,7 +456,10 @@ private fun GeneratedTranscriptContent(
         is EpisodeTranscriptionState.Running, is EpisodeTranscriptionState.Ready -> {
             val isRunning = state is EpisodeTranscriptionState.Running
             val waitingForAudio = (state as? EpisodeTranscriptionState.Running)?.waitingForAudio == true
-            val isRefining = refineState is TranscriptRefineState.Running
+            val refineRunning = refineState as? TranscriptRefineState.Running
+            val refineCompleted = refineState as? TranscriptRefineState.Completed
+            val refineFailed = refineState as? TranscriptRefineState.Failed
+            val isRefining = refineRunning != null
             val rawCues = when (state) {
                 is EpisodeTranscriptionState.Running -> state.cues
                 is EpisodeTranscriptionState.Ready -> state.transcript.cues
@@ -458,15 +468,26 @@ private fun GeneratedTranscriptContent(
                 is EpisodeTranscriptionState.Running -> state.refinedCues
                 is EpisodeTranscriptionState.Ready -> state.transcript.refinedCues
             }
+            val refinedRanges: List<TimeRange> = when (state) {
+                is EpisodeTranscriptionState.Running -> state.refinedRanges
+                is EpisodeTranscriptionState.Ready -> state.transcript.refinedRanges
+            }
             val suggestions: List<GlossarySuggestion> = when (state) {
                 is EpisodeTranscriptionState.Running -> state.glossarySuggestions
                 is EpisodeTranscriptionState.Ready -> state.transcript.glossarySuggestions
             }
-            val displaySourceCues = remember(rawCues, refinedCues, preferRefined) {
+            val displaySourceCues = remember(rawCues, refinedCues, refinedRanges, preferRefined) {
                 if (preferRefined && refinedCues.isNotEmpty()) {
-                    val lastRefinedEnd = refinedCues.maxOf { it.endMs }
-                    val trailingRaw = rawCues.filter { it.startMs >= lastRefinedEnd + 500L }
-                    if (trailingRaw.isEmpty()) refinedCues else (refinedCues + trailingRaw).sortedBy { it.startMs }
+                    val unrefinedRaw = if (refinedRanges.isNotEmpty()) {
+                        rawCues.filterNot { cue ->
+                            val mid = (cue.startMs + cue.endMs) / 2L
+                            refinedRanges.any { mid in it.startMs..it.endMs }
+                        }
+                    } else {
+                        val lastRefinedEnd = refinedCues.maxOf { it.endMs }
+                        rawCues.filter { it.startMs >= lastRefinedEnd + 500L }
+                    }
+                    if (unrefinedRaw.isEmpty()) refinedCues else (refinedCues + unrefinedRaw).sortedBy { it.startMs }
                 } else {
                     rawCues
                 }
@@ -474,7 +495,15 @@ private fun GeneratedTranscriptContent(
             val correctedCues = remember(displaySourceCues, glossaryEntries) {
                 GlossaryCorrector.applyToCues(displaySourceCues, glossaryEntries)
             }
-            val showOverlay = isRunning || isRefining || (preferRefined && suggestions.isNotEmpty())
+            LaunchedEffect(refineCompleted) {
+                if (refineCompleted != null && suggestions.isEmpty()) {
+                    delay(4_000L)
+                    onDismissRefineNotice()
+                }
+            }
+            val showCompletedPill = refineCompleted != null && suggestions.isEmpty() && !isRunning && !isRefining
+            val showOverlay = isRunning || isRefining || refineFailed != null ||
+                (preferRefined && suggestions.isNotEmpty()) || showCompletedPill
             if (!isRunning && correctedCues.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding), contentAlignment = Alignment.Center) {
                     Column(
@@ -510,7 +539,26 @@ private fun GeneratedTranscriptContent(
                             modifier = Modifier.fillMaxSize().padding(bottom = if (showOverlay) 68.dp else 0.dp),
                         )
                     }
+                    val overlayModifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp)
                     when {
+                        isRunning && refineRunning != null -> TranscriptStatusOverlay(
+                            running = true,
+                            label = if (refineRunning.totalCues > 0) {
+                                stringResource(
+                                    R.string.ai_asr_running_and_refining,
+                                    refineRunning.refinedCues,
+                                    refineRunning.totalCues,
+                                )
+                            } else {
+                                stringResource(R.string.ai_asr_refining)
+                            },
+                            muted = false,
+                            showSpinner = true,
+                            onCancel = onCancel,
+                            modifier = overlayModifier,
+                        )
                         isRunning -> TranscriptStatusOverlay(
                             running = true,
                             label = stringResource(
@@ -518,27 +566,49 @@ private fun GeneratedTranscriptContent(
                                 else R.string.transcript_speech_running,
                             ),
                             muted = waitingForAudio,
+                            showSpinner = !waitingForAudio,
                             onCancel = onCancel,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
+                            modifier = overlayModifier,
                         )
-                        isRefining -> TranscriptStatusOverlay(
+                        refineRunning != null -> TranscriptStatusOverlay(
                             running = true,
-                            label = stringResource(R.string.ai_asr_refining),
+                            label = if (refineRunning.totalCues > 0) {
+                                stringResource(
+                                    R.string.ai_asr_refining_progress,
+                                    refineRunning.refinedCues,
+                                    refineRunning.totalCues,
+                                )
+                            } else {
+                                stringResource(R.string.ai_asr_refining)
+                            },
                             muted = false,
+                            showSpinner = true,
                             onCancel = onCancelRefine,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
+                            modifier = overlayModifier,
+                        )
+                        refineFailed != null -> TranscriptNoticeOverlay(
+                            label = refineFailed.message?.takeIf { it.isNotBlank() }?.let {
+                                stringResource(R.string.ai_asr_refine_failed_detail, it)
+                            } ?: stringResource(R.string.ai_asr_refine_failed),
+                            isError = true,
+                            actionLabel = stringResource(R.string.action_retry),
+                            onAction = onRetryRefine,
+                            onDismiss = onDismissRefineNotice,
+                            modifier = overlayModifier,
                         )
                         preferRefined && suggestions.isNotEmpty() -> GlossarySuggestionOverlay(
                             count = suggestions.size,
                             onAccept = onAcceptSuggestions,
                             onDismiss = onDismissSuggestions,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp),
+                            modifier = overlayModifier,
+                        )
+                        showCompletedPill -> TranscriptNoticeOverlay(
+                            label = stringResource(R.string.ai_asr_refine_done, refineCompleted.refinedCues.coerceAtLeast(1)),
+                            isError = false,
+                            actionLabel = null,
+                            onAction = null,
+                            onDismiss = onDismissRefineNotice,
+                            modifier = overlayModifier,
                         )
                     }
                 }
@@ -553,6 +623,7 @@ private fun TranscriptStatusOverlay(
     running: Boolean,
     label: String,
     muted: Boolean,
+    showSpinner: Boolean = false,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -567,15 +638,25 @@ private fun TranscriptStatusOverlay(
         Box(Modifier.frostedDock(28.dp)) {
             Row(
                 Modifier
-                    .heightIn(min = 34.dp)
+                    .heightIn(min = 36.dp)
                     .padding(start = 14.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (showSpinner) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 TextButton(
                     onClick = onCancel,
@@ -583,6 +664,59 @@ private fun TranscriptStatusOverlay(
                 ) {
                     Text(stringResource(R.string.transcript_speech_cancel))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranscriptNoticeOverlay(
+    label: String,
+    isError: Boolean,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier.frostedDock(28.dp)) {
+        Row(
+            Modifier
+                .heightIn(min = 36.dp)
+                .padding(start = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = if (isError) XmIcons.Outlined.ErrorOutline else XmIcons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = if (isError) scheme.error else scheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = if (isError) scheme.error else scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (actionLabel != null && onAction != null) {
+                TextButton(
+                    onClick = onAction,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text(actionLabel)
+                }
+            }
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.action_close),
+                    color = scheme.onSurfaceVariant,
+                )
             }
         }
     }

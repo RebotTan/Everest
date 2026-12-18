@@ -218,6 +218,26 @@ internal fun PlayerTranscriptSettingsSheet(
 
                 if (aiReady) {
                     val autoRefine = aiConfig.asrRefineAutoEnabled
+                    val refineRunning = refineState as? TranscriptRefineState.Running
+                    val refineFailed = refineState as? TranscriptRefineState.Failed
+                    val refinedCueCount = when (episodeState) {
+                        is EpisodeTranscriptionState.Ready -> episodeState.transcript.refinedCues.size
+                        is EpisodeTranscriptionState.Running -> episodeState.refinedCues.size
+                        else -> 0
+                    }
+                    val refineSupporting = when {
+                        refineRunning != null && refineRunning.totalCues > 0 -> stringResource(
+                            R.string.ai_asr_refining_progress,
+                            refineRunning.refinedCues,
+                            refineRunning.totalCues,
+                        )
+                        refineRunning != null -> stringResource(R.string.ai_asr_refining)
+                        refineFailed != null -> refineFailed.message?.takeIf { it.isNotBlank() }?.let {
+                            stringResource(R.string.ai_asr_refine_failed_detail, it)
+                        } ?: stringResource(R.string.ai_asr_refine_failed)
+                        refinedCueCount > 0 -> stringResource(R.string.ai_asr_refine_done, refinedCueCount)
+                        else -> stringResource(R.string.ai_asr_refine_now_hint)
+                    }
                     SettingsDivider()
                     SettingsRow(
                         title = stringResource(R.string.ai_asr_auto_title),
@@ -225,7 +245,20 @@ internal fun PlayerTranscriptSettingsSheet(
                         supporting = stringResource(R.string.ai_asr_auto_hint),
                         role = Role.Switch,
                         onClick = {
-                            speech.aiSettings?.update { it.copy(asrRefineAutoEnabled = !it.asrRefineAutoEnabled) }
+                            val nextEnabled = !autoRefine
+                            speech.aiSettings?.update { it.copy(asrRefineAutoEnabled = nextEnabled) }
+                            if (nextEnabled && hasGenerated && !hasRefined && !isRunning && !isRefining) {
+                                onPreferGenerated(true)
+                                onPreferRefined(true)
+                                speech.refineEpisode(
+                                    albumId = albumId,
+                                    albumTitle = albumTitle,
+                                    trackId = trackId,
+                                    episodeTitle = episodeTitle,
+                                    albumIntro = albumIntro,
+                                    resetExisting = false,
+                                )
+                            }
                         },
                         trailing = { Switch(checked = autoRefine, onCheckedChange = null) },
                     )
@@ -235,6 +268,7 @@ internal fun PlayerTranscriptSettingsSheet(
                             SettingsRow(
                                 title = stringResource(R.string.ai_asr_cancel_refine),
                                 icon = XmIcons.Outlined.Cancel,
+                                supporting = refineSupporting,
                                 onClick = { speech.cancelRefine(trackId) },
                             )
                         } else {
@@ -243,7 +277,7 @@ internal fun PlayerTranscriptSettingsSheet(
                                     if (hasRefined) R.string.ai_asr_refine_again else R.string.ai_asr_refine_now,
                                 ),
                                 icon = XmIcons.Outlined.Refresh,
-                                supporting = stringResource(R.string.ai_asr_refine_now_hint),
+                                supporting = refineSupporting,
                                 onClick = {
                                     onPreferGenerated(true)
                                     onPreferRefined(true)
