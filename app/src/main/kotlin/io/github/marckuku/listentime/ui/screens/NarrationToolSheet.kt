@@ -34,7 +34,7 @@ import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.quietToggleable
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
-internal enum class NarrationTool { Contents, Manager, Speed, Timer, Reading, Purify, Cast, VoicePool }
+internal enum class NarrationTool { Contents, Manager, Speed, Timer, Reading, Purify, Cast }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

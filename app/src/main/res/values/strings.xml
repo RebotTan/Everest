@@ -1507,4 +1507,11 @@
     <string name="ai_voice_extra_unified_short">Shared extra</string>
     <string name="ai_voice_clear_slot">Clear</string>
     <string name="ai_voice_picker_empty">No voices available yet. Set up voices in Reading settings first.</string>
+    <string name="ai_cast_tab_roles">Cast</string>
+    <string name="ai_voice_section_main">Main voices</string>
+    <string name="ai_voice_category_system">System</string>
+    <string name="ai_voice_category_http">Online</string>
+    <string name="ai_voice_category_http_other">Other online</string>
+    <string name="ai_voice_category_selected_count">%1$s · %2$d</string>
+    <string name="ai_voice_confirm_count">Done (%1$d)</string>
 </resources>

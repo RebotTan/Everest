@@ -1467,4 +1467,11 @@
     <string name="ai_voice_extra_unified_short">共用龙套</string>
     <string name="ai_voice_clear_slot">清空</string>
     <string name="ai_voice_picker_empty">暂无可选声音，请先在读书设置中配置朗读声音</string>
+    <string name="ai_cast_tab_roles">角色表</string>
+    <string name="ai_voice_section_main">主音色</string>
+    <string name="ai_voice_category_system">系统音色</string>
+    <string name="ai_voice_category_http">网络语音</string>
+    <string name="ai_voice_category_http_other">其他网络语音</string>
+    <string name="ai_voice_category_selected_count">%1$s · %2$d</string>
+    <string name="ai_voice_confirm_count">确定 (%1$d)</string>
 </resources>

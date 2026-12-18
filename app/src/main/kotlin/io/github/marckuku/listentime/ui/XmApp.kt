@@ -246,7 +246,7 @@ internal fun XmAppContent(
                 AppRoute.Search, is AppRoute.AllAlbums, is AppRoute.CategoryAlbums, is AppRoute.HotRanking,
                 is AppRoute.AlbumPage, is AppRoute.AnchorPage, AppRoute.Player, AppRoute.Plugins, is AppRoute.MusicDetail, is AppRoute.MusicLookup, AppRoute.MusicSearch,
                 AppRoute.Recent, is AppRoute.LibraryPage, is AppRoute.LocalSheet, AppRoute.LibrarySearch,
-                AppRoute.Downloads, AppRoute.AiSettings, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.SpeechGlossaries, AppRoute.MusicSettings, AppRoute.BookSettings, AppRoute.About,
+                AppRoute.Downloads, AppRoute.AiSettings, AppRoute.VoicePool, AppRoute.Appearance, AppRoute.ListenSettings, AppRoute.SpeechGlossaries, AppRoute.MusicSettings, AppRoute.BookSettings, AppRoute.About,
                 AppRoute.BookSources, AppRoute.BookSearch, is AppRoute.BookDetail, is AppRoute.BookReader,
                 is AppRoute.Licenses -> Unit
                 else -> accounts?.clearError()
@@ -689,21 +689,23 @@ internal fun XmAppContent(
                     entry<AppRoute.AiSettings> {
                         val app = LocalContext.current.applicationContext as XmApplication
                         val voicePool by app.books.multiRoleStore.voicePool.collectAsStateWithLifecycle()
-                        var showVoicePool by rememberSaveable { mutableStateOf(false) }
                         Surface(Modifier.fillMaxSize()) {
                             AiSettingsPage(
                                 store = app.aiSettings,
                                 client = app.aiClient,
                                 voicePoolSummary = voicePoolSummaryText(voicePool),
-                                onOpenVoicePool = { showVoicePool = true },
+                                onOpenVoicePool = { navigator.push(AppRoute.VoicePool) },
                                 onBack = { navigator.pop() },
                             )
                         }
-                        if (showVoicePool) {
-                            VoicePoolSheet(
+                    }
+                    entry<AppRoute.VoicePool> {
+                        val app = LocalContext.current.applicationContext as XmApplication
+                        Surface(Modifier.fillMaxSize()) {
+                            VoicePoolScreen(
                                 bookManager = app.books,
                                 readAloud = app.bookReadAloud,
-                                onDismiss = { showVoicePool = false },
+                                onBack = { navigator.pop() },
                             )
                         }
                     }

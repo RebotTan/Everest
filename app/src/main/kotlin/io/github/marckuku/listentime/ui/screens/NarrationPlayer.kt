@@ -205,13 +205,6 @@ internal fun NarrationPlayer(
             NarrationTool.Cast -> BookCastSheet(
                 bookManager = manager,
                 readAloud = controller,
-                onOpenVoicePool = { tool = NarrationTool.VoicePool },
-                onDismiss = dismiss,
-            )
-            NarrationTool.VoicePool -> VoicePoolSheet(
-                bookManager = manager,
-                readAloud = controller,
-                onBack = { tool = NarrationTool.Cast },
                 onDismiss = dismiss,
             )
         }
