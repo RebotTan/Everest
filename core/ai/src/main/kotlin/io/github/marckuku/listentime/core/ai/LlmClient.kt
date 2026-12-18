@@ -52,7 +52,7 @@ class OpenAiCompatClient(
 ) : LlmClient {
     private val http = baseHttpClient.newBuilder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(65, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 
@@ -281,7 +281,7 @@ class OpenAiCompatClient(
     companion object {
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
         private const val AnthropicApiVersion = "2023-06-01"
-        private const val DefaultAnthropicMaxTokens = 2_048
+        private const val DefaultAnthropicMaxTokens = 8_192
         private val parser = Json { ignoreUnknownKeys = true }
 
         private fun normalizeBaseUrl(raw: String): String {

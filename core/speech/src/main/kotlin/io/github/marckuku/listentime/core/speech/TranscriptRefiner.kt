@@ -14,70 +14,106 @@ data class WindowRefineResult(
     val cues: List<TranscriptCue>,
     val coveredRange: TimeRange,
     val suggestions: List<GlossarySuggestion>,
+    val changedCount: Int = 0,
 )
 
 /**
- * Refines a sliding window of raw on-device ASR [TranscriptCue]s using an LLM:
- * - Merges choppy VAD fragments into fluent prose while keeping exact millisecond `[startMs, endMs]` anchors.
- * - Restores quotation marks and optional character speaker tags for spoken dialogue.
- * - Fixes homophones, proper nouns and Chinese third-person pronouns without inventing or dropping content.
+ * Refines a completed on-device ASR transcript using an LLM in full-episode context:
+ * - Sends all segments together in one request (splitting only if an episode exceeds safe output length limits).
+ * - Preserves strict 1-to-1 segment alignment without merging or dropping lines, keeping exact millisecond timestamps.
+ * - Uses album title, episode title, album intro, and album character/term glossary to fix homophones, proper nouns,
+ *   pronouns, punctuation, quotation marks, and optional dialogue speaker tags.
  * - Surfaces high-confidence proper-noun corrections that can feed back into [AlbumGlossaryStore].
  */
 object TranscriptRefiner {
-    const val WindowSize = 20
+    const val MaxCuesPerRequest = 180
+    const val MaxCharsPerRequest = 8_000
     const val ContextOverlap = 2
 
-    suspend fun refineWindow(
+    /**
+     * Groups all sorted cues into as few requests as possible: normal episodes fit into a single request, while
+     * unusually long episodes split cleanly at [MaxCuesPerRequest] / [MaxCharsPerRequest] boundaries.
+     */
+    fun splitBatches(cues: List<TranscriptCue>): List<List<TranscriptCue>> {
+        if (cues.isEmpty()) return emptyList()
+        val sorted = cues.sortedBy { it.startMs }
+        val totalChars = sorted.sumOf { it.text.length }
+        if (sorted.size <= MaxCuesPerRequest && totalChars <= MaxCharsPerRequest) {
+            return listOf(sorted)
+        }
+        val batches = ArrayList<List<TranscriptCue>>()
+        var current = ArrayList<TranscriptCue>()
+        var currentChars = 0
+        for (cue in sorted) {
+            val len = cue.text.length
+            if (current.isNotEmpty() && (current.size >= MaxCuesPerRequest || currentChars + len > MaxCharsPerRequest)) {
+                batches += current
+                current = ArrayList()
+                currentChars = 0
+            }
+            current += cue
+            currentChars += len
+        }
+        if (current.isNotEmpty()) batches += current
+        return batches
+    }
+
+    suspend fun refineBatch(
         client: LlmClient,
         albumTitle: String,
         episodeTitle: String,
         albumIntro: String?,
         glossary: List<GlossaryEntry>,
         contextPrefix: List<TranscriptCue>,
-        windowCues: List<TranscriptCue>,
+        batchCues: List<TranscriptCue>,
     ): Result<WindowRefineResult> {
-        if (windowCues.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Empty window"))
+        if (batchCues.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Empty transcript batch"))
         }
         val range = TimeRange(
-            startMs = windowCues.first().startMs,
-            endMs = windowCues.maxOf { it.endMs }.coerceAtLeast(windowCues.first().startMs + 1L),
+            startMs = batchCues.first().startMs,
+            endMs = batchCues.maxOf { it.endMs }.coerceAtLeast(batchCues.first().startMs + 1L),
         )
         val system = listOf( // ui-text: data
-            "你是中文有声书文稿精修编辑。输入是一段离线语音识别按停顿切碎的带编号短句，请在不改变原意、不增删剧情的前提下，将其整理成通顺、贴合小说的文稿：", // ui-text: data
-            "1. 合并因停顿被拆碎的相邻短句（如把 [0] 和 [1] 合并为一条，标明 \"from\":0,\"to\":1），每个编号 [0..N-1] 必须按递增顺序完整覆盖，不可遗漏或乱序。", // ui-text: data
-            "2. 结合专辑背景和词表，修正明显同音错字、专有名词、成语及“他/她/它”，去掉无意义口误重复，补全书面标点。", // ui-text: data
-            "3. 为人物说的话补全标准中文引号（“...”）。如果能从上下文明确判断该条主要是某位角色说的话，填写 \"speaker\":\"角色名\"；如果是旁白或不确定说话人，填 \"speaker\":null。", // ui-text: data
-            "4. 如果你修正了词表中尚未收录的高置信度人名/专有名词错别字，列在 \"glossary\" 数组中（没有则留空数组 []），pronoun 可选 \"He\"、\"She\"、\"It\"、\"None\"。", // ui-text: data
-            "5. 仅输出 JSON 对象，格式严格如下：", // ui-text: data
-            "{\"items\":[{\"from\":0,\"to\":1,\"speaker\":null,\"text\":\"精修后的完整句子。\"}],\"glossary\":[{\"wrong\":\"错词\",\"right\":\"正词\",\"pronoun\":\"He\"}]}", // ui-text: data
+            "你是中文有声书文稿精修编辑。输入是一整段离线语音识别按时间切分好的带编号文稿，请通读全文并结合专辑简介和角色词表，逐段精修：", // ui-text: data
+            "1. 严格保持原有分段数量和编号顺序（0..N-1 一一对应），绝对不要合并相邻段、不要拆分、不要遗漏或打乱编号。", // ui-text: data
+            "2. 结合全文上下文、专辑简介和词表，修正同音错字、人名地名、专有名词、成语及“他/她/它”，去掉无意义口误重复，补全书面标点，使每段通顺贴合剧情。", // ui-text: data
+            "3. 为人物说的话补全标准中文引号（“...”）。若该段主要是某位角色说的话，填写 \"speaker\":\"角色名\"；若为旁白或无法确定，填 \"speaker\":null。", // ui-text: data
+            "4. 若修正了词表中尚未收录的高置信度人名/专有名词错别字，列在 \"glossary\" 数组中（无则 []），pronoun 可选 \"He\"、\"She\"、\"It\"、\"None\"。", // ui-text: data
+            "5. 仅输出合法 JSON 对象，格式严格如下：", // ui-text: data
+            "{\"items\":[{\"index\":0,\"speaker\":null,\"text\":\"精修后的第0段文本\"}],\"glossary\":[{\"wrong\":\"错词\",\"right\":\"正词\",\"pronoun\":\"He\"}]}", // ui-text: data
         ).joinToString("\n")
 
         val user = buildString {
             if (albumTitle.isNotBlank()) appendLine("专辑：$albumTitle") // ui-text: data
             if (episodeTitle.isNotBlank()) appendLine("本集：$episodeTitle") // ui-text: data
-            val intro = albumIntro?.trim()?.take(280).orEmpty()
-            if (intro.isNotEmpty()) appendLine("简介：$intro") // ui-text: data
+            val intro = albumIntro?.trim()?.take(600).orEmpty()
+            if (intro.isNotEmpty()) appendLine("专辑简介：$intro") // ui-text: data
             if (glossary.isNotEmpty()) {
-                val terms = glossary.take(40).joinToString("、") { entry -> // ui-text: data
-                    when (entry.pronoun) {
+                val terms = glossary.take(80).joinToString("、") { entry -> // ui-text: data
+                    val base = when (entry.pronoun) {
                         GlossaryPronoun.He -> "${entry.term}(他)" // ui-text: data
                         GlossaryPronoun.She -> "${entry.term}(她)" // ui-text: data
                         GlossaryPronoun.It -> "${entry.term}(它)" // ui-text: data
                         GlossaryPronoun.None -> entry.term
                     }
+                    if (entry.aliases.isNotEmpty()) {
+                        "$base[常见误识别:${entry.aliases.take(3).joinToString("/")}]" // ui-text: data
+                    } else {
+                        base
+                    }
                 }
-                appendLine("已知角色与词表：$terms") // ui-text: data
+                appendLine("专辑角色与词表：$terms") // ui-text: data
             }
             if (contextPrefix.isNotEmpty()) {
-                appendLine("上文参考（仅供衔接，勿输出）：") // ui-text: data
+                appendLine("上文衔接参考（勿重复输出）：") // ui-text: data
                 contextPrefix.takeLast(ContextOverlap).forEach { prev ->
                     val prefix = prev.speaker?.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
                     appendLine("- $prefix${prev.text}")
                 }
             }
-            appendLine("待精修语音识别短句（共 ${windowCues.size} 条，编号 0..${windowCues.lastIndex}）：") // ui-text: data
-            windowCues.forEachIndexed { idx, cue ->
+            appendLine("待精修文稿（共 ${batchCues.size} 段，编号 0..${batchCues.lastIndex}，请逐段一一对应输出，不要合并）：") // ui-text: data
+            batchCues.forEachIndexed { idx, cue ->
                 appendLine("[$idx] ${cue.text}")
             }
         }
@@ -85,42 +121,46 @@ object TranscriptRefiner {
         val raw = client.chat(
             messages = listOf(LlmMessage("system", system), LlmMessage("user", user)),
             jsonMode = true,
-            maxTokens = 2_400,
+            maxTokens = null,
             temperature = 0.15,
         ).getOrElse { return Result.failure(it) }
 
         val root = JsonExtractors.parseObject(raw)
             ?: return Result.failure(IllegalStateException("Invalid refine JSON"))
-        val cues = parseRefinedCues(root["items"] as? JsonArray, windowCues)
+        val (cues, changedCount) = parseAlignedCues(root["items"] as? JsonArray, batchCues)
             ?: return Result.failure(IllegalStateException("Empty refined items"))
         val suggestions = parseSuggestions(root["glossary"] as? JsonArray, glossary)
-        return Result.success(WindowRefineResult(cues = cues, coveredRange = range, suggestions = suggestions))
+        return Result.success(
+            WindowRefineResult(
+                cues = cues,
+                coveredRange = range,
+                suggestions = suggestions,
+                changedCount = changedCount,
+            ),
+        )
     }
 
-    internal fun parseRefinedCues(items: JsonArray?, windowCues: List<TranscriptCue>): List<TranscriptCue>? {
+    internal fun parseAlignedCues(
+        items: JsonArray?,
+        batchCues: List<TranscriptCue>,
+    ): Pair<List<TranscriptCue>, Int>? {
         if (items == null || items.isEmpty()) return null
-        val out = ArrayList<TranscriptCue>(items.size)
-        val lastIdx = windowCues.lastIndex
-        var cursor = 0
+        val byIndex = HashMap<Int, Pair<String, String?>>(items.size)
+        var positional = 0
         for (elem in items) {
             val obj = elem as? JsonObject ?: continue
-            val text = (obj["text"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val text = (obj["text"] as? JsonPrimitive)?.contentOrNull?.trim()
+                ?: (obj["t"] as? JsonPrimitive)?.contentOrNull?.trim()
+                ?: ""
             if (text.isEmpty()) continue
-            val rawFrom = (obj["from"] as? JsonPrimitive)?.intOrNull
-                ?: (obj["index"] as? JsonPrimitive)?.intOrNull
-                ?: cursor
-            val rawTo = (obj["to"] as? JsonPrimitive)?.intOrNull ?: rawFrom
-            val from = rawFrom.coerceIn(0, lastIdx)
-            val to = rawTo.coerceIn(from, lastIdx)
-            // Backfill any raw cue skipped by the model so no spoken audio disappears.
-            if (from > cursor) {
-                for (gap in cursor until from) {
-                    out += windowCues[gap]
-                }
-            }
-            val startMs = windowCues[from].startMs
-            val endMs = windowCues[to].endMs.coerceAtLeast(startMs)
-            val speakerPrim = obj["speaker"] as? JsonPrimitive
+            val idx = (obj["index"] as? JsonPrimitive)?.intOrNull
+                ?: (obj["i"] as? JsonPrimitive)?.intOrNull
+                ?: (obj["id"] as? JsonPrimitive)?.intOrNull
+                ?: (obj["from"] as? JsonPrimitive)?.intOrNull
+                ?: positional
+            positional = idx + 1
+            if (idx !in batchCues.indices) continue
+            val speakerPrim = (obj["speaker"] ?: obj["s"]) as? JsonPrimitive
             val speaker = if (speakerPrim == null || speakerPrim is JsonNull) {
                 null
             } else {
@@ -128,16 +168,21 @@ object TranscriptRefiner {
                     ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" && it != "叙述" } // ui-text: data
                     ?.take(16)
             }
-            out += TranscriptCue(startMs = startMs, endMs = endMs, text = text, speaker = speaker)
-            cursor = maxOf(cursor, to + 1)
+            byIndex[idx] = text to speaker
         }
-        if (out.isEmpty()) return null
-        if (cursor <= lastIdx) {
-            for (tail in cursor..lastIdx) {
-                out += windowCues[tail]
+        if (byIndex.isEmpty()) return null
+        var changed = 0
+        val out = batchCues.mapIndexed { idx, original ->
+            val refined = byIndex[idx]
+            if (refined == null) {
+                original
+            } else {
+                val (newText, newSpeaker) = refined
+                if (newText != original.text || newSpeaker != original.speaker) changed++
+                original.copy(text = newText, speaker = newSpeaker)
             }
         }
-        return out.sortedBy { it.startMs }
+        return out to changed
     }
 
     private fun parseSuggestions(arr: JsonArray?, existing: List<GlossaryEntry>): List<GlossarySuggestion> {
@@ -161,7 +206,7 @@ object TranscriptRefiner {
                 else -> GlossaryPronoun.None
             }
             out += GlossarySuggestion(wrong = wrong, right = right, pronoun = pronoun)
-            if (out.size >= 8) break
+            if (out.size >= 12) break
         }
         return out
     }

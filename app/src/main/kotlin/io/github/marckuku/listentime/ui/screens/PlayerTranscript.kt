@@ -543,22 +543,6 @@ private fun GeneratedTranscriptContent(
                         .align(Alignment.BottomCenter)
                         .padding(start = PlayerPagePadding, end = PlayerPagePadding, bottom = 16.dp)
                     when {
-                        isRunning && refineRunning != null -> TranscriptStatusOverlay(
-                            running = true,
-                            label = if (refineRunning.totalCues > 0) {
-                                stringResource(
-                                    R.string.ai_asr_running_and_refining,
-                                    refineRunning.refinedCues,
-                                    refineRunning.totalCues,
-                                )
-                            } else {
-                                stringResource(R.string.ai_asr_refining)
-                            },
-                            muted = false,
-                            showSpinner = true,
-                            onCancel = onCancel,
-                            modifier = overlayModifier,
-                        )
                         isRunning -> TranscriptStatusOverlay(
                             running = true,
                             label = stringResource(
@@ -572,7 +556,7 @@ private fun GeneratedTranscriptContent(
                         )
                         refineRunning != null -> TranscriptStatusOverlay(
                             running = true,
-                            label = if (refineRunning.totalCues > 0) {
+                            label = if (refineRunning.refinedCues > 0 && refineRunning.totalCues > 0) {
                                 stringResource(
                                     R.string.ai_asr_refining_progress,
                                     refineRunning.refinedCues,

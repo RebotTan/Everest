@@ -226,7 +226,7 @@ internal fun PlayerTranscriptSettingsSheet(
                         else -> 0
                     }
                     val refineSupporting = when {
-                        refineRunning != null && refineRunning.totalCues > 0 -> stringResource(
+                        refineRunning != null && refineRunning.refinedCues > 0 && refineRunning.totalCues > 0 -> stringResource(
                             R.string.ai_asr_refining_progress,
                             refineRunning.refinedCues,
                             refineRunning.totalCues,
