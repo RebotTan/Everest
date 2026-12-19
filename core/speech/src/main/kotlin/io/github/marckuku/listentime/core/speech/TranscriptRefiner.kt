@@ -1,9 +1,11 @@
 package io.github.marckuku.listentime.core.speech
 
+import com.github.promeg.pinyinhelper.Pinyin
 import io.github.marckuku.listentime.core.ai.JsonExtractors
 import io.github.marckuku.listentime.core.ai.LlmClient
 import io.github.marckuku.listentime.core.ai.LlmMessage
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,17 +19,18 @@ data class WindowRefineResult(
 )
 
 /**
- * Refines a completed on-device ASR transcript using an LLM in full-episode context:
- * - Sends all segments together in one request (splitting only if an episode exceeds safe output length limits).
- * - Preserves strict 1-to-1 segment alignment without merging or dropping lines, keeping exact millisecond timestamps.
+ * Proofreads an on-device ASR transcript using an LLM in full-segment context:
+ * - Preserves strict 1-to-1 segment alignment, word order, and content fidelity without deleting, merging,
+ *   splitting, or shifting text across timestamp boundaries (enforced by both prompt and Pinyin-LCS output guard).
  * - Uses album title, episode title, album intro, and album character/term glossary to fix homophones, proper nouns,
- *   pronouns, punctuation, quotation marks, and optional dialogue speaker tags.
- * - Surfaces high-confidence proper-noun corrections that can feed back into [AlbumGlossaryStore].
+ *   pronouns, punctuation, standard Chinese cross-paragraph quotes, and single/multi-speaker tags.
  */
 object TranscriptRefiner {
     const val MaxCuesPerRequest = 180
     const val MaxCharsPerRequest = 8_000
     const val ContextOverlap = 5
+    private const val MinPhoneticLcsRatio = 0.68
+    private val SpeakerSplitRegex = Regex("""[、/,，]+""")
 
     /**
      * Groups all sorted cues into as few requests as possible: normal episodes fit into a single request, while
@@ -76,14 +79,14 @@ object TranscriptRefiner {
         // Place stable per-album instructions, intro, and glossary in the system prefix so repeated requests
         // across segments and episodes hit the provider's prompt cache.
         val system = buildString {
-            appendLine("你是中文有声书文稿精修编辑。输入是离线语音识别按停顿时间切分好的带编号口语片段，请通读全文并结合专辑简介与词表逐段精修：") // ui-text: data
-            appendLine("1. 严格保持原分段数量与编号（0..N-1 一一对应），绝不合并、拆分、遗漏或改写原意。") // ui-text: data
-            appendLine("2. 修正同音错字、人名地名、专有名词、成语及“他/她/它”，去掉无意义口误重复，补全书面标点。") // ui-text: data
-            appendLine("3. 对话与跨段引号规范（标准中文跨段引号）：") // ui-text: data
-            appendLine("   - 同一人物一句话或一段长发言被切跨多个连续编号时，每一段都保持标注同一位说话人；按中文标准跨段引号排版，每段段首加左引号“，仅在整段对话真正结束的最后一段段尾加右引号”，中间自然用逗号/分号过渡，不强行切句号。") // ui-text: data
-            appendLine("   - 单段内同时包含旁白与说话时，规范断句加引号（如：陈着笑了笑说：“你先回去吧。”）并标注说话人；纯旁白、动作或不确定说话人则不标说话人。") // ui-text: data
-            appendLine("4. 仅输出紧凑合法 JSON 对象，以段号字符串为键：旁白直接写文本字符串，人物对话写二元数组 [\"角色名\",\"文本\"]。") // ui-text: data
-            appendLine("示例：{\"0\":\"门轻轻推开。\",\"1\":[\"陈着\",\"“你先别急，\"],\"2\":[\"陈着\",\"“坐下来慢慢说。”\"]}") // ui-text: data
+            appendLine("你是中文有声书文稿逐字校对员。输入是按音频时间戳切分好的带编号语音识别文本，请结合专辑简介与词表逐段校对：") // ui-text: data
+            appendLine("1. 严格逐字保真与对齐（0..N-1 一一对应）：严禁删减任何实质词句、严禁凭空增字、严禁调换语序、严禁合并/拆分或把本段末尾的字挪到下一段（也不得把下一段开头的字拉回本段），保证每段与音频时间轴严格同步。") // ui-text: data
+            appendLine("2. 只允许做：修正同音错字与词表人名地名（确保正文人名与说话人标签完全一致）、修正“他/她/它”、补全书面标点与引号。") // ui-text: data
+            appendLine("3. 对话引号与说话人规则（统一标法）：") // ui-text: data
+            appendLine("   - 只要本段包含人物对话（无论是纯对白，还是“旁白+对白”混排），一律标出本段所有说话人；单人用 [\"角色名\",\"文本\"]，同段内有多位角色开口按顺序用 [[\"角色1\",\"角色2\"],\"文本\"]；纯旁白不标说话人，直接输出文本字符串。") // ui-text: data
+            appendLine("   - 同一角色的长对话跨多个连续编号时，每段都标该角色，并采用中文标准跨段引号：每段段首加左引号“，仅在整段对白结束的最后一段段尾加右引号”，中间自然用逗号/分号过渡。") // ui-text: data
+            appendLine("4. 仅输出紧凑合法 JSON 对象，以段号字符串为键。") // ui-text: data
+            appendLine("示例：{\"0\":\"门轻轻推开。\",\"1\":[\"陈着\",\"陈着主动自我介绍：“我叫陈着，\"],\"2\":[\"陈着\",\"“宋时薇的高中同学。”\"],\"3\":[[\"陈着\",\"丛妮\"],\"“你好。”陈着笑道。丛妮回道：“我叫丛妮。”\"]}") // ui-text: data
             if (albumTitle.isNotBlank()) appendLine("专辑：$albumTitle") // ui-text: data
             val intro = AlbumGlossaryExtractor.stripHtml(albumIntro).take(600)
             if (intro.isNotEmpty()) appendLine("专辑简介：$intro") // ui-text: data
@@ -119,11 +122,12 @@ object TranscriptRefiner {
             if (contextPrefix.isNotEmpty()) {
                 appendLine("上文衔接参考（勿重复输出）：") // ui-text: data
                 contextPrefix.takeLast(ContextOverlap).forEach { prev ->
-                    val prefix = prev.speaker?.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
+                    val sp = prev.allSpeakers
+                    val prefix = if (sp.isNotEmpty()) "[${sp.joinToString("/")}] " else ""
                     appendLine("- $prefix${prev.text}")
                 }
             }
-            appendLine("待精修文稿（共 ${batchCues.size} 段，编号 0..${batchCues.lastIndex}，请按编号逐段输出）：") // ui-text: data
+            appendLine("待校对文稿（共 ${batchCues.size} 段，编号 0..${batchCues.lastIndex}，请逐段一一对应输出，严禁删字改序或跨段搬移）：") // ui-text: data
             batchCues.forEachIndexed { idx, cue ->
                 appendLine("[$idx] ${cue.text}")
             }
@@ -133,7 +137,7 @@ object TranscriptRefiner {
             messages = listOf(LlmMessage("system", system), LlmMessage("user", user)),
             jsonMode = true,
             maxTokens = null,
-            temperature = 0.15,
+            temperature = 0.1,
         ).getOrElse { return Result.failure(it) }
 
         val root = JsonExtractors.parseObject(raw)
@@ -182,23 +186,22 @@ object TranscriptRefiner {
         map: JsonObject,
         batchCues: List<TranscriptCue>,
     ): Pair<List<TranscriptCue>, Int>? {
-        val byIndex = HashMap<Int, Pair<String, String?>>()
+        val byIndex = HashMap<Int, Pair<String, List<String>>>()
         for ((rawKey, value) in map) {
             val idx = parseIndexToken(rawKey) ?: continue
             if (idx !in batchCues.indices) continue
             when (value) {
                 is JsonPrimitive -> {
                     val text = value.contentOrNull?.trim().orEmpty()
-                    if (text.isNotEmpty()) byIndex[idx] = text to null
+                    if (text.isNotEmpty()) byIndex[idx] = text to emptyList()
                 }
-                is JsonArray -> parseTupleEntry(value)?.let { (text, speaker) ->
-                    byIndex[idx] = text to speaker
+                is JsonArray -> parseTupleEntry(value)?.let { (text, speakers) ->
+                    byIndex[idx] = text to speakers
                 }
                 is JsonObject -> {
                     val text = extractItemText(value)
-                    if (text.isNotEmpty()) byIndex[idx] = text to extractItemSpeaker(value)
+                    if (text.isNotEmpty()) byIndex[idx] = text to extractItemSpeakers(value)
                 }
-                else -> Unit
             }
         }
         if (byIndex.isEmpty()) return null
@@ -210,14 +213,14 @@ object TranscriptRefiner {
         batchCues: List<TranscriptCue>,
     ): Pair<List<TranscriptCue>, Int>? {
         if (items == null || items.isEmpty()) return null
-        val byIndex = HashMap<Int, Pair<String, String?>>(items.size)
+        val byIndex = HashMap<Int, Pair<String, List<String>>>(items.size)
         var positional = 0
         for (elem in items) {
             when (elem) {
                 is JsonPrimitive -> {
                     val text = elem.contentOrNull?.trim().orEmpty()
                     if (text.isNotEmpty() && positional in batchCues.indices) {
-                        byIndex[positional] = text to null
+                        byIndex[positional] = text to emptyList()
                     }
                     positional++
                 }
@@ -237,39 +240,66 @@ object TranscriptRefiner {
                     val idx = extractItemIndex(elem) ?: positional
                     positional = idx + 1
                     if (idx !in batchCues.indices) continue
-                    byIndex[idx] = text to extractItemSpeaker(elem)
+                    byIndex[idx] = text to extractItemSpeakers(elem)
                 }
-                else -> positional++
             }
         }
         if (byIndex.isEmpty()) return null
         return materializeAligned(byIndex, batchCues)
     }
 
-    private fun parseTupleEntry(arr: JsonArray): Pair<String, String?>? {
+    private fun parseTupleEntry(arr: JsonArray): Pair<String, List<String>>? {
         if (arr.isEmpty()) return null
         if (arr.size == 1) {
             val text = (arr[0] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            return if (text.isNotEmpty()) text to null else null
+            return if (text.isNotEmpty()) text to emptyList() else null
         }
-        // Compact format: ["角色名", "文本"] (also gracefully accepts [null, "文本"] or [index, "角色名", "文本"]).
-        val (rawSpeaker, rawText) = if (arr.size >= 3 && (arr[0] as? JsonPrimitive)?.intOrNull != null) {
-            (arr[1] as? JsonPrimitive) to (arr[2] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        // Supported compact tuple forms:
+        // - ["角色", "文本"]
+        // - [["角色1", "角色2"], "文本"]
+        // - [index, "角色"/["角色1","角色2"], "文本"]
+        val (speakerElem, rawText) = if (arr.size >= 3 && (arr[0] as? JsonPrimitive)?.intOrNull != null) {
+            arr[1] to (arr[2] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         } else {
-            (arr[0] as? JsonPrimitive) to (arr[1] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            arr[0] to (arr[1] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         }
         if (rawText.isEmpty()) return null
-        val speaker = if (rawSpeaker == null || rawSpeaker is JsonNull || rawSpeaker.intOrNull != null) {
-            null
-        } else {
-            sanitizeSpeaker(rawSpeaker.contentOrNull)
+        val speakers = parseSpeakersElement(speakerElem)
+        return rawText to speakers
+    }
+
+    private fun parseSpeakersElement(elem: JsonElement?): List<String> = when (elem) {
+        null, is JsonNull -> emptyList()
+        is JsonPrimitive -> {
+            if (elem.intOrNull != null) {
+                emptyList()
+            } else {
+                parseSpeakerTokens(elem.contentOrNull)
+            }
         }
-        return rawText to speaker
+        is JsonArray -> elem.flatMap { part ->
+            parseSpeakerTokens((part as? JsonPrimitive)?.contentOrNull)
+        }.distinct().take(6)
+        else -> emptyList()
+    }
+
+    private fun parseSpeakerTokens(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(SpeakerSplitRegex)
+            .mapNotNull(::sanitizeSpeaker)
+            .distinct()
+            .take(6)
     }
 
     private fun sanitizeSpeaker(raw: String?): String? =
         raw?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" && it != "叙述" } // ui-text: data
+            ?.takeIf {
+                it.isNotEmpty() &&
+                    !it.equals("null", ignoreCase = true) &&
+                    it != "旁白" && // ui-text: data
+                    it != "叙述" && // ui-text: data
+                    it != "无" // ui-text: data
+            }
             ?.take(16)
 
     private fun extractItemText(obj: JsonObject): String =
@@ -295,16 +325,14 @@ object TranscriptRefiner {
         return clean.toIntOrNull()
     }
 
-    private fun extractItemSpeaker(obj: JsonObject): String? {
-        val speakerPrim = (obj["speaker"] ?: obj["s"] ?: obj["role"]) as? JsonPrimitive
-        if (speakerPrim == null || speakerPrim is JsonNull) return null
-        return speakerPrim.contentOrNull?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" && it != "叙述" } // ui-text: data
-            ?.take(16)
+    private fun extractItemSpeakers(obj: JsonObject): List<String> {
+        val multi = parseSpeakersElement(obj["speakers"])
+        if (multi.isNotEmpty()) return multi
+        return parseSpeakersElement(obj["speaker"] ?: obj["s"] ?: obj["role"])
     }
 
     private fun materializeAligned(
-        byIndex: Map<Int, Pair<String, String?>>,
+        byIndex: Map<Int, Pair<String, List<String>>>,
         batchCues: List<TranscriptCue>,
     ): Pair<List<TranscriptCue>, Int> {
         var changed = 0
@@ -313,11 +341,102 @@ object TranscriptRefiner {
             if (refined == null) {
                 original
             } else {
-                val (newText, newSpeaker) = refined
-                if (newText != original.text || newSpeaker != original.speaker) changed++
-                original.copy(text = newText, speaker = newSpeaker)
+                val (newText, newSpeakers) = refined
+                if (!passesFidelityGuard(original.text, newText)) {
+                    // Reject deletions, word-order shuffles, or cross-segment shifts; preserve raw ASR text safely.
+                    original
+                } else {
+                    val primarySpeaker = newSpeakers.firstOrNull()
+                    if (newText != original.text || primarySpeaker != original.speaker || newSpeakers != original.speakers) {
+                        changed++
+                    }
+                    original.copy(
+                        text = newText,
+                        speaker = primarySpeaker,
+                        speakers = newSpeakers,
+                    )
+                }
             }
         }
         return out to changed
+    }
+
+    /**
+     * Guards against LLM hallucinations that delete phrases, reorder clauses, or shift text across cues:
+     * legitimate homophone fixes and punctuation/quote insertions preserve both core length and ordered fuzzy-pinyin LCS.
+     */
+    internal fun passesFidelityGuard(originalText: String, refinedText: String): Boolean {
+        val origTokens = extractPhoneticTokens(originalText)
+        val newTokens = extractPhoneticTokens(refinedText)
+        if (origTokens.isEmpty()) return refinedText.isNotBlank()
+        if (newTokens.isEmpty()) return false
+
+        val oLen = origTokens.size
+        val nLen = newTokens.size
+        if (oLen >= 6) {
+            val minAllowed = (oLen * 0.75).toInt()
+            val maxAllowed = (oLen * 1.32).toInt() + 1
+            if (nLen < minAllowed || nLen > maxAllowed) return false
+        } else if (oLen >= 2) {
+            if (nLen < (oLen - 1).coerceAtLeast(1) || nLen > oLen + 2) return false
+        }
+
+        if (oLen < 4) return true
+        val lcs = orderedLcsLength(origTokens, newTokens)
+        val ratio = lcs.toDouble() / maxOf(oLen, nLen).toDouble()
+        return ratio >= MinPhoneticLcsRatio
+    }
+
+    private fun extractPhoneticTokens(text: String): List<String> {
+        val out = ArrayList<String>(text.length)
+        for (ch in text) {
+            when {
+                Pinyin.isChinese(ch) -> {
+                    val raw = Pinyin.toPinyin(ch).lowercase()
+                    out += fuzzyNormalizePinyin(raw)
+                }
+                ch.isLetterOrDigit() -> out += ch.lowercaseChar().toString()
+            }
+        }
+        return out
+    }
+
+    private fun fuzzyNormalizePinyin(py: String): String {
+        var s = py
+        when {
+            s.startsWith("zh") -> s = "z" + s.substring(2)
+            s.startsWith("ch") -> s = "c" + s.substring(2)
+            s.startsWith("sh") -> s = "s" + s.substring(2)
+            s.startsWith("l") -> s = "n" + s.substring(1)
+            s.startsWith("f") -> s = "h" + s.substring(1)
+        }
+        when {
+            s.endsWith("ing") -> s = s.dropLast(1)
+            s.endsWith("eng") -> s = s.dropLast(1)
+            s.endsWith("ang") -> s = s.dropLast(1)
+        }
+        return s
+    }
+
+    private fun orderedLcsLength(a: List<String>, b: List<String>): Int {
+        val n = a.size
+        val m = b.size
+        var prev = IntArray(m + 1)
+        var curr = IntArray(m + 1)
+        for (i in 1..n) {
+            val ai = a[i - 1]
+            for (j in 1..m) {
+                curr[j] = if (ai == b[j - 1]) {
+                    prev[j - 1] + 1
+                } else {
+                    maxOf(prev[j], curr[j - 1])
+                }
+            }
+            val tmp = prev
+            prev = curr
+            curr = tmp
+            curr.fill(0)
+        }
+        return prev[m]
     }
 }

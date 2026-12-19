@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -968,12 +970,17 @@ private fun SyncedCueList(
         ) {
             itemsIndexed(keyedCues, key = { _, item -> item.key }) { index, item ->
                 val cue = item.cue
-                val prevSpeaker = if (index > 0) keyedCues[index - 1].cue.speaker?.takeIf { it.isNotBlank() } else null
-                val displaySpeaker = cue.speaker?.takeIf { it.isNotBlank() && it != prevSpeaker }
+                val cueSpeakers = cue.allSpeakers
+                val prevSpeakers = if (index > 0) keyedCues[index - 1].cue.allSpeakers else emptyList()
+                val displaySpeakers = if (cueSpeakers.size == 1 && prevSpeakers == cueSpeakers) {
+                    emptyList()
+                } else {
+                    cueSpeakers
+                }
                 val distance = if (activeIndex >= 0) abs(index - activeIndex) else Int.MAX_VALUE
                 TranscriptCueRow(
                     text = cue.text,
-                    speaker = displaySpeaker,
+                    speakers = displaySpeakers,
                     distance = distance,
                     hasActive = activeIndex >= 0,
                     browsing = browsing,
@@ -993,11 +1000,11 @@ private fun SyncedCueList(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TranscriptCueRow(
     text: String,
-    speaker: String?,
+    speakers: List<String>,
     distance: Int,
     hasActive: Boolean,
     browsing: Boolean,
@@ -1046,19 +1053,26 @@ private fun TranscriptCueRow(
             ),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (!speaker.isNullOrBlank()) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (active) 0.9f else 0.6f),
+        if (speakers.isNotEmpty()) {
+            FlowRow(
                 modifier = Modifier.graphicsLayer { this.alpha = alpha },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = speaker,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                )
+                speakers.forEach { name ->
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (active) 0.9f else 0.6f),
+                    ) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
         }
         Text(

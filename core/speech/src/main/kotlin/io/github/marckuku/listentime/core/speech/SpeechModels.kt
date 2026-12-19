@@ -9,7 +9,16 @@ data class TranscriptCue(
     val endMs: Long,
     val text: String,
     val speaker: String? = null,
-)
+    val speakers: List<String> = emptyList(),
+) {
+    /** Ordered distinct speakers speaking in this cue (empty for pure narration). */
+    val allSpeakers: List<String>
+        get() = when {
+            speakers.isNotEmpty() -> speakers
+            !speaker.isNullOrBlank() -> listOf(speaker)
+            else -> emptyList()
+        }
+}
 
 /** Refinement lifecycle for one episode's generated transcript. */
 sealed interface TranscriptRefineState {
