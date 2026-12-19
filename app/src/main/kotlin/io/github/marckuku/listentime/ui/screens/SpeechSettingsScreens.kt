@@ -209,7 +209,7 @@ internal fun SpeechSettingsSection(
 }
 
 @Composable
-private fun SpeechPackStatusSplicedItem(
+internal fun SpeechPackStatusSplicedItem(
     shape: Shape,
     modelState: ModelDownloadState,
     packSizeLabel: String,
@@ -428,38 +428,36 @@ internal fun SpeechGlossariesPage(
         FloatingSheet(
             onDismiss = { editingAlbumId = null },
             sheetState = sheetState,
-            scrollable = true,
+            scrollable = false,
         ) { dismiss ->
-            FloatingSheetHeader(title = title, onDismiss = dismiss)
+            FloatingSheetHeader(
+                title = title,
+                supporting = stringResource(R.string.settings_speech_glossary_terms_count, selectedAlbum.entries.size),
+                onDismiss = dismiss,
+            )
             val context = LocalContext.current
             val app = context.applicationContext as? XmApplication
             val aiReady = speech.aiSettings?.config?.collectAsStateWithLifecycle()?.value?.isConfigured == true && speech.aiClient != null
             val extractStates by speech.glossaryExtractStates.collectAsStateWithLifecycle()
             val extractState = extractStates[selectedAlbum.albumId] ?: io.github.marckuku.listentime.core.speech.GlossaryExtractState.Idle
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                AlbumGlossaryEditor(
-                    albumId = selectedAlbum.albumId,
-                    albumTitle = selectedAlbum.albumTitle,
-                    entries = selectedAlbum.entries,
-                    store = speech.glossaries,
-                    extractState = extractState,
-                    onStartExtract = if (aiReady && selectedAlbum.albumId.isNotBlank()) ({
-                        speech.startExtractGlossaryFromAlbum(
-                            albumId = selectedAlbum.albumId,
-                            albumTitle = selectedAlbum.albumTitle,
-                            albumIntro = null,
-                            fetchRichIntro = {
-                                runCatching { app?.album?.introduction(selectedAlbum.albumId, app.accounts.primaryCredentials()) }.getOrNull()
-                            },
-                        )
-                    }) else null,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
+            AlbumGlossaryEditor(
+                albumId = selectedAlbum.albumId,
+                albumTitle = selectedAlbum.albumTitle,
+                entries = selectedAlbum.entries,
+                store = speech.glossaries,
+                extractState = extractState,
+                onStartExtract = if (aiReady && selectedAlbum.albumId.isNotBlank()) ({ includeImages ->
+                    speech.startExtractGlossaryFromAlbum(
+                        albumId = selectedAlbum.albumId,
+                        albumTitle = selectedAlbum.albumTitle,
+                        albumIntro = null,
+                        includeImages = includeImages,
+                        fetchRichIntro = {
+                            runCatching { app?.album?.introduction(selectedAlbum.albumId, app.accounts.primaryCredentials()) }.getOrNull()
+                        },
+                    )
+                }) else null,
+            )
         }
     } else if (selectedId != null) {
         // Close the sheet cleanly once the last term in the album is cleared.

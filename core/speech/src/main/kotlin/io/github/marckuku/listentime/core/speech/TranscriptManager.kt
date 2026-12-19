@@ -446,6 +446,7 @@ class TranscriptManager(
         albumId: String,
         albumTitle: String,
         albumIntro: String?,
+        includeImages: Boolean = false,
         fetchRichIntro: suspend () -> String?,
     ) {
         if (albumId.isBlank()) return
@@ -456,7 +457,8 @@ class TranscriptManager(
         synchronized(extractLock) {
             if (extractJobs[albumId]?.isActive == true) return
             setExtractState(albumId, GlossaryExtractState.Running)
-            extractJobs[albumId] = scope.launch(Dispatchers.IO) {
+            lateinit var launched: Job
+            launched = scope.launch(Dispatchers.IO) {
                 try {
                     val richHtml = runCatching { fetchRichIntro() }.getOrNull()
                     val existing = glossaries.entriesFor(albumId)
@@ -466,6 +468,7 @@ class TranscriptManager(
                         albumIntro = albumIntro,
                         richIntroHtml = richHtml,
                         existing = existing,
+                        includeImages = includeImages,
                     ).getOrElse { err ->
                         if (err is CancellationException) throw err
                         setExtractState(albumId, GlossaryExtractState.Failed(err.message?.trim()?.take(80)))
@@ -480,10 +483,11 @@ class TranscriptManager(
                     setExtractState(albumId, GlossaryExtractState.Failed(err.message?.trim()?.take(80)))
                 } finally {
                     synchronized(extractLock) {
-                        if (extractJobs[albumId]?.isActive == false) extractJobs.remove(albumId)
+                        if (extractJobs[albumId] === launched) extractJobs.remove(albumId)
                     }
                 }
             }
+            extractJobs[albumId] = launched
         }
     }
 

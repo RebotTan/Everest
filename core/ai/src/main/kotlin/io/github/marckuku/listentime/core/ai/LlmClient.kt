@@ -20,6 +20,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.TimeUnit
 
@@ -142,19 +144,37 @@ class OpenAiCompatClient(
         val hasImages = messages.any { it.imageUrls.isNotEmpty() }
         val first = executeOpenAiChat(cfg, messages, jsonMode, maxTokens, useMaxCompletionTokens = false, temperature = temperature)
         if (first.isSuccess) return first
-        val err = first.exceptionOrNull() as? HttpStatusException ?: return first
-        if (err.code != 400 && err.code != 422) return first
+        val rawErr = first.exceptionOrNull()
+        val httpErr = rawErr as? HttpStatusException
 
-        val msg = err.message.orEmpty().lowercase()
+        // Vision requests can time out on slow gateways or be rejected by non-vision / size-limited endpoints;
+        // retry with text-only if the user prompt still carries text.
+        if (hasImages && shouldFallbackFromImages(rawErr) && messages.any { it.role != "system" && it.content.isNotBlank() }) {
+            val msg = httpErr?.message.orEmpty().lowercase()
+            val wantsMaxCompletion = "max_completion_tokens" in msg
+            val rejectsTemp = "temperature" in msg
+            val textOnly = messages.map { it.copy(imageUrls = emptyList()) }
+            return executeOpenAiChat(
+                cfg = cfg,
+                messages = textOnly,
+                jsonMode = if (httpErr != null && (httpErr.code == 400 || httpErr.code == 422)) false else jsonMode,
+                maxTokens = maxTokens,
+                useMaxCompletionTokens = wantsMaxCompletion,
+                temperature = if (rejectsTemp) null else temperature,
+            )
+        }
+
+        if (httpErr == null || (httpErr.code != 400 && httpErr.code != 422)) return first
+
+        val msg = httpErr.message.orEmpty().lowercase()
         val wantsMaxCompletion = "max_completion_tokens" in msg
         val rejectsTemp = "temperature" in msg
-        val canRetry = jsonMode || hasImages || wantsMaxCompletion || (rejectsTemp && temperature != null)
+        val canRetry = jsonMode || wantsMaxCompletion || (rejectsTemp && temperature != null)
         if (!canRetry) return first
 
-        val fallbackMessages = if (hasImages) messages.map { it.copy(imageUrls = emptyList()) } else messages
         return executeOpenAiChat(
             cfg = cfg,
-            messages = fallbackMessages,
+            messages = messages,
             jsonMode = false,
             maxTokens = maxTokens,
             useMaxCompletionTokens = wantsMaxCompletion,
@@ -257,14 +277,20 @@ class OpenAiCompatClient(
         val hasImages = messages.any { it.imageUrls.isNotEmpty() }
         val first = executeAnthropicChat(cfg, messages, maxTokens, temperature)
         if (first.isSuccess || !hasImages) return first
-        val err = first.exceptionOrNull() as? HttpStatusException ?: return first
-        if (err.code != 400 && err.code != 422) return first
+        if (!shouldFallbackFromImages(first.exceptionOrNull())) return first
+        if (messages.none { it.role != "system" && it.content.isNotBlank() }) return first
         return executeAnthropicChat(
             cfg = cfg,
             messages = messages.map { it.copy(imageUrls = emptyList()) },
             maxTokens = maxTokens,
             temperature = temperature,
         )
+    }
+
+    private fun shouldFallbackFromImages(err: Throwable?): Boolean = when (err) {
+        is SocketTimeoutException, is InterruptedIOException -> true
+        is HttpStatusException -> err.code in ImageFallbackStatusCodes
+        else -> false
     }
 
     private fun executeAnthropicChat(
@@ -331,7 +357,20 @@ class OpenAiCompatClient(
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
         private const val AnthropicApiVersion = "2023-06-01"
         private const val DefaultAnthropicMaxTokens = 8_192
+        private val ImageFallbackStatusCodes = setOf(400, 408, 413, 415, 422, 500, 502, 504)
         private val parser = Json { ignoreUnknownKeys = true }
+
+        private fun parseDataUrl(url: String): Pair<String, String>? {
+            if (!url.startsWith("data:", ignoreCase = true)) return null
+            val comma = url.indexOf(',')
+            if (comma <= 5 || comma >= url.lastIndex) return null
+            val meta = url.substring(5, comma)
+            if (!meta.endsWith(";base64", ignoreCase = true)) return null
+            val mediaType = meta.substringBefore(';').trim().ifEmpty { "image/jpeg" }
+            val data = url.substring(comma + 1).trim()
+            if (data.isEmpty()) return null
+            return mediaType to data
+        }
 
         private fun normalizeBaseUrl(raw: String): String {
             val trimmed = raw.trim().trimEnd('/')
@@ -414,14 +453,21 @@ class OpenAiCompatClient(
                                                     )
                                                 }
                                                 for (imgUrl in m.imageUrls) {
+                                                    val dataUrl = parseDataUrl(imgUrl)
                                                     add(
                                                         buildJsonObject {
                                                             put("type", "image")
                                                             put(
                                                                 "source",
                                                                 buildJsonObject {
-                                                                    put("type", "url")
-                                                                    put("url", imgUrl)
+                                                                    if (dataUrl != null) {
+                                                                        put("type", "base64")
+                                                                        put("media_type", dataUrl.first)
+                                                                        put("data", dataUrl.second)
+                                                                    } else {
+                                                                        put("type", "url")
+                                                                        put("url", imgUrl)
+                                                                    }
                                                                 },
                                                             )
                                                         },

@@ -1433,10 +1433,16 @@
     <string name="ai_asr_glossary_found">发现 %1$d 处词条纠错</string>
     <string name="ai_asr_glossary_add_all">加入词表</string>
     <string name="ai_glossary_extract_action">从专辑提取</string>
+    <string name="ai_glossary_extract_text_only">仅从文字提取</string>
+    <string name="ai_glossary_extract_with_images">文字与简介图片</string>
     <string name="ai_glossary_extracting">提取中</string>
     <string name="ai_glossary_extract_done">已提取 %1$d 条角色词条</string>
     <string name="ai_glossary_extract_empty">专辑简介中未发现新词条</string>
     <string name="ai_glossary_extract_failed">提取失败：%1$s</string>
+    <string name="transcript_glossary_manage_all">全部 %1$d</string>
+    <string name="transcript_glossary_manage">管理</string>
+    <string name="transcript_glossary_strict_short">严</string>
+    <string name="transcript_glossary_clear_confirm">将清空本专辑的全部 %1$d 个词条。</string>
     <string name="ai_purify_feature_title">小说智能净化</string>
     <string name="ai_purify_feature_hint">在选文与净化面板生成通用规则</string>
     <string name="ai_purify_generalize">转通用规则</string>

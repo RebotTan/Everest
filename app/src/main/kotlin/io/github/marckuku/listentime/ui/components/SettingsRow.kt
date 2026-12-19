@@ -430,6 +430,7 @@ internal fun SplicedSettingsRow(
     leading: (@Composable () -> Unit)? = null,
     statusDotColor: Color? = null,
     supporting: String? = null,
+    supportingMaxLines: Int = 2,
     endValue: String? = null,
     endValueColor: Color? = null,
     showChevron: Boolean = false,
@@ -507,7 +508,7 @@ internal fun SplicedSettingsRow(
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp,
                         color = scheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = supportingMaxLines,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
