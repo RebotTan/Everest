@@ -29,32 +29,57 @@ object TranscriptRefiner {
     const val MaxCuesPerRequest = 180
     const val MaxCharsPerRequest = 8_000
     const val ContextOverlap = 5
+    private const val ContiguousGapSplitMs = 45_000L
     private const val MinPhoneticLcsRatio = 0.68
+    private const val MinShortCuePhoneticLcsRatio = 0.50
     private val SpeakerSplitRegex = Regex("""[、/,，]+""")
 
     /**
-     * Groups all sorted cues into as few requests as possible: normal episodes fit into a single request, while
-     * unusually long episodes split cleanly at [MaxCuesPerRequest] / [MaxCharsPerRequest] boundaries.
+     * Groups sorted unrefined cues into contiguous batches, splitting whenever:
+     * - an already-refined cue sits between two unrefined cues (never span across a refined island),
+     * - there is a large undecoded time gap (`> 45s`) between consecutive cues, or
+     * - [MaxCuesPerRequest] / [MaxCharsPerRequest] is reached.
      */
-    fun splitBatches(cues: List<TranscriptCue>): List<List<TranscriptCue>> {
+    fun splitBatches(
+        cues: List<TranscriptCue>,
+        refinedCues: List<TranscriptCue> = emptyList(),
+    ): List<List<TranscriptCue>> {
         if (cues.isEmpty()) return emptyList()
         val sorted = cues.sortedBy { it.startMs }
-        val totalChars = sorted.sumOf { it.text.length }
-        if (sorted.size <= MaxCuesPerRequest && totalChars <= MaxCharsPerRequest) {
-            return listOf(sorted)
-        }
+        val sortedRefined = refinedCues.sortedBy { it.startMs }
         val batches = ArrayList<List<TranscriptCue>>()
         var current = ArrayList<TranscriptCue>()
         var currentChars = 0
+        var prevCue: TranscriptCue? = null
+        var refinedCursor = 0
         for (cue in sorted) {
+            val prev = prevCue
+            var hasGapBreak = false
+            if (prev != null) {
+                if (cue.startMs - prev.endMs > ContiguousGapSplitMs) {
+                    hasGapBreak = true
+                } else if (sortedRefined.isNotEmpty()) {
+                    while (refinedCursor < sortedRefined.size && sortedRefined[refinedCursor].endMs <= prev.endMs) {
+                        refinedCursor++
+                    }
+                    if (refinedCursor < sortedRefined.size) {
+                        val ref = sortedRefined[refinedCursor]
+                        val refMid = (ref.startMs + ref.endMs) / 2L
+                        if (refMid > prev.endMs && refMid < cue.startMs) {
+                            hasGapBreak = true
+                        }
+                    }
+                }
+            }
             val len = cue.text.length
-            if (current.isNotEmpty() && (current.size >= MaxCuesPerRequest || currentChars + len > MaxCharsPerRequest)) {
+            if (current.isNotEmpty() && (hasGapBreak || current.size >= MaxCuesPerRequest || currentChars + len > MaxCharsPerRequest)) {
                 batches += current
                 current = ArrayList()
                 currentChars = 0
             }
             current += cue
             currentChars += len
+            prevCue = cue
         }
         if (current.isNotEmpty()) batches += current
         return batches
@@ -81,10 +106,11 @@ object TranscriptRefiner {
         val system = buildString {
             appendLine("你是中文有声书文稿逐字校对员。输入是按音频时间戳切分好的带编号语音识别文本，请结合专辑简介与词表逐段校对：") // ui-text: data
             appendLine("1. 严格逐字保真与对齐（0..N-1 一一对应）：严禁删减任何实质词句、严禁凭空增字、严禁调换语序、严禁合并/拆分或把本段末尾的字挪到下一段（也不得把下一段开头的字拉回本段），保证每段与音频时间轴严格同步。") // ui-text: data
-            appendLine("2. 只允许做：修正同音错字与词表人名地名（确保正文人名与说话人标签完全一致）、修正“他/她/它”、补全书面标点与引号。") // ui-text: data
-            appendLine("3. 对话引号与说话人规则（统一标法）：") // ui-text: data
-            appendLine("   - 只要本段包含人物对话（无论是纯对白，还是“旁白+对白”混排），一律标出本段所有说话人；单人用 [\"角色名\",\"文本\"]，同段内有多位角色开口按顺序用 [[\"角色1\",\"角色2\"],\"文本\"]；纯旁白不标说话人，直接输出文本字符串。") // ui-text: data
-            appendLine("   - 同一角色的长对话跨多个连续编号时，每段都标该角色，并采用中文标准跨段引号：每段段首加左引号“，仅在整段对白结束的最后一段段尾加右引号”，中间自然用逗号/分号过渡。") // ui-text: data
+            appendLine("2. 只允许做：修正同音错字与词表人名地名（确保正文人名与说话人标签完全一致）、修正“他/她/它”、补全书面标点与对话引号。") // ui-text: data
+            appendLine("3. 对话引号与说话人规则（务必补全，切勿漏加）：") // ui-text: data
+            appendLine("   - 原始语音识别不含引号。凡人物开口说出的直接引语（无论前面有无“说道/问道/笑道/喊道/嘟囔/接话”等引导词，或是无引导词的直接问答、打招呼、自言自语、同段内“旁白+对白”“对白+旁白+对白”混排），都必须准确补齐中文双引号“……”（引导词后按中文习惯补冒号或逗号），不得遗漏任何一处对白引号；纯旁白与间接转述不加对话引号。") // ui-text: data
+            appendLine("   - 只要本段包含人物直接引语，一律同步标出本段所有说话人（引号与说话人保持一致）：单人用 [\"角色名\",\"文本\"]，同段多位角色开口按顺序用 [[\"角色1\",\"角色2\"],\"文本\"]；纯旁白不标说话人，直接输出文本字符串。") // ui-text: data
+            appendLine("   - 同一角色的长对白跨多个连续编号时，每段都标该角色，并严格采用中文标准跨段引号：起段与中间续段每段段首加左引号“且段尾不加右引号”，仅在整段对白结束的最后一段段尾补全右引号”；若上文衔接参考末段以左引号开启且未闭合，本批起始续话须接续补齐左引号“并在对白结束处闭合”。") // ui-text: data
             appendLine("4. 仅输出紧凑合法 JSON 对象，以段号字符串为键。") // ui-text: data
             appendLine("示例：{\"0\":\"门轻轻推开。\",\"1\":[\"陈着\",\"陈着主动自我介绍：“我叫陈着，\"],\"2\":[\"陈着\",\"“宋时薇的高中同学。”\"],\"3\":[[\"陈着\",\"丛妮\"],\"“你好。”陈着笑道。丛妮回道：“我叫丛妮。”\"]}") // ui-text: data
             if (albumTitle.isNotBlank()) appendLine("专辑：$albumTitle") // ui-text: data
@@ -127,7 +153,7 @@ object TranscriptRefiner {
                     appendLine("- $prefix${prev.text}")
                 }
             }
-            appendLine("待校对文稿（共 ${batchCues.size} 段，编号 0..${batchCues.lastIndex}，请逐段一一对应输出，严禁删字改序或跨段搬移）：") // ui-text: data
+            appendLine("待校对文稿（共 ${batchCues.size} 段，编号 0..${batchCues.lastIndex}，请逐段一一对应输出，严禁删字改序或跨段搬移，人物对白务必补齐双引号与说话人）：") // ui-text: data
             batchCues.forEachIndexed { idx, cue ->
                 appendLine("[$idx] ${cue.text}")
             }
@@ -384,7 +410,8 @@ object TranscriptRefiner {
         if (oLen < 4) return true
         val lcs = orderedLcsLength(origTokens, newTokens)
         val ratio = lcs.toDouble() / maxOf(oLen, nLen).toDouble()
-        return ratio >= MinPhoneticLcsRatio
+        val threshold = if (oLen <= 6) MinShortCuePhoneticLcsRatio else MinPhoneticLcsRatio
+        return ratio >= threshold
     }
 
     private fun extractPhoneticTokens(text: String): List<String> {

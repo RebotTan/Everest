@@ -89,8 +89,8 @@ import io.github.marckuku.listentime.core.speech.GlossaryCorrector
 import io.github.marckuku.listentime.core.speech.GlossaryEntry
 import io.github.marckuku.listentime.core.speech.GlossaryExtractState
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
-import io.github.marckuku.listentime.core.speech.TimeRange
 import io.github.marckuku.listentime.core.speech.TranscriptCue
+import io.github.marckuku.listentime.core.speech.TranscriptCueAlignment
 import io.github.marckuku.listentime.core.speech.TranscriptError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.core.speech.TranscriptRefineState
@@ -497,22 +497,9 @@ private fun GeneratedTranscriptContent(
                 is EpisodeTranscriptionState.Running -> state.refinedCues
                 is EpisodeTranscriptionState.Ready -> state.transcript.refinedCues
             }
-            val refinedRanges: List<TimeRange> = when (state) {
-                is EpisodeTranscriptionState.Running -> state.refinedRanges
-                is EpisodeTranscriptionState.Ready -> state.transcript.refinedRanges
-            }
-            val displaySourceCues = remember(rawCues, refinedCues, refinedRanges, preferRefined) {
+            val displaySourceCues = remember(rawCues, refinedCues, preferRefined) {
                 if (preferRefined && refinedCues.isNotEmpty()) {
-                    val unrefinedRaw = if (refinedRanges.isNotEmpty()) {
-                        rawCues.filterNot { cue ->
-                            val mid = (cue.startMs + cue.endMs) / 2L
-                            refinedRanges.any { mid in it.startMs..it.endMs }
-                        }
-                    } else {
-                        val lastRefinedEnd = refinedCues.maxOf { it.endMs }
-                        rawCues.filter { it.startMs >= lastRefinedEnd + 500L }
-                    }
-                    if (unrefinedRaw.isEmpty()) refinedCues else (refinedCues + unrefinedRaw).sortedBy { it.startMs }
+                    TranscriptCueAlignment.mergeForDisplay(rawCues, refinedCues)
                 } else {
                     rawCues
                 }
