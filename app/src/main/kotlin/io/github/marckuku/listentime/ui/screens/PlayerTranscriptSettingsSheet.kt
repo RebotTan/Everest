@@ -1,6 +1,16 @@
 package io.github.marckuku.listentime.ui.screens
 
 import android.text.format.Formatter
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,7 +86,9 @@ import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import io.github.marckuku.listentime.ui.components.splicedItemShape
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
@@ -151,231 +163,268 @@ internal fun PlayerTranscriptSettingsSheet(
         )
     }) else null
 
+    val motion = MaterialTheme.motionScheme
+    val animated = rememberAnimationsEnabled()
+
     FloatingSheet(
         onDismiss = onDismiss,
         sheetState = sheetState,
-        scrollable = !showGlossaryManager,
-        verticalSpacing = 12.dp,
+        scrollable = false,
+        verticalSpacing = 0.dp,
     ) { dismiss ->
-        if (showGlossaryManager) {
-            GlossaryManagerHeader(
-                count = entries.size,
-                albumTitle = albumTitle,
-                onBack = { showGlossaryManager = false },
-                onDismiss = dismiss,
-            )
-            AlbumGlossaryEditor(
-                albumId = albumId,
-                albumTitle = albumTitle,
-                entries = entries,
-                store = speech.glossaries,
-                extractState = extractState,
-                onStartExtract = startExtract,
-            )
-        } else {
-            FloatingSheetHeader(
-                title = stringResource(R.string.player_transcript_settings),
-                supporting = albumTitle.takeIf { it.isNotBlank() },
-                onDismiss = dismiss,
-            )
-
-            AlbumGlossarySummaryCard(
-                entries = entries,
-                extractState = extractState,
-                onStartExtract = startExtract,
-                onOpenManager = { showGlossaryManager = true },
-            )
-
-            if (hasOfficialTranscript && (hasGenerated || isRunning)) {
-                SheetPresets(
-                    options = listOf(false, true),
-                    selected = preferGenerated,
-                    label = { generated ->
-                        stringResource(
-                            if (generated) R.string.transcript_speech_use_generated else R.string.transcript_speech_use_official,
-                        )
-                    },
-                    onSelect = onPreferGenerated,
-                )
-            }
-
-            val rows = mutableListOf<@Composable (Shape) -> Unit>()
-
-            rows += { shape ->
-                if (isRunning) {
-                    SplicedSettingsRow(
-                        shape = shape,
-                        title = stringResource(R.string.transcript_speech_cancel),
-                        icon = XmIcons.Outlined.Cancel,
-                        tone = SettingsTone.Danger,
-                        onClick = { speech.cancel(trackId) },
-                    )
+        AnimatedContent(
+            targetState = showGlossaryManager,
+            modifier = Modifier.fillMaxWidth(),
+            transitionSpec = {
+                if (!animated) {
+                    (EnterTransition.None togetherWith ExitTransition.None) using
+                        SizeTransform(clip = true) { _, _ -> snap() }
                 } else {
-                    SplicedSettingsRow(
-                        shape = shape,
-                        title = stringResource(
-                            if (hasGenerated) R.string.transcript_speech_retry else R.string.transcript_speech_start,
-                        ),
-                        icon = XmIcons.Outlined.AutoAwesome,
-                        tone = SettingsTone.Listen,
-                        showChevron = true,
-                        onClick = {
-                            onPreferGenerated(true)
-                            if (modelState is ModelDownloadState.Ready) {
-                                onTranscribe()
-                                onDismiss()
-                            } else if (modelState !is ModelDownloadState.Downloading) {
-                                speech.models.startDownload()
-                            }
-                        },
+                    val forward = targetState
+                    val enter = slideInHorizontally(motion.defaultSpatialSpec()) { width ->
+                        if (forward) width / 3 else -width / 4
+                    } + fadeIn(motion.defaultEffectsSpec())
+                    val exit = slideOutHorizontally(motion.defaultSpatialSpec()) { width ->
+                        if (forward) -width / 4 else width / 3
+                    } + fadeOut(motion.fastEffectsSpec())
+                    (enter togetherWith exit) using
+                        SizeTransform(clip = true) { _, _ -> motion.defaultSpatialSpec() }
+                }
+            },
+            label = "transcriptSettingsSheetView",
+        ) { inGlossaryManager ->
+            if (inGlossaryManager) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    GlossaryManagerHeader(
+                        count = entries.size,
+                        albumTitle = albumTitle,
+                        onBack = { showGlossaryManager = false },
+                        onDismiss = dismiss,
+                    )
+                    AlbumGlossaryEditor(
+                        albumId = albumId,
+                        albumTitle = albumTitle,
+                        entries = entries,
+                        store = speech.glossaries,
+                        extractState = extractState,
+                        onStartExtract = startExtract,
                     )
                 }
-            }
-
-            if (hasGenerated) {
-                rows += { shape ->
-                    SplicedSettingsRow(
-                        shape = shape,
-                        title = stringResource(R.string.transcript_speech_delete),
-                        icon = XmIcons.Outlined.Delete,
-                        tone = SettingsTone.Danger,
-                        enabled = !isRunning,
-                        onClick = {
-                            speech.deleteTranscript(trackId)
-                            if (hasOfficialTranscript) onPreferGenerated(false)
-                        },
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .softVerticalScroll(panel = true),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FloatingSheetHeader(
+                        title = stringResource(R.string.player_transcript_settings),
+                        supporting = albumTitle.takeIf { it.isNotBlank() },
+                        onDismiss = dismiss,
                     )
-                }
-            }
 
-            rows += { shape ->
-                SplicedSettingsRow(
-                    shape = shape,
-                    title = stringResource(R.string.settings_speech_auto_transcribe),
-                    icon = XmIcons.Outlined.Sync,
-                    tone = SettingsTone.Neutral,
-                    supporting = stringResource(R.string.settings_speech_auto_transcribe_hint),
-                    supportingMaxLines = 1,
-                    checked = autoTranscribe,
-                    onClick = { speech.setAutoTranscribe(!autoTranscribe) },
-                    trailing = { XmSwitch(checked = autoTranscribe, onCheckedChange = null) },
-                )
-            }
-
-            if (aiReady) {
-                val autoRefine = aiConfig.asrRefineAutoEnabled
-                val refineRunning = refineState as? TranscriptRefineState.Running
-                val refineFailed = refineState as? TranscriptRefineState.Failed
-                val refinedCueCount = when (episodeState) {
-                    is EpisodeTranscriptionState.Ready -> episodeState.transcript.refinedCues.size
-                    is EpisodeTranscriptionState.Running -> episodeState.refinedCues.size
-                    else -> 0
-                }
-                val refineSupporting = when {
-                    refineRunning != null && refineRunning.refinedCues > 0 && refineRunning.totalCues > 0 -> stringResource(
-                        R.string.ai_asr_refining_progress,
-                        refineRunning.refinedCues,
-                        refineRunning.totalCues,
+                    AlbumGlossarySummaryCard(
+                        entries = entries,
+                        extractState = extractState,
+                        onStartExtract = startExtract,
+                        onOpenManager = { showGlossaryManager = true },
                     )
-                    refineRunning != null -> stringResource(R.string.ai_asr_refining)
-                    refineFailed != null -> refineFailed.message?.takeIf { it.isNotBlank() }?.let {
-                        stringResource(R.string.ai_asr_refine_failed_detail, it)
-                    } ?: stringResource(R.string.ai_asr_refine_failed)
-                    refinedCueCount > 0 -> stringResource(R.string.ai_asr_refine_done, refinedCueCount)
-                    else -> stringResource(R.string.ai_asr_refine_now_hint)
-                }
 
-                rows += { shape ->
-                    SplicedSettingsRow(
-                        shape = shape,
-                        title = stringResource(R.string.ai_asr_auto_title),
-                        icon = XmIcons.Outlined.AutoAwesome,
-                        tone = SettingsTone.Book,
-                        supporting = stringResource(R.string.ai_asr_auto_hint),
-                        supportingMaxLines = 1,
-                        checked = autoRefine,
-                        onClick = {
-                            val nextEnabled = !autoRefine
-                            speech.aiSettings?.update { it.copy(asrRefineAutoEnabled = nextEnabled) }
-                            if (nextEnabled && hasGenerated && !hasRefined && canRefineNow && !isRefining) {
-                                onPreferGenerated(true)
-                                onPreferRefined(true)
-                                speech.refineEpisode(
-                                    albumId = albumId,
-                                    albumTitle = albumTitle,
-                                    trackId = trackId,
-                                    episodeTitle = episodeTitle,
-                                    albumIntro = albumIntro,
-                                    resetExisting = false,
+                    if (hasOfficialTranscript && (hasGenerated || isRunning)) {
+                        SheetPresets(
+                            options = listOf(false, true),
+                            selected = preferGenerated,
+                            label = { generated ->
+                                stringResource(
+                                    if (generated) R.string.transcript_speech_use_generated else R.string.transcript_speech_use_official,
                                 )
-                            }
-                        },
-                        trailing = { XmSwitch(checked = autoRefine, onCheckedChange = null) },
-                    )
-                }
+                            },
+                            onSelect = onPreferGenerated,
+                        )
+                    }
 
-                if (hasGenerated) {
+                    val rows = mutableListOf<@Composable (Shape) -> Unit>()
+
                     rows += { shape ->
-                        val refineRowEnabled = canRefineNow || isRefining
-                        if (isRefining) {
+                        if (isRunning) {
                             SplicedSettingsRow(
                                 shape = shape,
-                                title = stringResource(R.string.ai_asr_cancel_refine),
+                                title = stringResource(R.string.transcript_speech_cancel),
                                 icon = XmIcons.Outlined.Cancel,
                                 tone = SettingsTone.Danger,
-                                supporting = refineSupporting,
-                                supportingMaxLines = 1,
-                                onClick = { speech.cancelRefine(trackId) },
+                                onClick = { speech.cancel(trackId) },
                             )
                         } else {
                             SplicedSettingsRow(
                                 shape = shape,
                                 title = stringResource(
-                                    if (hasRefined) R.string.ai_asr_refine_again else R.string.ai_asr_refine_now,
+                                    if (hasGenerated) R.string.transcript_speech_retry else R.string.transcript_speech_start,
                                 ),
-                                icon = XmIcons.Outlined.Refresh,
-                                tone = SettingsTone.Book,
-                                supporting = refineSupporting,
-                                supportingMaxLines = 1,
-                                enabled = refineRowEnabled,
+                                icon = XmIcons.Outlined.AutoAwesome,
+                                tone = SettingsTone.Listen,
                                 showChevron = true,
                                 onClick = {
                                     onPreferGenerated(true)
-                                    onPreferRefined(true)
-                                    speech.refineEpisode(
-                                        albumId = albumId,
-                                        albumTitle = albumTitle,
-                                        trackId = trackId,
-                                        episodeTitle = episodeTitle,
-                                        albumIntro = albumIntro,
-                                        resetExisting = true,
-                                    )
-                                    onDismiss()
+                                    if (modelState is ModelDownloadState.Ready) {
+                                        onTranscribe()
+                                        onDismiss()
+                                    } else if (modelState !is ModelDownloadState.Downloading) {
+                                        speech.models.startDownload()
+                                    }
                                 },
                             )
                         }
                     }
-                }
-            }
 
-            rows += { shape ->
-                SpeechPackStatusSplicedItem(
-                    shape = shape,
-                    modelState = modelState,
-                    packSizeLabel = Formatter.formatShortFileSize(context, speech.models.packSizeBytes),
-                    onDownload = { speech.models.startDownload() },
-                    onCancel = { speech.models.cancelDownload() },
-                    onDelete = { speech.deleteModel() },
-                )
-            }
+                    if (hasGenerated) {
+                        rows += { shape ->
+                            SplicedSettingsRow(
+                                shape = shape,
+                                title = stringResource(R.string.transcript_speech_delete),
+                                icon = XmIcons.Outlined.Delete,
+                                tone = SettingsTone.Danger,
+                                enabled = !isRunning,
+                                onClick = {
+                                    speech.deleteTranscript(trackId)
+                                    if (hasOfficialTranscript) onPreferGenerated(false)
+                                },
+                            )
+                        }
+                    }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.5.dp),
-            ) {
-                val total = rows.size
-                rows.forEachIndexed { index, rowBlock ->
-                    rowBlock(splicedItemShape(index, total))
+                    rows += { shape ->
+                        SplicedSettingsRow(
+                            shape = shape,
+                            title = stringResource(R.string.settings_speech_auto_transcribe),
+                            icon = XmIcons.Outlined.Sync,
+                            tone = SettingsTone.Neutral,
+                            supporting = stringResource(R.string.settings_speech_auto_transcribe_hint),
+                            supportingMaxLines = 1,
+                            checked = autoTranscribe,
+                            onClick = { speech.setAutoTranscribe(!autoTranscribe) },
+                            trailing = { XmSwitch(checked = autoTranscribe, onCheckedChange = null) },
+                        )
+                    }
+
+                    if (aiReady) {
+                        val autoRefine = aiConfig.asrRefineAutoEnabled
+                        val refineRunning = refineState as? TranscriptRefineState.Running
+                        val refineFailed = refineState as? TranscriptRefineState.Failed
+                        val refinedCueCount = when (episodeState) {
+                            is EpisodeTranscriptionState.Ready -> episodeState.transcript.refinedCues.size
+                            is EpisodeTranscriptionState.Running -> episodeState.refinedCues.size
+                            else -> 0
+                        }
+                        val refineSupporting = when {
+                            refineRunning != null && refineRunning.refinedCues > 0 && refineRunning.totalCues > 0 -> stringResource(
+                                R.string.ai_asr_refining_progress,
+                                refineRunning.refinedCues,
+                                refineRunning.totalCues,
+                            )
+                            refineRunning != null -> stringResource(R.string.ai_asr_refining)
+                            refineFailed != null -> refineFailed.message?.takeIf { it.isNotBlank() }?.let {
+                                stringResource(R.string.ai_asr_refine_failed_detail, it)
+                            } ?: stringResource(R.string.ai_asr_refine_failed)
+                            refinedCueCount > 0 -> stringResource(R.string.ai_asr_refine_done, refinedCueCount)
+                            else -> stringResource(R.string.ai_asr_refine_now_hint)
+                        }
+
+                        rows += { shape ->
+                            SplicedSettingsRow(
+                                shape = shape,
+                                title = stringResource(R.string.ai_asr_auto_title),
+                                icon = XmIcons.Outlined.AutoAwesome,
+                                tone = SettingsTone.Book,
+                                supporting = stringResource(R.string.ai_asr_auto_hint),
+                                supportingMaxLines = 1,
+                                checked = autoRefine,
+                                onClick = {
+                                    val nextEnabled = !autoRefine
+                                    speech.aiSettings?.update { it.copy(asrRefineAutoEnabled = nextEnabled) }
+                                    if (nextEnabled && hasGenerated && !hasRefined && canRefineNow && !isRefining) {
+                                        onPreferGenerated(true)
+                                        onPreferRefined(true)
+                                        speech.refineEpisode(
+                                            albumId = albumId,
+                                            albumTitle = albumTitle,
+                                            trackId = trackId,
+                                            episodeTitle = episodeTitle,
+                                            albumIntro = albumIntro,
+                                            resetExisting = false,
+                                        )
+                                    }
+                                },
+                                trailing = { XmSwitch(checked = autoRefine, onCheckedChange = null) },
+                            )
+                        }
+
+                        if (hasGenerated) {
+                            rows += { shape ->
+                                val refineRowEnabled = canRefineNow || isRefining
+                                if (isRefining) {
+                                    SplicedSettingsRow(
+                                        shape = shape,
+                                        title = stringResource(R.string.ai_asr_cancel_refine),
+                                        icon = XmIcons.Outlined.Cancel,
+                                        tone = SettingsTone.Danger,
+                                        supporting = refineSupporting,
+                                        supportingMaxLines = 1,
+                                        onClick = { speech.cancelRefine(trackId) },
+                                    )
+                                } else {
+                                    SplicedSettingsRow(
+                                        shape = shape,
+                                        title = stringResource(
+                                            if (hasRefined) R.string.ai_asr_refine_again else R.string.ai_asr_refine_now,
+                                        ),
+                                        icon = XmIcons.Outlined.Refresh,
+                                        tone = SettingsTone.Book,
+                                        supporting = refineSupporting,
+                                        supportingMaxLines = 1,
+                                        enabled = refineRowEnabled,
+                                        showChevron = true,
+                                        onClick = {
+                                            onPreferGenerated(true)
+                                            onPreferRefined(true)
+                                            speech.refineEpisode(
+                                                albumId = albumId,
+                                                albumTitle = albumTitle,
+                                                trackId = trackId,
+                                                episodeTitle = episodeTitle,
+                                                albumIntro = albumIntro,
+                                                resetExisting = true,
+                                            )
+                                            onDismiss()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    rows += { shape ->
+                        SpeechPackStatusSplicedItem(
+                            shape = shape,
+                            modelState = modelState,
+                            packSizeLabel = Formatter.formatShortFileSize(context, speech.models.packSizeBytes),
+                            onDownload = { speech.models.startDownload() },
+                            onCancel = { speech.models.cancelDownload() },
+                            onDelete = { speech.deleteModel() },
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                    ) {
+                        val total = rows.size
+                        rows.forEachIndexed { index, rowBlock ->
+                            rowBlock(splicedItemShape(index, total))
+                        }
+                    }
                 }
             }
         }
@@ -542,18 +591,21 @@ private fun AlbumGlossarySummaryCard(
             }
 
             if (entries.isNotEmpty()) {
+                val previewChipHeight = 28.dp
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     entries.take(SummaryPreviewLimit).forEach { entry ->
                         val dotColor = pronounAccentColor(entry.pronoun, palette)
                         Row(
                             modifier = Modifier
+                                .height(previewChipHeight)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(palette.softSurface)
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -567,7 +619,11 @@ private fun AlbumGlossarySummaryCard(
                             }
                             Text(
                                 text = entry.term,
-                                fontSize = 12.5.sp,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Normal,
+                                ),
                                 color = scheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -576,9 +632,10 @@ private fun AlbumGlossarySummaryCard(
                     }
                     Row(
                         modifier = Modifier
+                            .height(previewChipHeight)
                             .clip(RoundedCornerShape(8.dp))
                             .background(scheme.primaryContainer.copy(alpha = 0.72f))
-                            .padding(start = 9.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(start = 9.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -588,9 +645,12 @@ private fun AlbumGlossarySummaryCard(
                             } else {
                                 stringResource(R.string.transcript_glossary_manage)
                             },
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
                             color = scheme.onPrimaryContainer,
                             maxLines = 1,
                         )
