@@ -425,6 +425,7 @@ internal fun SpeechGlossariesPage(
         val title = selectedAlbum.albumTitle.ifBlank {
             stringResource(R.string.settings_speech_glossary_album_fallback, selectedAlbum.albumId)
         }
+        var confirmClear by remember(selectedAlbum.albumId) { mutableStateOf(false) }
         FloatingSheet(
             onDismiss = { editingAlbumId = null },
             sheetState = sheetState,
@@ -433,6 +434,17 @@ internal fun SpeechGlossariesPage(
             FloatingSheetHeader(
                 title = title,
                 supporting = stringResource(R.string.settings_speech_glossary_terms_count, selectedAlbum.entries.size),
+                action = {
+                    if (selectedAlbum.entries.isNotEmpty()) {
+                        GlossaryClearIconButton {
+                            if (selectedAlbum.entries.size >= 5) {
+                                confirmClear = true
+                            } else {
+                                speech.glossaries.clearAlbum(selectedAlbum.albumId)
+                            }
+                        }
+                    }
+                },
                 onDismiss = dismiss,
             )
             val context = LocalContext.current
@@ -457,6 +469,16 @@ internal fun SpeechGlossariesPage(
                         },
                     )
                 }) else null,
+            )
+        }
+        if (confirmClear) {
+            GlossaryClearConfirmDialog(
+                count = selectedAlbum.entries.size,
+                onDismiss = { confirmClear = false },
+                onConfirm = {
+                    confirmClear = false
+                    speech.glossaries.clearAlbum(selectedAlbum.albumId)
+                },
             )
         }
     } else if (selectedId != null) {

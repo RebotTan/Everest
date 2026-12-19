@@ -90,20 +90,29 @@ object TranscriptRefiner {
             val intro = AlbumGlossaryExtractor.stripHtml(albumIntro).take(600)
             if (intro.isNotEmpty()) appendLine("专辑简介：$intro") // ui-text: data
             if (glossary.isNotEmpty()) {
-                val terms = glossary.take(80).joinToString("、") { entry -> // ui-text: data
+                fun formatGlossaryEntry(entry: GlossaryEntry): String {
                     val base = when (entry.pronoun) {
                         GlossaryPronoun.He -> "${entry.term}(他)" // ui-text: data
                         GlossaryPronoun.She -> "${entry.term}(她)" // ui-text: data
                         GlossaryPronoun.It -> "${entry.term}(它)" // ui-text: data
                         GlossaryPronoun.None -> entry.term
                     }
-                    if (entry.aliases.isNotEmpty()) {
+                    return if (entry.aliases.isNotEmpty()) {
                         "$base[常见误识别:${entry.aliases.take(3).joinToString("/")}]" // ui-text: data
                     } else {
                         base
                     }
                 }
-                appendLine("专辑角色与词表：$terms") // ui-text: data
+                val protagonists = glossary.filter { it.protagonist }
+                val others = glossary.filterNot { it.protagonist }.take((80 - protagonists.size).coerceAtLeast(0))
+                if (protagonists.isNotEmpty()) {
+                    val proText = protagonists.joinToString("、", transform = ::formatGlossaryEntry) // ui-text: data
+                    appendLine("核心主角（高频出现，请重点核对同音错字）：$proText") // ui-text: data
+                }
+                if (others.isNotEmpty()) {
+                    val terms = others.joinToString("、", transform = ::formatGlossaryEntry) // ui-text: data
+                    appendLine("专辑角色与词表：$terms") // ui-text: data
+                }
             }
             if (contextPrefix.isNotEmpty()) {
                 appendLine("上文衔接参考（勿重复输出）：") // ui-text: data

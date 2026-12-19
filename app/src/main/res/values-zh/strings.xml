@@ -1443,6 +1443,12 @@
     <string name="transcript_glossary_manage">管理</string>
     <string name="transcript_glossary_strict_short">严</string>
     <string name="transcript_glossary_clear_confirm">将清空本专辑的全部 %1$d 个词条。</string>
+    <string name="transcript_glossary_protagonist_toggle">设为主角</string>
+    <string name="transcript_glossary_protagonist_hint">识别与精修时大幅提高权重</string>
+    <string name="transcript_glossary_protagonist_section">主角 · 高权重 (%1$d)</string>
+    <string name="transcript_glossary_other_section">其他词条 (%1$d)</string>
+    <string name="transcript_glossary_all_section">词条列表 (%1$d)</string>
+    <string name="transcript_glossary_tap_hint">点击词条可设为主角、调整人称或删除</string>
     <string name="ai_purify_feature_title">小说智能净化</string>
     <string name="ai_purify_feature_hint">在选文与净化面板生成通用规则</string>
     <string name="ai_purify_generalize">转通用规则</string>

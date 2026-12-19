@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -88,6 +90,8 @@ import io.github.marckuku.listentime.ui.components.XmTextField
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
+import io.github.marckuku.listentime.ui.components.sheetRaisedSurfaceColor
+import io.github.marckuku.listentime.ui.components.softPanelEdges
 import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import io.github.marckuku.listentime.ui.components.splicedItemShape
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -120,6 +124,7 @@ internal fun PlayerTranscriptSettingsSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     var showGlossaryManager by rememberSaveable(albumId) { mutableStateOf(false) }
+    var confirmClearGlossary by remember(albumId) { mutableStateOf(false) }
 
     val glossaries by speech.glossaries.glossaries.collectAsStateWithLifecycle()
     val modelState by speech.models.state.collectAsStateWithLifecycle()
@@ -202,6 +207,9 @@ internal fun PlayerTranscriptSettingsSheet(
                         count = entries.size,
                         albumTitle = albumTitle,
                         onBack = { showGlossaryManager = false },
+                        onClear = if (entries.isNotEmpty()) ({
+                            if (entries.size >= 5) confirmClearGlossary = true else speech.glossaries.clearAlbum(albumId)
+                        }) else null,
                         onDismiss = dismiss,
                     )
                     AlbumGlossaryEditor(
@@ -429,6 +437,17 @@ internal fun PlayerTranscriptSettingsSheet(
             }
         }
     }
+
+    if (confirmClearGlossary) {
+        GlossaryClearConfirmDialog(
+            count = entries.size,
+            onDismiss = { confirmClearGlossary = false },
+            onConfirm = {
+                confirmClearGlossary = false
+                speech.glossaries.clearAlbum(albumId)
+            },
+        )
+    }
 }
 
 @Composable
@@ -436,6 +455,7 @@ private fun GlossaryManagerHeader(
     count: Int,
     albumTitle: String,
     onBack: () -> Unit,
+    onClear: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val palette = rememberSettingsSplicedPalette()
@@ -466,24 +486,38 @@ private fun GlossaryManagerHeader(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = stringResource(R.string.transcript_glossary_title),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val subtitle = when {
-                count > 0 && albumTitle.isNotBlank() ->
-                    "${stringResource(R.string.settings_speech_glossary_terms_count, count)} · $albumTitle"
-                count > 0 -> stringResource(R.string.settings_speech_glossary_terms_count, count)
-                albumTitle.isNotBlank() -> albumTitle
-                else -> null
-            }
-            if (subtitle != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Text(
-                    text = subtitle,
+                    text = stringResource(R.string.transcript_glossary_title),
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (count > 0) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.softSurface)
+                            .padding(horizontal = 7.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            if (albumTitle.isNotBlank()) {
+                Text(
+                    text = albumTitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -491,8 +525,61 @@ private fun GlossaryManagerHeader(
                 )
             }
         }
+        if (onClear != null) {
+            GlossaryClearIconButton(onClick = onClear)
+        }
         SheetDismissButton(onClick = onDismiss)
     }
+}
+
+@Composable
+internal fun GlossaryClearIconButton(onClick: () -> Unit) {
+    val palette = rememberSettingsSplicedPalette()
+    val scheme = MaterialTheme.colorScheme
+    val clearLabel = stringResource(R.string.transcript_glossary_clear_album)
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(palette.softSurface)
+            .quietClickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = clearLabel },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = XmIcons.Outlined.Delete,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+@Composable
+internal fun GlossaryClearConfirmDialog(
+    count: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    XmAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.transcript_glossary_clear_album)) },
+        text = { Text(stringResource(R.string.transcript_glossary_clear_confirm, count)) },
+        dismissButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.action_cancel),
+                neutral = true,
+                onClick = onDismiss,
+            )
+        },
+        confirmButton = {
+            SettingsPillButton(
+                label = stringResource(R.string.downloads_delete),
+                danger = true,
+                onClick = onConfirm,
+            )
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -591,6 +678,9 @@ private fun AlbumGlossarySummaryCard(
             }
 
             if (entries.isNotEmpty()) {
+                val previewEntries = remember(entries) {
+                    entries.sortedByDescending { it.protagonist }.take(SummaryPreviewLimit)
+                }
                 val previewChipHeight = 28.dp
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -598,18 +688,28 @@ private fun AlbumGlossarySummaryCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    entries.take(SummaryPreviewLimit).forEach { entry ->
+                    previewEntries.forEach { entry ->
                         val dotColor = pronounAccentColor(entry.pronoun, palette)
                         Row(
                             modifier = Modifier
                                 .height(previewChipHeight)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(palette.softSurface)
+                                .background(
+                                    if (entry.protagonist) scheme.primaryContainer.copy(alpha = 0.5f)
+                                    else palette.softSurface,
+                                )
                                 .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (dotColor != null) {
+                            if (entry.protagonist) {
+                                Icon(
+                                    imageVector = XmIcons.Filled.Star,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                            } else if (dotColor != null) {
                                 Box(
                                     Modifier
                                         .size(5.dp)
@@ -622,9 +722,9 @@ private fun AlbumGlossarySummaryCard(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontSize = 12.5.sp,
                                     lineHeight = 16.sp,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = if (entry.protagonist) FontWeight.Medium else FontWeight.Normal,
                                 ),
-                                color = scheme.onSurface,
+                                color = if (entry.protagonist) scheme.onPrimaryContainer else scheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -736,7 +836,8 @@ private fun GlossaryExtractButton(
 /**
  * Reusable editor for one album's proper-noun glossary, shared by the player's transcript settings sheet
  * and the global album glossaries screen inside audiobook settings.
- * Renders a pinned add bar above a bounded two-column grid so large casts stay clean and scannable.
+ * Renders an aligned add bar, a balanced section + extract header, and a bounded two-column grid with
+ * high-weight protagonists pinned cleanly at the top.
  */
 @Composable
 internal fun AlbumGlossaryEditor(
@@ -750,9 +851,15 @@ internal fun AlbumGlossaryEditor(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSettingsSplicedPalette()
+    val cardBg = sheetRaisedSurfaceColor()
     var input by remember(albumId) { mutableStateOf("") }
     var editingEntry by remember(albumId) { mutableStateOf<GlossaryEntry?>(null) }
-    var confirmClear by remember(albumId) { mutableStateOf(false) }
+
+    val protagonists = remember(entries) { entries.filter { it.protagonist } }
+    val others = remember(entries) { entries.filterNot { it.protagonist } }
+    val protagonistPairs = remember(protagonists) { protagonists.chunked(2) }
+    val otherPairs = remember(others) { others.chunked(2) }
+    val listState = rememberLazyListState()
 
     fun submit() {
         if (input.isBlank()) return
@@ -762,54 +869,8 @@ internal fun AlbumGlossaryEditor(
 
     val statusLine = extractStatusText(extractState)
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (onStartExtract != null || entries.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (onStartExtract != null) {
-                    GlossaryExtractButton(
-                        extractState = extractState,
-                        onStartExtract = onStartExtract,
-                    )
-                }
-                Box(Modifier.weight(1f)) {
-                    if (statusLine != null) {
-                        Text(
-                            text = statusLine.first,
-                            fontSize = 12.sp,
-                            color = if (statusLine.second) scheme.error else scheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (entries.isNotEmpty()) {
-                    val clearLabel = stringResource(R.string.transcript_glossary_clear_album)
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(palette.dangerSoft)
-                            .quietClickable(role = Role.Button) {
-                                if (entries.size >= 5) confirmClear = true else store.clearAlbum(albumId)
-                            }
-                            .semantics { contentDescription = clearLabel },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = XmIcons.Outlined.Delete,
-                            contentDescription = null,
-                            tint = scheme.error,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-        }
-
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Equal-height add input bar.
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -823,19 +884,76 @@ internal fun AlbumGlossaryEditor(
                 imeAction = ImeAction.Done,
                 onImeAction = ::submit,
             )
-            SettingsPillButton(
-                label = stringResource(R.string.transcript_glossary_add),
-                primary = true,
-                enabled = input.isNotBlank(),
-                onClick = ::submit,
-            )
+            val canSubmit = input.isNotBlank()
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (canSubmit) scheme.primary else palette.softSurface)
+                    .quietClickable(enabled = canSubmit, role = Role.Button, onClick = ::submit)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.transcript_glossary_add),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (canSubmit) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // Balanced section header + AI extract button on the same line (zero awkward whitespace).
+        if (onStartExtract != null || entries.isNotEmpty() || statusLine != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val primarySectionTitle = when {
+                        protagonists.isNotEmpty() -> stringResource(R.string.transcript_glossary_protagonist_section, protagonists.size)
+                        entries.isNotEmpty() -> stringResource(R.string.transcript_glossary_all_section, entries.size)
+                        else -> null
+                    }
+                    if (primarySectionTitle != null) {
+                        Text(
+                            text = primarySectionTitle,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (protagonists.isNotEmpty()) scheme.primary else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (statusLine != null) {
+                        Text(
+                            text = statusLine.first,
+                            fontSize = 12.sp,
+                            color = if (statusLine.second) scheme.error else scheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (onStartExtract != null) {
+                    GlossaryExtractButton(
+                        extractState = extractState,
+                        onStartExtract = onStartExtract,
+                    )
+                }
+            }
         }
 
         if (entries.isEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                color = palette.cardSurface,
+                color = cardBg,
+                border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
             ) {
                 Text(
                     text = stringResource(R.string.transcript_glossary_hint),
@@ -845,46 +963,57 @@ internal fun AlbumGlossaryEditor(
                 )
             }
         } else {
-            val pairedRows = remember(entries) { entries.chunked(2) }
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp),
+                    .heightIn(max = 420.dp)
+                    .softPanelEdges(listState),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(
-                    items = pairedRows,
-                    key = { pair -> pair.joinToString("\u0000") { it.term } },
-                ) { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        GlossaryTermGridCell(
-                            entry = pair[0],
-                            onClick = { editingEntry = pair[0] },
-                            onRemove = { store.removeTerm(albumId, pair[0].term) },
-                            modifier = Modifier.weight(1f),
+                if (protagonistPairs.isNotEmpty()) {
+                    items(
+                        items = protagonistPairs,
+                        key = { pair -> "pro:" + pair.joinToString("\u0000") { it.term } },
+                    ) { pair ->
+                        GlossaryGridPairRow(
+                            pair = pair,
+                            cardBg = cardBg,
+                            onSelect = { editingEntry = it },
                         )
-                        if (pair.size > 1) {
-                            GlossaryTermGridCell(
-                                entry = pair[1],
-                                onClick = { editingEntry = pair[1] },
-                                onRemove = { store.removeTerm(albumId, pair[1].term) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
+                    }
+                }
+                if (protagonists.isNotEmpty() && others.isNotEmpty()) {
+                    item(key = "hdr_others") {
+                        Text(
+                            text = stringResource(R.string.transcript_glossary_other_section, others.size),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 2.dp, top = 6.dp),
+                        )
+                    }
+                }
+                if (otherPairs.isNotEmpty()) {
+                    items(
+                        items = otherPairs,
+                        key = { pair -> "oth:" + pair.joinToString("\u0000") { it.term } },
+                    ) { pair ->
+                        GlossaryGridPairRow(
+                            pair = pair,
+                            cardBg = cardBg,
+                            onSelect = { editingEntry = it },
+                        )
                     }
                 }
             }
             Text(
-                text = stringResource(R.string.transcript_glossary_strict_hint),
+                text = stringResource(R.string.transcript_glossary_tap_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
     }
@@ -898,70 +1027,87 @@ internal fun AlbumGlossaryEditor(
                 store.removeTerm(albumId, selectedEntry.term)
                 editingEntry = null
             },
-            onSave = { strict, pronoun ->
-                store.updateEntry(albumId, albumTitle, selectedEntry.term, strict, pronoun)
+            onSave = { strict, pronoun, protagonist ->
+                store.updateEntry(albumId, albumTitle, selectedEntry.term, strict, pronoun, protagonist)
                 editingEntry = null
-            },
-        )
-    }
-
-    if (confirmClear) {
-        XmAlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text(stringResource(R.string.transcript_glossary_clear_album)) },
-            text = { Text(stringResource(R.string.transcript_glossary_clear_confirm, entries.size)) },
-            dismissButton = {
-                SettingsPillButton(
-                    label = stringResource(R.string.action_cancel),
-                    neutral = true,
-                    onClick = { confirmClear = false },
-                )
-            },
-            confirmButton = {
-                SettingsPillButton(
-                    label = stringResource(R.string.downloads_delete),
-                    danger = true,
-                    onClick = {
-                        confirmClear = false
-                        store.clearAlbum(albumId)
-                    },
-                )
             },
         )
     }
 }
 
 @Composable
+private fun GlossaryGridPairRow(
+    pair: List<GlossaryEntry>,
+    cardBg: Color,
+    onSelect: (GlossaryEntry) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GlossaryTermGridCell(
+            entry = pair[0],
+            cardBg = cardBg,
+            onClick = { onSelect(pair[0]) },
+            modifier = Modifier.weight(1f),
+        )
+        if (pair.size > 1) {
+            GlossaryTermGridCell(
+                entry = pair[1],
+                cardBg = cardBg,
+                onClick = { onSelect(pair[1]) },
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
 private fun GlossaryTermGridCell(
     entry: GlossaryEntry,
+    cardBg: Color,
     onClick: () -> Unit,
-    onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSettingsSplicedPalette()
     val strictActive = entry.strict && entry.term.length == 2
     val pronounLabel = pronounShortLabel(entry.pronoun)
-    val removeDescription = stringResource(R.string.transcript_glossary_remove_term, entry.term)
+    val cellBg = if (entry.protagonist) scheme.primaryContainer.copy(alpha = 0.42f) else cardBg
+    val cellBorder = BorderStroke(
+        width = 0.5.dp,
+        color = if (entry.protagonist) scheme.primary.copy(alpha = 0.30f) else scheme.outlineVariant.copy(alpha = 0.45f),
+    )
 
     Surface(
-        modifier = modifier.height(44.dp),
+        modifier = modifier.height(42.dp),
         shape = RoundedCornerShape(12.dp),
-        color = palette.cardSurface,
+        color = cellBg,
+        border = cellBorder,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .quietClickable(role = Role.Button, onClick = onClick)
-                .padding(start = 12.dp, end = 4.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            if (entry.protagonist) {
+                Icon(
+                    imageVector = XmIcons.Filled.Star,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
             Text(
                 text = entry.term,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurface,
+                fontWeight = if (entry.protagonist) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (entry.protagonist) scheme.onPrimaryContainer else scheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -970,7 +1116,7 @@ private fun GlossaryTermGridCell(
                 val (bg, fg) = pronounBadgeColors(entry.pronoun, palette)
                 Text(
                     text = pronounLabel,
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = fg,
                     maxLines = 1,
@@ -983,7 +1129,7 @@ private fun GlossaryTermGridCell(
             if (strictActive) {
                 Text(
                     text = stringResource(R.string.transcript_glossary_strict_short),
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = palette.amberFg,
                     maxLines = 1,
@@ -991,21 +1137,6 @@ private fun GlossaryTermGridCell(
                         .clip(RoundedCornerShape(6.dp))
                         .background(palette.amberBg)
                         .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .quietClickable(role = Role.Button, onClick = onRemove)
-                    .semantics { contentDescription = removeDescription },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = XmIcons.Outlined.Close,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(14.dp),
                 )
             }
         }
@@ -1053,8 +1184,9 @@ private fun GlossaryTermOptionsDialog(
     entry: GlossaryEntry,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
-    onSave: (strict: Boolean, pronoun: GlossaryPronoun) -> Unit,
+    onSave: (strict: Boolean, pronoun: GlossaryPronoun, protagonist: Boolean) -> Unit,
 ) {
+    var protagonist by remember(entry) { mutableStateOf(entry.protagonist) }
     var pronoun by remember(entry) { mutableStateOf(entry.pronoun) }
     var strict by remember(entry) { mutableStateOf(entry.strict) }
     val isTwoChar = entry.term.length == 2
@@ -1064,6 +1196,28 @@ private fun GlossaryTermOptionsDialog(
         title = { Text(entry.term) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .quietClickable(role = Role.Switch) { protagonist = !protagonist }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            stringResource(R.string.transcript_glossary_protagonist_toggle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            stringResource(R.string.transcript_glossary_protagonist_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    XmSwitch(checked = protagonist, onCheckedChange = null)
+                }
                 Text(
                     stringResource(R.string.transcript_glossary_pronoun_title),
                     style = MaterialTheme.typography.titleSmall,
@@ -1085,7 +1239,7 @@ private fun GlossaryTermOptionsDialog(
                         Modifier
                             .fillMaxWidth()
                             .quietClickable(role = Role.Switch) { strict = !strict }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -1116,7 +1270,7 @@ private fun GlossaryTermOptionsDialog(
             SettingsPillButton(
                 label = stringResource(R.string.transcript_glossary_save),
                 primary = true,
-                onClick = { onSave(if (isTwoChar) strict else false, pronoun) },
+                onClick = { onSave(if (isTwoChar) strict else false, pronoun, protagonist) },
             )
         },
     )

@@ -1483,6 +1483,12 @@
     <string name="transcript_glossary_manage">Manage</string>
     <string name="transcript_glossary_strict_short">S</string>
     <string name="transcript_glossary_clear_confirm">Clear all %1$d terms for this album?</string>
+    <string name="transcript_glossary_protagonist_toggle">Main character</string>
+    <string name="transcript_glossary_protagonist_hint">Higher priority during recognition and refinement</string>
+    <string name="transcript_glossary_protagonist_section">Main cast · Boosted (%1$d)</string>
+    <string name="transcript_glossary_other_section">Other terms (%1$d)</string>
+    <string name="transcript_glossary_all_section">Terms (%1$d)</string>
+    <string name="transcript_glossary_tap_hint">Tap a term to boost, edit pronoun, or delete</string>
     <string name="ai_purify_feature_title">Smart text cleanup</string>
     <string name="ai_purify_feature_hint">Generate reusable rules from selected text or chapters</string>
     <string name="ai_purify_generalize">Generalize</string>

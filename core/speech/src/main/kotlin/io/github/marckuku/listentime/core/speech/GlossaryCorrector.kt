@@ -54,7 +54,7 @@ object GlossaryCorrector {
         val compiled = entries
             .filter { it.term.length >= 2 && it.term.all(::isHan) }
             .distinctBy { it.term }
-            .sortedByDescending { it.term.length }
+            .sortedWith(compareByDescending<GlossaryEntry> { it.term.length }.thenByDescending { it.protagonist })
             .map { entry ->
                 val syllables = entry.term.map(::pinyinOptions)
                 CompiledTerm(
@@ -228,6 +228,11 @@ object GlossaryCorrector {
         '\u8096' to setOf("xiao"),
         '\u6C88' to setOf("shen"),
         '\u8D3E' to setOf("jia"),
+        '\u7740' to setOf("zhe", "zhao", "zhuo"),
+        '\u831C' to setOf("qian", "xi"),
+        '\u665F' to setOf("sheng", "cheng"),
+        '\u7B60' to setOf("yun", "jun"),
+        '\u6F84' to setOf("cheng", "deng"),
         '\u79E6' to setOf("qin"),
         '\u53F6' to setOf("ye"),
         '\u5415' to setOf("lv", "lu"),

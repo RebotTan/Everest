@@ -105,13 +105,23 @@ class AlbumGlossaryStore(private val file: File) {
                 val cleanAliases = item.aliases.map { it.trim() }.filter { it.isNotEmpty() && it != term }.distinct()
                 val previous = byTerm[term]
                 if (previous == null) {
-                    byTerm[term] = GlossaryEntry(term = term, aliases = cleanAliases, pronoun = item.pronoun)
+                    byTerm[term] = GlossaryEntry(
+                        term = term,
+                        aliases = cleanAliases,
+                        pronoun = item.pronoun,
+                        protagonist = item.protagonist,
+                    )
                     changed += 1
                 } else {
                     val mergedAliases = (previous.aliases + cleanAliases).distinct()
                     val nextPronoun = if (previous.pronoun != GlossaryPronoun.None) previous.pronoun else item.pronoun
-                    if (mergedAliases != previous.aliases || nextPronoun != previous.pronoun) {
-                        byTerm[term] = previous.copy(aliases = mergedAliases, pronoun = nextPronoun)
+                    val nextProtagonist = previous.protagonist || item.protagonist
+                    if (mergedAliases != previous.aliases || nextPronoun != previous.pronoun || nextProtagonist != previous.protagonist) {
+                        byTerm[term] = previous.copy(
+                            aliases = mergedAliases,
+                            pronoun = nextPronoun,
+                            protagonist = nextProtagonist,
+                        )
                         changed += 1
                     }
                 }
@@ -139,9 +149,16 @@ class AlbumGlossaryStore(private val file: File) {
         term: String,
         strict: Boolean,
         pronoun: GlossaryPronoun,
+        protagonist: Boolean = false,
     ) {
         updateAlbum(albumId, albumTitle) { existing ->
-            existing.map { if (it.term == term) it.copy(strict = strict, pronoun = pronoun) else it }
+            existing.map {
+                if (it.term == term) {
+                    it.copy(strict = strict, pronoun = pronoun, protagonist = protagonist)
+                } else {
+                    it
+                }
+            }
         }
     }
 

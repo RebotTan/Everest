@@ -193,6 +193,7 @@ data class GlossaryEntry(
     val aliases: List<String> = emptyList(),
     val strict: Boolean = false,
     val pronoun: GlossaryPronoun = GlossaryPronoun.None,
+    val protagonist: Boolean = false,
 )
 
 /** All custom proper-noun rules saved for one album. */
