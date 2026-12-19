@@ -322,6 +322,7 @@ private fun BookTtsManagerBody(
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
     val aiConfig = bookManager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
+    val multiRoleActive = aiConfig?.isConfigured == true && aiConfig.multiRoleEnabled
     val showMultiRoleTab = inSheet && aiConfig?.isConfigured == true
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -332,6 +333,11 @@ private fun BookTtsManagerBody(
     val cardBg = if (inSheet) sheetRaisedSurfaceColor() else palette.cardSurface
     val animated = rememberAnimationsEnabled()
     val tabMotion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+
+    fun disableMultiRole() {
+        bookManager.aiSettings?.update { it.copy(multiRoleEnabled = false) }
+        readAloud.refreshMultiRoleBindings(requeue = true)
+    }
 
     val initialTab = when {
         showMultiRoleTab && aiConfig?.multiRoleEnabled == true -> 2
@@ -456,6 +462,7 @@ private fun BookTtsManagerBody(
     val showHttpSearch = httpSources.size >= 6
 
     val systemGroupContent: @Composable () -> Unit = {
+        val systemSelected = !multiRoleActive && isSystemActive
         Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -465,10 +472,16 @@ private fun BookTtsManagerBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .quietClickable {
-                            bookManager.updateReaderSettings { it.copy(ttsEngineType = TtsEngineType.System) }
-                            readAloud.applySettingsChanged(requeueAudio = true)
-                        }
+                        .then(
+                            if (!multiRoleActive) {
+                                Modifier.quietClickable {
+                                    bookManager.updateReaderSettings { it.copy(ttsEngineType = TtsEngineType.System) }
+                                    readAloud.applySettingsChanged(requeueAudio = true)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .heightIn(min = 58.dp)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -480,8 +493,8 @@ private fun BookTtsManagerBody(
                             text = stringResource(R.string.book_tts_engine_system),
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
-                            fontWeight = if (isSystemActive) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSystemActive) colors.primary else colors.onSurface,
+                            fontWeight = if (systemSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (systemSelected) colors.primary else colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -520,7 +533,9 @@ private fun BookTtsManagerBody(
                             },
                         )
                     }
-                    SettingsRadioDot(selected = isSystemActive)
+                    if (!multiRoleActive) {
+                        SettingsRadioDot(selected = systemSelected)
+                    }
                 }
             }
 
@@ -606,7 +621,7 @@ private fun BookTtsManagerBody(
             )
             // All tabs share one viewport. A lazy page entering or leaving composition must
             // not change the sheet anchor. The parent still constrains height above the keyboard.
-            val viewport = if (showMultiRoleTab || httpSources.size >= 5) 440.dp else 320.dp
+            val viewport = if (showMultiRoleTab || httpSources.size >= 5) 460.dp else 320.dp
             SettlingPager(
                 state = sheetPager,
                 modifier = Modifier.fillMaxWidth().height(viewport),
@@ -614,6 +629,12 @@ private fun BookTtsManagerBody(
             ) { page ->
                 if (page == 0) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        if (multiRoleActive) {
+                            MultiRoleActiveBanner(
+                                onSwitchToSingle = ::disableMultiRole,
+                                modifier = Modifier.padding(bottom = 10.dp),
+                            )
+                        }
                         if (showHttpSearch) {
                             XmTextField(
                                 value = httpSearchQuery,
@@ -654,7 +675,7 @@ private fun BookTtsManagerBody(
                                     items = filteredHttpSources,
                                     key = { _, item -> item.id },
                                 ) { index, source ->
-                                    val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
+                                    val selected = !multiRoleActive && settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
                                     val key = "http:${source.id}"
                                     val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
                                         source.activeSpeaker()?.speakerName
@@ -665,10 +686,17 @@ private fun BookTtsManagerBody(
                                         shape = splicedItemShape(index, filteredHttpSources.size),
                                         cardBg = cardBg,
                                         selected = selected,
+                                        selectionEnabled = !multiRoleActive,
                                         testing = testingKey == key,
                                         testingBusy = testingKey != null,
                                         onSelect = {
-                                            if (selected && source.hasSpeakers()) {
+                                            if (multiRoleActive) {
+                                                if (source.hasSpeakers()) {
+                                                    pickingSpeakerSource = source
+                                                } else if (source.hasLoginConfig()) {
+                                                    configuringSource = source
+                                                }
+                                            } else if (selected && source.hasSpeakers()) {
                                                 pickingSpeakerSource = source
                                             } else if (selected && source.hasLoginConfig()) {
                                                 configuringSource = source
@@ -717,7 +745,11 @@ private fun BookTtsManagerBody(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        if (multiRoleActive) {
+                            MultiRoleActiveBanner(onSwitchToSingle = ::disableMultiRole)
+                        }
                         systemGroupContent()
                     }
                 } else {
@@ -740,6 +772,12 @@ private fun BookTtsManagerBody(
                 bottom = dockHeight + if (batch?.active == true) SelectionToolbarSpace else 24.dp,
             ),
         ) {
+            if (multiRoleActive && batch?.active != true) item(key = "multi_role_banner") {
+                MultiRoleActiveBanner(
+                    onSwitchToSingle = ::disableMultiRole,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+            }
             if (batch?.active != true) item(key = "sys_header") {
                 Text(
                     text = stringResource(R.string.book_tts_engine_system),
@@ -814,7 +852,7 @@ private fun BookTtsManagerBody(
                         }
                         return@itemsIndexed
                     }
-                    val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
+                    val selected = !multiRoleActive && settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
                     val key = "http:${source.id}"
                     val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
                         source.activeSpeaker()?.speakerName
@@ -825,10 +863,17 @@ private fun BookTtsManagerBody(
                         shape = splicedItemShape(index, filteredHttpSources.size),
                         cardBg = cardBg,
                         selected = selected,
+                        selectionEnabled = !multiRoleActive,
                         testing = testingKey == key,
                         testingBusy = testingKey != null,
                         onSelect = {
-                            if (selected && source.hasSpeakers()) {
+                            if (multiRoleActive) {
+                                if (source.hasSpeakers()) {
+                                    pickingSpeakerSource = source
+                                } else if (source.hasLoginConfig()) {
+                                    configuringSource = source
+                                }
+                            } else if (selected && source.hasSpeakers()) {
                                 pickingSpeakerSource = source
                             } else if (selected && source.hasLoginConfig()) {
                                 configuringSource = source
@@ -911,12 +956,16 @@ private fun BookTtsManagerBody(
             onSelect = { pkg ->
                 bookManager.updateReaderSettings {
                     it.copy(
-                        ttsEngineType = TtsEngineType.System,
+                        ttsEngineType = if (multiRoleActive) it.ttsEngineType else TtsEngineType.System,
                         ttsSystemEnginePkg = pkg,
                         ttsSystemVoiceName = "",
                     )
                 }
-                readAloud.applySettingsChanged(requeueAudio = true)
+                if (multiRoleActive) {
+                    readAloud.refreshMultiRoleBindings(requeue = true)
+                } else {
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                }
             },
             onDismiss = { showEnginePicker = false },
         )
@@ -929,9 +978,16 @@ private fun BookTtsManagerBody(
             selectedVoiceName = settings.ttsSystemVoiceName,
             onSelect = { name ->
                 bookManager.updateReaderSettings {
-                    it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = name)
+                    it.copy(
+                        ttsEngineType = if (multiRoleActive) it.ttsEngineType else TtsEngineType.System,
+                        ttsSystemVoiceName = name,
+                    )
                 }
-                readAloud.applySettingsChanged(requeueAudio = true)
+                if (multiRoleActive) {
+                    readAloud.refreshMultiRoleBindings(requeue = true)
+                } else {
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                }
                 showVoicePicker = false
             },
             onDismiss = { showVoicePicker = false },
@@ -954,10 +1010,14 @@ private fun BookTtsManagerBody(
             onSelectSpeaker = { speaker ->
                 SourceStateStore.setSelectedToneId(target.getKey(), speaker.toneID)
                 speakerRevision++
-                bookManager.updateReaderSettings {
-                    it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
+                if (!multiRoleActive) {
+                    bookManager.updateReaderSettings {
+                        it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
+                    }
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                } else {
+                    readAloud.refreshMultiRoleBindings(requeue = true)
                 }
-                readAloud.applySettingsChanged(requeueAudio = true)
                 pickingSpeakerSource = null
             },
             onSelectEmotion = { tag ->
@@ -1215,12 +1275,56 @@ private fun TtsSystemOptionRow(
 }
 
 @Composable
+private fun MultiRoleActiveBanner(
+    onSwitchToSingle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.primaryContainer.copy(alpha = 0.65f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = XmIcons.Outlined.RecordVoiceOver,
+                contentDescription = null,
+                tint = scheme.onPrimaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.ai_multi_role_active_banner),
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onPrimaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            SettingsPillButton(
+                label = stringResource(R.string.ai_multi_role_switch_single),
+                primary = true,
+                onClick = onSwitchToSingle,
+            )
+        }
+    }
+}
+
+@Composable
 private fun HttpTtsVoiceRow(
     source: HttpTtsSource,
     activeSpeakerName: String?,
     shape: Shape,
     cardBg: Color,
     selected: Boolean,
+    selectionEnabled: Boolean = true,
     testing: Boolean,
     testingBusy: Boolean,
     onSelect: () -> Unit,
@@ -1244,14 +1348,24 @@ private fun HttpTtsVoiceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .quietSelectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+                .then(
+                    if (selectionEnabled) {
+                        Modifier.quietSelectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+                    } else if (onPickSpeaker != null || onConfigure != null) {
+                        Modifier.quietClickable(role = Role.Button, onClick = onSelect)
+                    } else {
+                        Modifier
+                    },
+                )
                 .heightIn(min = 56.dp)
                 .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SettingsRadioDot(selected = selected)
-            Spacer(Modifier.width(2.dp))
+            if (selectionEnabled) {
+                SettingsRadioDot(selected = selected)
+                Spacer(Modifier.width(2.dp))
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),

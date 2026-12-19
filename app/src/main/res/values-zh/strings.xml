@@ -1491,4 +1491,18 @@
     <string name="ai_voice_category_http_other">其他网络语音</string>
     <string name="ai_voice_category_selected_count">%1$s · %2$d</string>
     <string name="ai_voice_confirm_count">确定 (%1$d)</string>
+    <string name="ai_multi_role_active_banner">多角色生效中，此处仅管理语音源</string>
+    <string name="ai_multi_role_switch_single">切回单人</string>
+    <string name="ai_multi_role_off_hint">开启后自动按角色配音，单人声音暂不生效</string>
+    <string name="ai_cast_search_placeholder">搜索角色</string>
+    <string name="ai_cast_reassign_placeholder">搜索已有角色或输入新角色名</string>
+    <string name="ai_cast_filter_all">全部</string>
+    <string name="ai_cast_filter_chapter">本章</string>
+    <string name="ai_cast_filter_main">主角</string>
+    <string name="ai_cast_filter_extra">龙套</string>
+    <string name="ai_cast_chapter_section">本章出场 (%1$d)</string>
+    <string name="ai_cast_other_main_section">其他主角 (%1$d)</string>
+    <string name="ai_cast_search_empty">未找到匹配角色</string>
+    <string name="ai_cast_gender_male_short">男</string>
+    <string name="ai_cast_gender_female_short">女</string>
 </resources>

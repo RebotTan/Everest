@@ -1531,4 +1531,18 @@
     <string name="ai_voice_category_http_other">Other online</string>
     <string name="ai_voice_category_selected_count">%1$s · %2$d</string>
     <string name="ai_voice_confirm_count">Done (%1$d)</string>
+    <string name="ai_multi_role_active_banner">Multi-voice active; manage sources here</string>
+    <string name="ai_multi_role_switch_single">Single voice</string>
+    <string name="ai_multi_role_off_hint">Assigns voices by character when enabled</string>
+    <string name="ai_cast_search_placeholder">Search characters</string>
+    <string name="ai_cast_reassign_placeholder">Search or enter a character name</string>
+    <string name="ai_cast_filter_all">All</string>
+    <string name="ai_cast_filter_chapter">Chapter</string>
+    <string name="ai_cast_filter_main">Main</string>
+    <string name="ai_cast_filter_extra">Extras</string>
+    <string name="ai_cast_chapter_section">In this chapter (%1$d)</string>
+    <string name="ai_cast_other_main_section">Other main (%1$d)</string>
+    <string name="ai_cast_search_empty">No matching characters</string>
+    <string name="ai_cast_gender_male_short">M</string>
+    <string name="ai_cast_gender_female_short">F</string>
 </resources>

@@ -198,9 +198,13 @@ class BookReadAloudController(
     private var seekChunk: ReadAloudUtterance? = null
     private var activeUtteranceIndex: Int = 0
         set(value) {
-            if (field != value && seekChunk != null) {
-                prefetchMap.remove(field)
-                seekChunk = null
+            if (field != value) {
+                activeUtteranceVoice = null
+                if (seekChunk != null) {
+                    prefetchMap.remove(field)
+                    prefetchedVoiceMap.remove(field)
+                    seekChunk = null
+                }
             }
             field = value
         }
@@ -313,6 +317,8 @@ class BookReadAloudController(
     }
 
     private val prefetchMap = ConcurrentHashMap<Int, Deferred<File>>()
+    private val prefetchedVoiceMap = ConcurrentHashMap<Int, EffectiveVoice>()
+    private var activeUtteranceVoice: EffectiveVoice? = null
     private var previewPlayer: ExoPlayer? = null
     private var previewTts: TextToSpeech? = null
 
@@ -509,8 +515,15 @@ class BookReadAloudController(
                 if (requeue) {
                     clearPrefetch()
                     if (st.isSpeaking && utterances.isNotEmpty()) {
-                        keepCursor(_state.value)
-                        beginSpeakingCurrentUtterance()
+                        val updatedVoice = resolveEffectiveVoice(activeUtteranceIndex)
+                        if (activeUtteranceVoice != null && updatedVoice == activeUtteranceVoice) {
+                            // Keep the currently playing utterance uninterrupted when its own voice did not change;
+                            // only refresh upcoming lookahead prefetches with the new bindings.
+                            scheduleMultiRoleLookahead(activeUtteranceIndex)
+                        } else {
+                            keepCursor(_state.value)
+                            beginSpeakingCurrentUtterance()
+                        }
                     }
                 }
             }
@@ -668,6 +681,9 @@ class BookReadAloudController(
                             paragraphSpeakers = buildParagraphSpeakers(),
                             currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
                         )
+                        if (_state.value.isSpeaking) {
+                            scheduleMultiRoleLookahead(activeUtteranceIndex, ignoreAnalysisRunning = true)
+                        }
                     }
                 }
             }
@@ -744,6 +760,20 @@ class BookReadAloudController(
                     paragraphSpeakers = buildParagraphSpeakers(),
                     currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
                 )
+                // Invalidate any future prefetched audio whose resolved voice changed after LLM role assignment,
+                // then trigger fresh lookahead prefetches with the accurate voices.
+                for (updatedIdx in result.lineRoles.keys) {
+                    if (updatedIdx > activeUtteranceIndex && prefetchMap.containsKey(updatedIdx)) {
+                        val freshVoice = resolveEffectiveVoice(updatedIdx)
+                        if (prefetchedVoiceMap[updatedIdx] != freshVoice) {
+                            prefetchMap.remove(updatedIdx)?.cancel()
+                            prefetchedVoiceMap.remove(updatedIdx)
+                        }
+                    }
+                }
+                if (_state.value.isSpeaking) {
+                    scheduleMultiRoleLookahead(activeUtteranceIndex)
+                }
             }
         }
         return Result.success(true)
@@ -1467,6 +1497,7 @@ class BookReadAloudController(
         val rate = settings.ttsSpeechRate.coerceIn(0.5f, 3.0f)
         val pitch = settings.ttsPitch.coerceIn(0.5f, 2.0f)
         val resolved = resolveEffectiveVoice(idx)
+        activeUtteranceVoice = resolved
 
         val audioFile = try {
             scheduleMultiRolePrefetch(idx, rate, pitch, resolved).await()
@@ -1495,7 +1526,20 @@ class BookReadAloudController(
             currentSpeaker = resolvedSpeakerName(idx),
         )
 
-        for (lookahead in (idx + 1)..minOf(idx + HTTP_PREFETCH_COUNT, utterances.lastIndex)) {
+        scheduleMultiRoleLookahead(idx)
+    }
+
+    private fun scheduleMultiRoleLookahead(fromIdx: Int, ignoreAnalysisRunning: Boolean = false) {
+        if (!isMultiRoleActive() || utterances.isEmpty()) return
+        val settings = bookManager.readerSettings.value
+        val rate = settings.ttsSpeechRate.coerceIn(0.5f, 3.0f)
+        val pitch = settings.ttsPitch.coerceIn(0.5f, 2.0f)
+        val analysisRunning = !ignoreAnalysisRunning && roleAnalysisJob?.isActive == true
+        for (lookahead in (fromIdx + 1)..minOf(fromIdx + MULTI_ROLE_PREFETCH_COUNT, utterances.lastIndex)) {
+            val u = chunkAt(lookahead) ?: continue
+            // While LLM role assignment is still in flight, avoid wasting synthesis on unassigned dialogue lines;
+            // narration lines prefetch immediately, and dialogues prefetch as soon as their window finishes.
+            if (analysisRunning && u.kind == SegmentKind.Dialogue && u.index !in llmAssignedIndices) continue
             val nextVoice = resolveEffectiveVoice(lookahead)
             scheduleMultiRolePrefetch(lookahead, rate, pitch, nextVoice)
         }
@@ -1592,8 +1636,10 @@ class BookReadAloudController(
     ): Deferred<File> {
         prefetchMap[idx]?.let { existing ->
             val completedOk = existing.isCompleted && !existing.isCancelled && existing.getCompletionExceptionOrNull() == null
-            if (existing.isActive || completedOk) return existing
+            if ((existing.isActive || completedOk) && prefetchedVoiceMap[idx] == voice) return existing
+            existing.cancel()
         }
+        prefetchedVoiceMap[idx] = voice
         val text = chunkAt(idx)?.text.orEmpty()
         val job = mainScope.async(Dispatchers.IO) {
             if (!voice.useSystem && voice.httpSource != null) {
@@ -1791,6 +1837,7 @@ class BookReadAloudController(
             val entry = iterator.next()
             if (!entry.value.isCompleted) {
                 entry.value.cancel()
+                prefetchedVoiceMap.remove(entry.key)
                 iterator.remove()
             }
         }
@@ -1799,6 +1846,7 @@ class BookReadAloudController(
     private fun clearPrefetch() {
         prefetchMap.values.forEach { it.cancel() }
         prefetchMap.clear()
+        prefetchedVoiceMap.clear()
     }
 
     private fun trimTtsCacheIfNeeded() {
@@ -2080,6 +2128,7 @@ class BookReadAloudController(
 
     companion object {
         private const val HTTP_PREFETCH_COUNT = 2
+        private const val MULTI_ROLE_PREFETCH_COUNT = 3
         private const val MAX_TTS_CACHE_BYTES = 40L * 1024L * 1024L
     }
 }
