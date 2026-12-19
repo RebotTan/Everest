@@ -307,6 +307,7 @@ internal fun PlayerSheet(
                                         albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
                                         trackId = episode.track.id,
                                         positionMs = state.positionMs,
+                                        isPlaying = state.wantsToPlay && state.phase != PlaybackPhase.Ended,
                                         transcript = transcript,
                                         speech = speech,
                                         preferGenerated = preferGeneratedTranscript,

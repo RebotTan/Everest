@@ -122,6 +122,7 @@ internal fun TranscriptPanel(
     albumTitle: String,
     trackId: String,
     positionMs: Long,
+    isPlaying: Boolean = true,
     transcript: XmlyTranscript,
     speech: TranscriptManager?,
     preferGenerated: Boolean,
@@ -247,6 +248,7 @@ internal fun TranscriptPanel(
                     pendingAutoStart = pendingAutoStart,
                     glossaryEntries = glossaryEntries,
                     positionMs = positionMs,
+                    isPlaying = isPlaying,
                     pauseAutoFollow = quickFixCue != null,
                     onStart = ::triggerTranscribe,
                     onCancel = { speech.cancel(trackId) },
@@ -375,6 +377,7 @@ private fun GeneratedTranscriptContent(
     pendingAutoStart: Boolean,
     glossaryEntries: List<GlossaryEntry>,
     positionMs: Long,
+    isPlaying: Boolean,
     pauseAutoFollow: Boolean,
     onStart: () -> Unit,
     onCancel: () -> Unit,
@@ -518,9 +521,6 @@ private fun GeneratedTranscriptContent(
             val isExtracting = extractState is GlossaryExtractState.Running
             val activelyDecoding = isRunning && !waitingForAudio
             val showCompletedPill = refineCompleted != null && !activelyDecoding && !isRefining
-            val showExtractPill = (isExtracting || extractCompleted != null || extractFailed != null) &&
-                !activelyDecoding && !isRefining && refineFailed == null
-            val showOverlay = isRunning || isRefining || refineFailed != null || showCompletedPill || showExtractPill
             if (!isRunning && correctedCues.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding), contentAlignment = Alignment.Center) {
                     Column(
@@ -550,10 +550,12 @@ private fun GeneratedTranscriptContent(
                             trackId = trackId,
                             cues = correctedCues,
                             positionMs = positionMs,
+                            isPlaying = isPlaying,
+                            isStreamingCues = isRunning,
                             pauseAutoFollow = pauseAutoFollow,
                             onSeek = onSeek,
                             onLongPressCue = onLongPressCue,
-                            modifier = Modifier.fillMaxSize().padding(bottom = if (showOverlay) 68.dp else 0.dp),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                     if (refinedCues.isNotEmpty()) {
@@ -833,6 +835,7 @@ private data class KeyedCue(val key: Long, val cue: TranscriptCue)
 
 private const val TranscriptFollowDelayMs = 3_500L
 private const val SeekHighlightHoldMs = 700L
+private const val ActiveCatchUpGraceMs = 1_500L
 private val TranscriptFontSize = 18.sp
 private val TranscriptLineHeight = 30.sp
 private val OfficialTranscriptLineHeight = 32.sp
@@ -853,6 +856,8 @@ private fun SyncedCueList(
     trackId: String,
     cues: List<TranscriptCue>,
     positionMs: Long,
+    isPlaying: Boolean,
+    isStreamingCues: Boolean,
     pauseAutoFollow: Boolean,
     onSeek: (Long) -> Unit,
     onLongPressCue: (TranscriptCue) -> Unit,
@@ -910,19 +915,21 @@ private fun SyncedCueList(
         }
     }
 
-    // Keep the visible anchor cue pixel-locked when background backfill prepends earlier cues above the viewport,
-    // without ever interrupting an active pointer drag or fling.
+    // Keep the viewport anchored when background backfill prepends earlier cues before index 0.
+    // For firstVisibleItemIndex > 0, Compose LazyColumn already shifts the index using the stable item key;
+    // adjusting again would double-shift the list downward on every backfilled cue.
     var previousKeys by remember(trackId) { mutableStateOf<List<Long>>(emptyList()) }
     LaunchedEffect(keyedCues) {
         val newKeys = keyedCues.map { it.key }
         if (previousKeys.isNotEmpty() && newKeys.size > previousKeys.size && !latestDragged && !listState.isScrollInProgress) {
-            val anchorIdx = listState.firstVisibleItemIndex
-            val anchorOffset = listState.firstVisibleItemScrollOffset
-            val anchorKey = previousKeys.getOrNull(anchorIdx)
-            if (anchorKey != null) {
-                val movedTo = newKeys.indexOf(anchorKey)
-                if (movedTo >= 0 && movedTo != anchorIdx) {
-                    listState.scrollToItem(movedTo, anchorOffset)
+            if (listState.firstVisibleItemIndex == 0) {
+                val oldFirstKey = previousKeys.firstOrNull()
+                val visibleFirstKey = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? Long
+                if (oldFirstKey != null && visibleFirstKey != oldFirstKey) {
+                    val movedTo = newKeys.indexOf(oldFirstKey)
+                    if (movedTo > 0) {
+                        listState.scrollToItem(movedTo, listState.firstVisibleItemScrollOffset)
+                    }
                 }
             }
         }
@@ -930,15 +937,25 @@ private fun SyncedCueList(
     }
 
     val effectivePositionMs = optimisticSeekMs ?: positionMs
-    val activeIndex = remember(keyedCues, effectivePositionMs) {
-        keyedCues.indexOfLast { effectivePositionMs >= it.cue.startMs }
+    val activeIndex = remember(keyedCues, effectivePositionMs, isStreamingCues, optimisticSeekMs) {
+        val idx = keyedCues.indexOfLast { effectivePositionMs >= it.cue.startMs }
+        if (idx < 0) return@remember -1
+        val cue = keyedCues[idx].cue
+        // While ASR is still streaming and catching up from earlier audio toward playback position, do not treat
+        // every trailing decoded cue as the active spoken line or chase it with repeated auto-scrolls.
+        val catchingUpBehindPlayback = isStreamingCues &&
+            optimisticSeekMs == null &&
+            idx == keyedCues.lastIndex &&
+            effectivePositionMs > cue.endMs + ActiveCatchUpGraceMs
+        if (catchingUpBehindPlayback) -1 else idx
     }
     val activeKey = if (activeIndex >= 0) keyedCues[activeIndex].key else null
 
-    // Only auto-follow when the active cue's identity genuinely changes or browsing ends — never on tail cue appends.
+    // Only auto-follow when the active cue's identity genuinely changes while playing (or on first placement / user tap).
     var placed by remember(trackId) { mutableStateOf(false) }
-    LaunchedEffect(trackId, activeKey, browsing, pauseAutoFollow) {
+    LaunchedEffect(trackId, activeKey, browsing, pauseAutoFollow, isPlaying, optimisticSeekMs) {
         if (activeKey == null || browsing || pauseAutoFollow) return@LaunchedEffect
+        if (placed && !isPlaying && optimisticSeekMs == null) return@LaunchedEffect
         val index = latestCues.indexOfFirst { it.key == activeKey }
         if (index < 0) return@LaunchedEffect
         listState.anchorTranscript(index, if (animated && placed) followSpec else null)
