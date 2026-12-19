@@ -13,7 +13,6 @@ import kotlinx.serialization.json.intOrNull
 data class WindowRefineResult(
     val cues: List<TranscriptCue>,
     val coveredRange: TimeRange,
-    val suggestions: List<GlossarySuggestion>,
     val changedCount: Int = 0,
 )
 
@@ -79,9 +78,8 @@ object TranscriptRefiner {
             "1. 严格保持原有分段数量和编号顺序（0..N-1 一一对应），绝对不要合并相邻段、不要拆分、不要遗漏或打乱编号。", // ui-text: data
             "2. 结合全文上下文、专辑简介和词表，修正同音错字、人名地名、专有名词、成语及“他/她/它”，去掉无意义口误重复，补全书面标点，使每段通顺贴合剧情。", // ui-text: data
             "3. 为人物说的话补全标准中文引号（“...”）。若该段主要是某位角色说的话，填写 \"speaker\":\"角色名\"；若为旁白或无法确定，填 \"speaker\":null。", // ui-text: data
-            "4. 若修正了词表中尚未收录的高置信度人名/专有名词错别字，列在 \"glossary\" 数组中（无则 []），pronoun 可选 \"He\"、\"She\"、\"It\"、\"None\"。", // ui-text: data
-            "5. 仅输出合法 JSON 对象，格式严格如下：", // ui-text: data
-            "{\"items\":[{\"index\":0,\"speaker\":null,\"text\":\"精修后的第0段文本\"}],\"glossary\":[{\"wrong\":\"错词\",\"right\":\"正词\",\"pronoun\":\"He\"}]}", // ui-text: data
+            "4. 仅输出合法 JSON 对象，格式严格如下：", // ui-text: data
+            "{\"items\":[{\"index\":0,\"speaker\":null,\"text\":\"精修后的第0段文本\"}]}", // ui-text: data
         ).joinToString("\n")
 
         val user = buildString {
@@ -139,12 +137,10 @@ object TranscriptRefiner {
             root != null -> parseAlignedCuesFromObject(root, batchCues)
             else -> JsonExtractors.parseArray(raw)?.let { parseAlignedCues(it, batchCues) }
         } ?: return Result.failure(IllegalStateException("Empty refined items"))
-        val suggestions = parseSuggestions(root?.get("glossary") as? JsonArray, glossary)
         return Result.success(
             WindowRefineResult(
                 cues = cues,
                 coveredRange = range,
-                suggestions = suggestions,
                 changedCount = changedCount,
             ),
         )
@@ -280,31 +276,5 @@ object TranscriptRefiner {
             }
         }
         return out to changed
-    }
-
-    private fun parseSuggestions(arr: JsonArray?, existing: List<GlossaryEntry>): List<GlossarySuggestion> {
-        if (arr == null || arr.isEmpty()) return emptyList()
-        val existingTerms = existing.mapTo(HashSet()) { it.term }
-        val existingAliases = existing.flatMapTo(HashSet()) { it.aliases }
-        val seen = HashSet<Pair<String, String>>()
-        val out = ArrayList<GlossarySuggestion>()
-        for (elem in arr) {
-            val obj = elem as? JsonObject ?: continue
-            val wrong = (obj["wrong"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            val right = (obj["right"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            if (right.length !in 2..16 || wrong.length !in 1..16 || wrong == right) continue
-            if (right in existingTerms && wrong in existingAliases) continue
-            if (!seen.add(wrong to right)) continue
-            val pronounStr = (obj["pronoun"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
-            val pronoun = when (pronounStr) {
-                "he", "他", "male" -> GlossaryPronoun.He // ui-text: data
-                "she", "她", "female" -> GlossaryPronoun.She // ui-text: data
-                "it", "它" -> GlossaryPronoun.It // ui-text: data
-                else -> GlossaryPronoun.None
-            }
-            out += GlossarySuggestion(wrong = wrong, right = right, pronoun = pronoun)
-            if (out.size >= 12) break
-        }
-        return out
     }
 }

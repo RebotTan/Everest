@@ -2,21 +2,13 @@ package io.github.marckuku.listentime.core.speech
 
 import kotlinx.serialization.Serializable
 
-/** One timestamped line produced by on-device speech recognition or LLM sliding-window refinement. */
+/** One timestamped line produced by on-device speech recognition or LLM refinement. */
 @Serializable
 data class TranscriptCue(
     val startMs: Long,
     val endMs: Long,
     val text: String,
     val speaker: String? = null,
-)
-
-/** One proper-noun misrecognition spotted during LLM refinement that can be fed back into [AlbumGlossaryStore]. */
-@Serializable
-data class GlossarySuggestion(
-    val wrong: String,
-    val right: String,
-    val pronoun: GlossaryPronoun = GlossaryPronoun.None,
 )
 
 /** Refinement lifecycle for one episode's generated transcript. */
@@ -30,7 +22,6 @@ sealed interface TranscriptRefineState {
     data class Completed(
         val refinedCues: Int,
         val totalCues: Int,
-        val suggestionCount: Int = 0,
     ) : TranscriptRefineState
     data class Failed(val message: String? = null) : TranscriptRefineState
 }
@@ -62,7 +53,6 @@ data class GeneratedTranscript(
     val coveredRanges: List<TimeRange> = emptyList(),
     val refinedCues: List<TranscriptCue> = emptyList(),
     val refinedRanges: List<TimeRange> = emptyList(),
-    val glossarySuggestions: List<GlossarySuggestion> = emptyList(),
 )
 
 /** Pure interval and cue-merging operations for resumable, buffer-following transcription. */

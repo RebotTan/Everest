@@ -86,7 +86,6 @@ import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
 import io.github.marckuku.listentime.core.speech.GlossaryCorrector
 import io.github.marckuku.listentime.core.speech.GlossaryEntry
 import io.github.marckuku.listentime.core.speech.GlossaryExtractState
-import io.github.marckuku.listentime.core.speech.GlossarySuggestion
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.TimeRange
 import io.github.marckuku.listentime.core.speech.TranscriptCue
@@ -253,8 +252,6 @@ internal fun TranscriptPanel(
                     onRetryRefine = onRequestRefine,
                     onDismissRefineNotice = { speech.dismissRefineNotice(trackId) },
                     onDismissExtractNotice = { speech.dismissGlossaryExtractNotice(albumId) },
-                    onAcceptSuggestions = { speech.acceptGlossarySuggestions(albumId, albumTitle, trackId) },
-                    onDismissSuggestions = { speech.dismissGlossarySuggestions(trackId) },
                     onCancelDownload = {
                         pendingAutoStart = false
                         speech.models.cancelDownload()
@@ -383,8 +380,6 @@ private fun GeneratedTranscriptContent(
     onRetryRefine: () -> Unit,
     onDismissRefineNotice: () -> Unit,
     onDismissExtractNotice: () -> Unit,
-    onAcceptSuggestions: () -> Unit,
-    onDismissSuggestions: () -> Unit,
     onCancelDownload: () -> Unit,
     onSeek: (Long) -> Unit,
     onLongPressCue: (TranscriptCue) -> Unit,
@@ -504,10 +499,6 @@ private fun GeneratedTranscriptContent(
                 is EpisodeTranscriptionState.Running -> state.refinedRanges
                 is EpisodeTranscriptionState.Ready -> state.transcript.refinedRanges
             }
-            val suggestions: List<GlossarySuggestion> = when (state) {
-                is EpisodeTranscriptionState.Running -> state.glossarySuggestions
-                is EpisodeTranscriptionState.Ready -> state.transcript.glossarySuggestions
-            }
             val displaySourceCues = remember(rawCues, refinedCues, refinedRanges, preferRefined) {
                 if (preferRefined && refinedCues.isNotEmpty()) {
                     val unrefinedRaw = if (refinedRanges.isNotEmpty()) {
@@ -528,7 +519,7 @@ private fun GeneratedTranscriptContent(
                 GlossaryCorrector.applyToCues(displaySourceCues, glossaryEntries)
             }
             LaunchedEffect(refineCompleted) {
-                if (refineCompleted != null && suggestions.isEmpty()) {
+                if (refineCompleted != null) {
                     delay(4_000L)
                     onDismissRefineNotice()
                 }
@@ -537,11 +528,10 @@ private fun GeneratedTranscriptContent(
             val extractFailed = extractState as? GlossaryExtractState.Failed
             val isExtracting = extractState is GlossaryExtractState.Running
             val activelyDecoding = isRunning && !waitingForAudio
-            val showCompletedPill = refineCompleted != null && suggestions.isEmpty() && !activelyDecoding && !isRefining
+            val showCompletedPill = refineCompleted != null && !activelyDecoding && !isRefining
             val showExtractPill = (isExtracting || extractCompleted != null || extractFailed != null) &&
                 !activelyDecoding && !isRefining && refineFailed == null
-            val showOverlay = isRunning || isRefining || refineFailed != null ||
-                (preferRefined && suggestions.isNotEmpty()) || showCompletedPill || showExtractPill
+            val showOverlay = isRunning || isRefining || refineFailed != null || showCompletedPill || showExtractPill
             if (!isRunning && correctedCues.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding), contentAlignment = Alignment.Center) {
                     Column(
@@ -622,12 +612,6 @@ private fun GeneratedTranscriptContent(
                             actionLabel = stringResource(R.string.action_retry),
                             onAction = onRetryRefine,
                             onDismiss = onDismissRefineNotice,
-                            modifier = overlayModifier,
-                        )
-                        preferRefined && suggestions.isNotEmpty() -> GlossarySuggestionOverlay(
-                            count = suggestions.size,
-                            onAccept = onAcceptSuggestions,
-                            onDismiss = onDismissSuggestions,
                             modifier = overlayModifier,
                         )
                         showCompletedPill -> TranscriptNoticeOverlay(
@@ -850,45 +834,6 @@ private fun TranscriptNoticeOverlay(
                 Text(
                     text = stringResource(R.string.action_close),
                     color = scheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GlossarySuggestionOverlay(
-    count: Int,
-    onAccept: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(modifier.frostedDock(28.dp)) {
-        Row(
-            Modifier
-                .heightIn(min = 36.dp)
-                .padding(start = 14.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.ai_asr_glossary_found, count),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            TextButton(
-                onClick = onAccept,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            ) {
-                Text(stringResource(R.string.ai_asr_glossary_add_all))
-            }
-            TextButton(
-                onClick = onDismiss,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.action_close),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

@@ -1430,8 +1430,6 @@
     <string name="ai_asr_refine_now">精修本集文稿</string>
     <string name="ai_asr_refine_again">重新精修本集</string>
     <string name="ai_asr_refine_now_hint">整段发送，结合简介与词表逐句精修并保留时间戳</string>
-    <string name="ai_asr_glossary_found">发现 %1$d 处词条纠错</string>
-    <string name="ai_asr_glossary_add_all">加入词表</string>
     <string name="ai_glossary_extract_action">从专辑提取</string>
     <string name="ai_glossary_extract_text_only">仅从文字提取</string>
     <string name="ai_glossary_extract_with_images">文字与简介图片</string>
