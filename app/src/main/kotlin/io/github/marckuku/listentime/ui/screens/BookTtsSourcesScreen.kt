@@ -7,6 +7,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -229,66 +239,111 @@ internal fun BookTtsManagerSheet(
     var showOverflow by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var onHttpTab by remember { mutableStateOf(true) }
+    var showCastManager by rememberSaveable { mutableStateOf(false) }
+    var rememberedSheetTab by rememberSaveable { mutableIntStateOf(-1) }
+    val motion = MaterialTheme.motionScheme
+    val animated = rememberAnimationsEnabled()
 
     FloatingSheet(
         onDismiss = onDismiss,
-        verticalSpacing = 12.dp,
+        verticalSpacing = 0.dp,
     ) { dismiss ->
-        FloatingSheetHeader(
-            title = stringResource(R.string.book_tts_settings_title),
-            onDismiss = dismiss,
-            action = {
-                if (onHttpTab) {
-                    IconButton(onClick = { showAddSheet = true }) {
-                        Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
-                    }
-                    if (httpSources.isNotEmpty()) {
-                        Box {
-                            IconButton(onClick = { showOverflow = true }) {
-                                Icon(XmIcons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.book_tts_http_more))
-                            }
-                            XmMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-                                XmMenuItem(
-                                    text = stringResource(R.string.book_tts_http_export_all),
-                                    icon = XmIcons.Outlined.ContentPaste,
-                                    index = 0,
-                                    count = 2,
-                                    onClick = {
-                                        showOverflow = false
-                                        val json = bookManager.httpTtsStore.exportJson(httpSources)
-                                        val cm = context.getSystemService(ClipboardManager::class.java)
-                                        cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", json))
-                                        scope.launch {
-                                            snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
-                                        }
-                                    },
-                                )
-                                XmMenuItem(
-                                    text = stringResource(R.string.book_tts_http_clear_all),
-                                    icon = XmIcons.Outlined.Delete,
-                                    index = 1,
-                                    count = 2,
-                                    onClick = {
-                                        showOverflow = false
-                                        showClearConfirm = true
-                                    },
-                                )
-                            }
-                        }
-                    }
+        AnimatedContent(
+            targetState = showCastManager,
+            modifier = Modifier.fillMaxWidth(),
+            transitionSpec = {
+                if (!animated) {
+                    (EnterTransition.None togetherWith ExitTransition.None) using
+                        SizeTransform(clip = true) { _, _ -> snap() }
+                } else {
+                    val forward = targetState
+                    val enter = slideInHorizontally(motion.defaultSpatialSpec()) { width ->
+                        if (forward) width / 3 else -width / 4
+                    } + fadeIn(motion.defaultEffectsSpec())
+                    val exit = slideOutHorizontally(motion.defaultSpatialSpec()) { width ->
+                        if (forward) -width / 4 else width / 3
+                    } + fadeOut(motion.fastEffectsSpec())
+                    (enter togetherWith exit) using
+                        SizeTransform(clip = true) { _, _ -> motion.defaultSpatialSpec() }
                 }
             },
-        )
+            label = "bookTtsManagerSheetView",
+        ) { inCastManager ->
+            if (inCastManager) {
+                BookCastManagerSheetView(
+                    bookManager = bookManager,
+                    readAloud = readAloud,
+                    onBack = { showCastManager = false },
+                    onDismiss = dismiss,
+                )
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FloatingSheetHeader(
+                        title = stringResource(R.string.book_tts_settings_title),
+                        onDismiss = dismiss,
+                        action = {
+                            if (onHttpTab) {
+                                IconButton(onClick = { showAddSheet = true }) {
+                                    Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
+                                }
+                                if (httpSources.isNotEmpty()) {
+                                    Box {
+                                        IconButton(onClick = { showOverflow = true }) {
+                                            Icon(XmIcons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.book_tts_http_more))
+                                        }
+                                        XmMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
+                                            XmMenuItem(
+                                                text = stringResource(R.string.book_tts_http_export_all),
+                                                icon = XmIcons.Outlined.ContentPaste,
+                                                index = 0,
+                                                count = 2,
+                                                onClick = {
+                                                    showOverflow = false
+                                                    val json = bookManager.httpTtsStore.exportJson(httpSources)
+                                                    val cm = context.getSystemService(ClipboardManager::class.java)
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", json))
+                                                    scope.launch {
+                                                        snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
+                                                    }
+                                                },
+                                            )
+                                            XmMenuItem(
+                                                text = stringResource(R.string.book_tts_http_clear_all),
+                                                icon = XmIcons.Outlined.Delete,
+                                                index = 1,
+                                                count = 2,
+                                                onClick = {
+                                                    showOverflow = false
+                                                    showClearConfirm = true
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
 
-        BookTtsManagerBody(
-            bookManager = bookManager,
-            readAloud = readAloud,
-            showAddSheet = showAddSheet,
-            onDismissAddSheet = { showAddSheet = false },
-            onRequestAddSheet = { showAddSheet = true },
-            inSheet = true,
-            onSheetTabChanged = { onHttpTab = it == 0 },
-        )
+                    BookTtsManagerBody(
+                        bookManager = bookManager,
+                        readAloud = readAloud,
+                        showAddSheet = showAddSheet,
+                        onDismissAddSheet = { showAddSheet = false },
+                        onRequestAddSheet = { showAddSheet = true },
+                        inSheet = true,
+                        initialSheetTabOverride = rememberedSheetTab.takeIf { it >= 0 },
+                        onSheetTabChanged = { tab ->
+                            rememberedSheetTab = tab
+                            onHttpTab = tab == 0
+                        },
+                        onOpenCastManager = { showCastManager = true },
+                    )
+                }
+            }
+        }
     }
 
     if (showClearConfirm) {
@@ -317,7 +372,9 @@ private fun BookTtsManagerBody(
     inSheet: Boolean,
     batch: BatchSelection<Long>? = null,
     search: MutableState<String>? = null,
+    initialSheetTabOverride: Int? = null,
     onSheetTabChanged: ((Int) -> Unit)? = null,
+    onOpenCastManager: (() -> Unit)? = null,
 ) {
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
@@ -339,14 +396,16 @@ private fun BookTtsManagerBody(
         readAloud.refreshMultiRoleBindings(requeue = true)
     }
 
-    val initialTab = when {
-        showMultiRoleTab && aiConfig?.multiRoleEnabled == true -> 2
+    val pageCount = if (showMultiRoleTab) 3 else 2
+    val defaultInitialTab = when {
+        showMultiRoleTab && multiRoleActive -> 2
         settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty() -> 0
         else -> 1
     }
+    val initialTab = (initialSheetTabOverride ?: defaultInitialTab).coerceIn(0, pageCount - 1)
     val sheetPager = rememberPagerState(
         initialPage = initialTab,
-    ) { if (showMultiRoleTab) 3 else 2 }
+    ) { pageCount }
     LaunchedEffect(sheetPager.currentPage, onSheetTabChanged) {
         onSheetTabChanged?.invoke(sheetPager.currentPage)
     }
@@ -756,6 +815,7 @@ private fun BookTtsManagerBody(
                     MultiRoleSheetTabContent(
                         bookManager = bookManager,
                         readAloud = readAloud,
+                        onOpenCastManager = onOpenCastManager ?: {},
                     )
                 }
             }
