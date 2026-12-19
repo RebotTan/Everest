@@ -113,6 +113,42 @@ class MultiRoleStore(bookDir: File) {
         }
     }
 
+    /**
+     * Ensures any speaker names emitted in `lines` that the LLM forgot to declare in `cast` are still registered
+     * into the book's cast (inferring likely gender/tier from Chinese honorific cues) instead of falling back to
+     * extra or narrator voice.
+     */
+    fun ensureSpeakersRegistered(
+        bookKey: String,
+        bookName: String,
+        speakerNames: Collection<String>,
+    ): BookCast {
+        if (bookKey.isBlank() || speakerNames.isEmpty()) return castFor(bookKey)
+        val existing = castFor(bookKey)
+        val missing = speakerNames
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "旁白" && existing.findByNameOrAlias(it) == null } // ui-text: data
+            .distinct()
+        if (missing.isEmpty()) return existing
+        val synthesized = missing.map { name ->
+            BookCharacter(
+                name = name,
+                gender = inferGenderFromName(name),
+                tier = inferTierFromName(name),
+            )
+        }
+        return mergeDiscoveredCharacters(bookKey, bookName, synthesized)
+    }
+
+    private fun inferGenderFromName(name: String): RoleGender = when {
+        FemaleCueRegex.containsMatchIn(name) -> RoleGender.Female
+        MaleCueRegex.containsMatchIn(name) -> RoleGender.Male
+        else -> RoleGender.Unknown
+    }
+
+    private fun inferTierFromName(name: String): RoleTier =
+        if (ExtraRoleRegex.containsMatchIn(name)) RoleTier.Extra else RoleTier.Main
+
     fun setCharacterTier(bookKey: String, bookName: String, characterName: String, tier: RoleTier) {
         synchronized(lock) {
             val existing = _casts.value[bookKey] ?: BookCast(bookKey = bookKey, bookName = bookName)
@@ -250,11 +286,20 @@ class MultiRoleStore(bookDir: File) {
         if (candidates.isEmpty()) {
             return resolveExtraVoice(character.gender, pool)
         }
-        character.autoVoiceKey?.let { key ->
-            candidates.firstOrNull { it.storageKey == key }?.let { return it }
+        val narratorKey = pool.narrator?.storageKey
+        val distinctFromNarrator = if (narratorKey != null) {
+            candidates.filterNot { it.storageKey == narratorKey }.ifEmpty { candidates }
+        } else {
+            candidates
         }
-        val nonColliding = candidates.filterNot { it.storageKey in avoidVoiceKeys }
-        val targetPool = nonColliding.ifEmpty { candidates }
+        character.autoVoiceKey?.let { key ->
+            val preferred = distinctFromNarrator.firstOrNull { it.storageKey == key }
+            if (preferred != null && preferred.storageKey !in avoidVoiceKeys) {
+                return preferred
+            }
+        }
+        val nonColliding = distinctFromNarrator.filterNot { it.storageKey in avoidVoiceKeys }
+        val targetPool = nonColliding.ifEmpty { distinctFromNarrator }
         val idx = abs(character.name.hashCode()) % targetPool.size
         return targetPool[idx]
     }
@@ -299,9 +344,15 @@ class MultiRoleStore(bookDir: File) {
             RoleGender.Unknown -> (pool.maleMainVoices + pool.femaleMainVoices)
         }
         if (candidates.isEmpty()) return null
-        // Pick the least-used voice from the matching gender pool; break ties deterministically by name hash.
-        val minCount = candidates.minOf { usedCounts[it.storageKey] ?: 0 }
-        val leastUsed = candidates.filter { (usedCounts[it.storageKey] ?: 0) == minCount }
+        val narratorKey = pool.narrator?.storageKey
+        val preferred = if (narratorKey != null) {
+            candidates.filterNot { it.storageKey == narratorKey }.ifEmpty { candidates }
+        } else {
+            candidates
+        }
+        // Pick the least-used voice from the matching gender pool (avoiding narrator); break ties deterministically.
+        val minCount = preferred.minOf { usedCounts[it.storageKey] ?: 0 }
+        val leastUsed = preferred.filter { (usedCounts[it.storageKey] ?: 0) == minCount }
         return leastUsed[abs(name.hashCode()) % leastUsed.size].storageKey
     }
 
@@ -336,5 +387,8 @@ class MultiRoleStore(bookDir: File) {
 
     companion object {
         private const val MaxCachedScripts = 200
+        private val FemaleCueRegex = Regex("""(?:姑娘|小姐|夫人|娘子|丫鬟|侍女|师姐|师妹|姐姐|妹妹|阿姨|姑姑|婆婆|奶奶|公主|王妃|皇后|太后|女修|少女|女子|妇人|老妪|仙子|圣女)""") // ui-text: data
+        private val MaleCueRegex = Regex("""(?:公子|少爷|老爷|先生|师兄|师弟|大哥|二哥|哥哥|弟弟|大叔|叔叔|爷爷|老者|老头|大汉|男子|少年|青年|掌柜|小二|侍卫|护卫|将军|皇帝|王爷|陛下|长老|掌门|道长|和尚|大师)""") // ui-text: data
+        private val ExtraRoleRegex = Regex("""^(?:店小二|小二|伙计|掌柜|路人|众人|群臣|侍卫|护卫|丫鬟|侍女|仆人|家丁|士兵|军士|百姓|村民|老者|大汉|少年|少女|男子|女子|声音|黑衣人|弟子|某人|群众|宾客)""") // ui-text: data
     }
 }

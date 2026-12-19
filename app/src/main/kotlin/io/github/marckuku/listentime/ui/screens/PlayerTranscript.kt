@@ -968,10 +968,12 @@ private fun SyncedCueList(
         ) {
             itemsIndexed(keyedCues, key = { _, item -> item.key }) { index, item ->
                 val cue = item.cue
+                val prevSpeaker = if (index > 0) keyedCues[index - 1].cue.speaker?.takeIf { it.isNotBlank() } else null
+                val displaySpeaker = cue.speaker?.takeIf { it.isNotBlank() && it != prevSpeaker }
                 val distance = if (activeIndex >= 0) abs(index - activeIndex) else Int.MAX_VALUE
                 TranscriptCueRow(
                     text = cue.text,
-                    speaker = cue.speaker,
+                    speaker = displaySpeaker,
                     distance = distance,
                     hasActive = activeIndex >= 0,
                     browsing = browsing,

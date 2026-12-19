@@ -27,7 +27,7 @@ data class WindowRefineResult(
 object TranscriptRefiner {
     const val MaxCuesPerRequest = 180
     const val MaxCharsPerRequest = 8_000
-    const val ContextOverlap = 2
+    const val ContextOverlap = 5
 
     /**
      * Groups all sorted cues into as few requests as possible: normal episodes fit into a single request, while
@@ -76,11 +76,14 @@ object TranscriptRefiner {
         // Place stable per-album instructions, intro, and glossary in the system prefix so repeated requests
         // across segments and episodes hit the provider's prompt cache.
         val system = buildString {
-            appendLine("你是中文有声书文稿精修编辑。输入是离线语音识别按时间切分好的带编号文稿，请结合专辑简介与词表逐段精修：") // ui-text: data
-            appendLine("1. 严格保持原分段数量与顺序（共 N 段一一对应），绝不合并、拆分、遗漏或打乱顺序。") // ui-text: data
-            appendLine("2. 修正同音错字、人名地名、专有名词、成语与“他/她/它”，去掉无意义口误重复，补全书面标点与人物对话引号（“...”）。") // ui-text: data
-            appendLine("3. 仅输出紧凑合法 JSON：{\"items\":[...]}。数组按 0..N-1 顺序一一对应：旁白或不确定说话人直接输出字符串 \"文本\"；若该段主要是某位角色说的话，输出二元数组 [\"角色名\",\"文本\"]。") // ui-text: data
-            appendLine("示例：{\"items\":[\"门轻轻推开。\",[\"陈着\",\"“你来了。”\"]]}") // ui-text: data
+            appendLine("你是中文有声书文稿精修编辑。输入是离线语音识别按停顿时间切分好的带编号口语片段，请通读全文并结合专辑简介与词表逐段精修：") // ui-text: data
+            appendLine("1. 严格保持原分段数量与编号（0..N-1 一一对应），绝不合并、拆分、遗漏或改写原意。") // ui-text: data
+            appendLine("2. 修正同音错字、人名地名、专有名词、成语及“他/她/它”，去掉无意义口误重复，补全书面标点。") // ui-text: data
+            appendLine("3. 对话与跨段引号规范（标准中文跨段引号）：") // ui-text: data
+            appendLine("   - 同一人物一句话或一段长发言被切跨多个连续编号时，每一段都保持标注同一位说话人；按中文标准跨段引号排版，每段段首加左引号“，仅在整段对话真正结束的最后一段段尾加右引号”，中间自然用逗号/分号过渡，不强行切句号。") // ui-text: data
+            appendLine("   - 单段内同时包含旁白与说话时，规范断句加引号（如：陈着笑了笑说：“你先回去吧。”）并标注说话人；纯旁白、动作或不确定说话人则不标说话人。") // ui-text: data
+            appendLine("4. 仅输出紧凑合法 JSON 对象，以段号字符串为键：旁白直接写文本字符串，人物对话写二元数组 [\"角色名\",\"文本\"]。") // ui-text: data
+            appendLine("示例：{\"0\":\"门轻轻推开。\",\"1\":[\"陈着\",\"“你先别急，\"],\"2\":[\"陈着\",\"“坐下来慢慢说。”\"]}") // ui-text: data
             if (albumTitle.isNotBlank()) appendLine("专辑：$albumTitle") // ui-text: data
             val intro = AlbumGlossaryExtractor.stripHtml(albumIntro).take(600)
             if (intro.isNotEmpty()) appendLine("专辑简介：$intro") // ui-text: data
@@ -120,7 +123,7 @@ object TranscriptRefiner {
                     appendLine("- $prefix${prev.text}")
                 }
             }
-            appendLine("待精修文稿（共 ${batchCues.size} 段，按 0..${batchCues.lastIndex} 顺序一一对应输出）：") // ui-text: data
+            appendLine("待精修文稿（共 ${batchCues.size} 段，编号 0..${batchCues.lastIndex}，请按编号逐段输出）：") // ui-text: data
             batchCues.forEachIndexed { idx, cue ->
                 appendLine("[$idx] ${cue.text}")
             }
@@ -160,16 +163,19 @@ object TranscriptRefiner {
                 else -> Unit
             }
         }
-        // Fallback: first non-glossary array or map inside the JSON object.
+        // Check direct indexed map (`{"0":"...", "1":["角色","..."]}`) BEFORE scanning nested containers,
+        // so tuple arrays under numeric keys are never mistaken for a top-level cue list.
+        parseAlignedCuesFromMap(root, batchCues)?.let { return it }
+        // Fallback: first non-numeric, non-glossary array or map inside the JSON object.
         for ((key, value) in root) {
-            if (key.equals("glossary", ignoreCase = true)) continue
+            if (key.equals("glossary", ignoreCase = true) || parseIndexToken(key) != null) continue
             when (value) {
                 is JsonArray -> parseAlignedCues(value, batchCues)?.let { return it }
                 is JsonObject -> parseAlignedCuesFromMap(value, batchCues)?.let { return it }
                 else -> Unit
             }
         }
-        return parseAlignedCuesFromMap(root, batchCues)
+        return null
     }
 
     private fun parseAlignedCuesFromMap(

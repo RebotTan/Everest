@@ -445,6 +445,7 @@ class BookReadAloudController(
         roleAnalysisJob = null
         chapterAssignments.clear()
         llmAssignedIndices.clear()
+        chapterDynamicVoices.clear()
 
         val multiRole = isMultiRoleActive()
         utterances = if (multiRole) {
@@ -508,6 +509,7 @@ class BookReadAloudController(
                 return@launch
             }
             if (multiNow) {
+                chapterDynamicVoices.clear()
                 _state.value = _state.value.copy(
                     paragraphSpeakers = buildParagraphSpeakers(),
                     currentSpeaker = resolvedSpeakerName(activeUtteranceIndex),
@@ -728,6 +730,7 @@ class BookReadAloudController(
             range = range,
             existingCast = cast,
             availableEmotions = emotions,
+            previousAssignments = HashMap(chapterAssignments),
         ).getOrElse { err ->
             if (err is kotlinx.coroutines.CancellationException) throw err
             return Result.failure(err)
@@ -736,6 +739,10 @@ class BookReadAloudController(
         if (activeChapterHash != hash) return Result.success(false)
         if (result.discoveredCharacters.isNotEmpty()) {
             bookManager.multiRoleStore.mergeDiscoveredCharacters(targetBookKey, targetBookName, result.discoveredCharacters)
+        }
+        val mentionedSpeakers = result.lineRoles.values.mapNotNull { it.speaker }
+        if (mentionedSpeakers.isNotEmpty()) {
+            bookManager.multiRoleStore.ensureSpeakersRegistered(targetBookKey, targetBookName, mentionedSpeakers)
         }
         for ((idx, role) in result.lineRoles) {
             val existing = chapterAssignments[idx]
@@ -1563,31 +1570,54 @@ class BookReadAloudController(
         val systemVoiceName: String = "",
     )
 
+    private val chapterDynamicVoices = HashMap<String, VoiceRef>()
+
     private fun resolveEffectiveVoice(idx: Int): EffectiveVoice {
         val u = chunkAt(idx)
         val role = u?.let { chapterAssignments[it.index] }
         val pool = bookManager.multiRoleStore.voicePool.value
-        val avoid = buildSet {
-            for (neighbor in (idx - 2)..(idx + 2)) {
-                if (neighbor == idx) continue
-                val nU = utterances.getOrNull(neighbor) ?: continue
-                if (nU.kind != SegmentKind.Dialogue) continue
-                val nSp = chapterAssignments[nU.index]?.speaker ?: continue
-                if (nSp == role?.speaker) continue
-                val nChar = bookManager.multiRoleStore.castFor(bookKey).findByNameOrAlias(nSp)
-                (nChar?.pinnedVoice?.storageKey ?: nChar?.autoVoiceKey)?.let(::add)
+        val cast = bookManager.multiRoleStore.castFor(bookKey)
+        val speakerName = role?.speaker
+        val currentChar = speakerName?.let { cast.findByNameOrAlias(it) }
+        val ref: VoiceRef? = when {
+            u == null || u.kind == SegmentKind.Narration || speakerName.isNullOrBlank() -> pool.narrator
+            currentChar?.pinnedVoice != null -> currentChar.pinnedVoice
+            else -> {
+                val canonicalKey = currentChar?.name ?: speakerName
+                chapterDynamicVoices[canonicalKey] ?: run {
+                    // Avoid colliding with the voices already chosen for earlier speakers in the same scene
+                    // as well as any user-pinned voices nearby.
+                    val avoid = buildSet {
+                        for (neighbor in (idx - 3)..(idx + 2)) {
+                            if (neighbor == idx) continue
+                            val nU = utterances.getOrNull(neighbor) ?: continue
+                            if (nU.kind != SegmentKind.Dialogue) continue
+                            val nSp = chapterAssignments[nU.index]?.speaker ?: continue
+                            val nChar = cast.findByNameOrAlias(nSp)
+                            val nCanonical = nChar?.name ?: nSp
+                            if (nCanonical == canonicalKey) continue
+                            val pinned = nChar?.pinnedVoice
+                            val dynamic = chapterDynamicVoices[nCanonical]
+                            when {
+                                pinned != null -> add(pinned.storageKey)
+                                dynamic != null -> add(dynamic.storageKey)
+                                neighbor < idx -> nChar?.autoVoiceKey?.let(::add)
+                            }
+                        }
+                    }
+                    val chosen = bookManager.multiRoleStore.resolveVoiceForSegment(
+                        kind = u.kind,
+                        speakerName = speakerName,
+                        bookKey = bookKey,
+                        pool = pool,
+                        avoidVoiceKeys = avoid,
+                    )
+                    if (chosen != null && currentChar?.tier == RoleTier.Main) {
+                        chapterDynamicVoices[canonicalKey] = chosen
+                    }
+                    chosen
+                }
             }
-        }
-        val ref: VoiceRef? = if (u != null) {
-            bookManager.multiRoleStore.resolveVoiceForSegment(
-                kind = u.kind,
-                speakerName = role?.speaker,
-                bookKey = bookKey,
-                pool = pool,
-                avoidVoiceKeys = avoid,
-            )
-        } else {
-            pool.narrator
         }
         val settings = bookManager.readerSettings.value
         if (ref != null) {
@@ -1969,6 +1999,7 @@ class BookReadAloudController(
             val res = MultiRoleAssigner.assignWindow(
                 client = client,
                 bookName = book.name,
+                bookIntro = book.intro,
                 utterances = nextUtterances,
                 range = 0..firstEnd,
                 existingCast = cast,
@@ -1976,6 +2007,10 @@ class BookReadAloudController(
             ).getOrNull() ?: return@launch
             if (res.discoveredCharacters.isNotEmpty()) {
                 bookManager.multiRoleStore.mergeDiscoveredCharacters(bookKey, book.name, res.discoveredCharacters)
+            }
+            val mentioned = res.lineRoles.values.mapNotNull { it.speaker }
+            if (mentioned.isNotEmpty()) {
+                bookManager.multiRoleStore.ensureSpeakersRegistered(bookKey, book.name, mentioned)
             }
             bookManager.multiRoleStore.saveScript(
                 ChapterRoleScript(
@@ -2027,6 +2062,7 @@ class BookReadAloudController(
         activeChapterHash = ""
         chapterAssignments.clear()
         llmAssignedIndices.clear()
+        chapterDynamicVoices.clear()
         sleepTimer.cancel()
         seekChunk = null
         pausedByTransientFocusLoss = false

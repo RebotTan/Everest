@@ -105,6 +105,7 @@ object MultiRoleAssigner {
         range: IntRange,
         existingCast: BookCast,
         availableEmotions: List<String> = emptyList(),
+        previousAssignments: Map<Int, ScriptLineRole> = emptyMap(),
     ): Result<WindowRoleAssignment> {
         if (utterances.isEmpty()) {
             return Result.success(WindowRoleAssignment(emptyList(), emptyMap()))
@@ -117,22 +118,24 @@ object MultiRoleAssigner {
             return Result.success(WindowRoleAssignment(emptyList(), emptyMap()))
         }
 
-        val contextStart = (start - 3).coerceAtLeast(0)
+        val contextStart = (start - 5).coerceAtLeast(0)
         val prefix = if (contextStart < start) utterances.subList(contextStart, start) else emptyList()
 
         // Place static per-book rules, title, and intro in the system message to maximize provider prompt caching
         // across windows and chapters of the same book.
         val hasEmotions = availableEmotions.isNotEmpty()
         val system = buildString {
-            appendLine("你是中文有声小说多角色配音导演。输入是带编号的旁白与对白片段，请只为标记 [对白] 的编号分配说话人，绝不重复输出正文。") // ui-text: data
+            appendLine("你是中文有声小说多角色配音导演。输入是带编号的旁白与候选对白片段，请为每一条标记 [对白 编号] 的片段判断说话人，绝不重复输出正文。") // ui-text: data
             appendLine("规则：") // ui-text: data
-            appendLine("1. 优先复用「已知角色表」中的标准角色名（识别别名归并）；cast 仅输出本段新发现的角色，已知角色表里已有的不要重复输出。") // ui-text: data
-            appendLine("2. 角色分两档：tier=\"main\"（有名有姓的重要/常驻角色），tier=\"extra\"（无名路人、泛称称呼如店小二/护卫/侍女/众人/一次性龙套）；gender 取 \"M\"/\"F\"/\"U\"；无别名可省略 aliases。") // ui-text: data
+            appendLine("1. 必须覆盖输入中全部 [对白 编号]，不可遗漏。若该片段实为旁白中的专有名词、书名、招牌、强调词或误切旁白（并非人物开口或内心独白），直接填 \"旁白\"；人物心理独白/暗道归属该人物本人。") // ui-text: data
+            appendLine("2. 结合紧邻前后的说话动词、在场人物与称呼判断归属：连续多条无提示词的裸对白须按对话双方轮次交替推断（注意对方称呼如“师兄/姑娘/大人”是指听话人而非说话人）；跨段延续的长发言归属同一人；第一人称“我”优先归并到主角真名。") // ui-text: data
+            appendLine("3. 优先复用「已知角色表」中的标准名（含括号内别名归并）。cast 仅输出本段新发现的角色，但凡在 lines 中出现且不在已知角色表里的新角色都必须在 cast 中声明。") // ui-text: data
+            appendLine("4. 角色分两档：tier=\"main\"（有名有姓的重要/常驻角色），tier=\"extra\"（无名路人、泛称称呼如店小二/护卫/侍女/众人/一次性龙套）；请尽量根据称谓与“他/她”明确 gender 为 \"M\" 或 \"F\"，确实无法判断再填 \"U\"；无别名可省略 aliases。") // ui-text: data
             if (hasEmotions) {
-                appendLine("3. 仅在情绪明显时附带情绪标签（可选：${availableEmotions.take(12).joinToString("、")}）：普通对白直接写 \"编号\":\"角色名\"，带情绪写 \"编号\":[\"角色名\",\"情绪\"]。") // ui-text: data
-                appendLine("4. 仅输出紧凑 JSON：{\"cast\":[{\"name\":\"新角色\",\"gender\":\"M\",\"tier\":\"main\"}],\"lines\":{\"12\":\"角色名\",\"15\":[\"角色名\",\"情绪\"]}}") // ui-text: data
+                appendLine("5. 仅在情绪明显时附带情绪标签（可选：${availableEmotions.take(12).joinToString("、")}）：普通对白写 \"编号\":\"角色名\"，带情绪写 \"编号\":[\"角色名\",\"情绪\"]，非对白写 \"编号\":\"旁白\"。") // ui-text: data
+                appendLine("6. 仅输出紧凑 JSON：{\"cast\":[{\"name\":\"新角色\",\"gender\":\"M\",\"tier\":\"main\"}],\"lines\":{\"12\":\"角色名\",\"15\":[\"角色名\",\"情绪\"],\"18\":\"旁白\"}}") // ui-text: data
             } else {
-                appendLine("3. 仅输出紧凑 JSON：{\"cast\":[{\"name\":\"新角色\",\"gender\":\"M\",\"tier\":\"main\"}],\"lines\":{\"12\":\"角色名\"}}") // ui-text: data
+                appendLine("5. 仅输出紧凑 JSON：{\"cast\":[{\"name\":\"新角色\",\"gender\":\"M\",\"tier\":\"main\"}],\"lines\":{\"12\":\"角色名\",\"18\":\"旁白\"}}") // ui-text: data
             }
             if (bookName.isNotBlank()) appendLine("书名：$bookName") // ui-text: data
             val cleanIntro = bookIntro?.replace(HtmlTagRegex, " ")?.replace(WhitespaceRegex, " ")?.trim()?.take(600).orEmpty()
@@ -148,13 +151,22 @@ object MultiRoleAssigner {
                         RoleGender.Unknown -> "?"
                     }
                     val t = if (c.tier == RoleTier.Extra) "龙套" else "主要" // ui-text: data
-                    "${c.name}($g/$t)"
+                    val aliasPart = if (c.aliases.isNotEmpty()) "[${c.aliases.take(3).joinToString("/")}]" else ""
+                    "${c.name}$aliasPart($g/$t)"
                 }
                 appendLine("已知角色表：$roster") // ui-text: data
             }
             if (prefix.isNotEmpty()) {
                 appendLine("上文参考（勿分配）：") // ui-text: data
-                prefix.forEach { appendLine("- ${it.text}") }
+                prefix.forEach { prev ->
+                    val prevSpeaker = previousAssignments[prev.index]?.speaker?.takeIf { it.isNotBlank() }
+                    val tag = when {
+                        prevSpeaker != null -> "[$prevSpeaker]"
+                        prev.kind == SegmentKind.Dialogue -> "[对白]" // ui-text: data
+                        else -> "[旁白]" // ui-text: data
+                    }
+                    appendLine("- $tag ${prev.text}")
+                }
             }
             appendLine("待分配片段：") // ui-text: data
             window.forEach { u ->
@@ -211,19 +223,32 @@ object MultiRoleAssigner {
             if (idx !in allowedIndices) continue
             when (value) {
                 is JsonPrimitive -> {
-                    if (value is JsonNull) continue
-                    val speaker = sanitizeRoleSpeaker(value.contentOrNull) ?: continue
-                    out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = null)
+                    if (value is JsonNull || isExplicitNarration(value.contentOrNull)) {
+                        out[idx] = ScriptLineRole(segmentIndex = idx, speaker = null, emotion = null)
+                    } else {
+                        val speaker = sanitizeRoleSpeaker(value.contentOrNull) ?: continue
+                        out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = null)
+                    }
                 }
                 is JsonArray -> {
-                    val speaker = sanitizeRoleSpeaker((value.getOrNull(0) as? JsonPrimitive)?.contentOrNull) ?: continue
-                    val emotion = sanitizeEmotion(value.getOrNull(1) as? JsonPrimitive)
-                    out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = emotion)
+                    val rawSp = (value.getOrNull(0) as? JsonPrimitive)?.contentOrNull
+                    if (isExplicitNarration(rawSp)) {
+                        out[idx] = ScriptLineRole(segmentIndex = idx, speaker = null, emotion = null)
+                    } else {
+                        val speaker = sanitizeRoleSpeaker(rawSp) ?: continue
+                        val emotion = sanitizeEmotion(value.getOrNull(1) as? JsonPrimitive)
+                        out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = emotion)
+                    }
                 }
                 is JsonObject -> {
-                    val speaker = sanitizeRoleSpeaker(((value["speaker"] ?: value["s"]) as? JsonPrimitive)?.contentOrNull) ?: continue
-                    val emotion = sanitizeEmotion((value["emotion"] ?: value["e"]) as? JsonPrimitive)
-                    out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = emotion)
+                    val spElem = (value["speaker"] ?: value["s"]) as? JsonPrimitive
+                    if (spElem == null || spElem is JsonNull || isExplicitNarration(spElem.contentOrNull)) {
+                        out[idx] = ScriptLineRole(segmentIndex = idx, speaker = null, emotion = null)
+                    } else {
+                        val speaker = sanitizeRoleSpeaker(spElem.contentOrNull) ?: continue
+                        val emotion = sanitizeEmotion((value["emotion"] ?: value["e"]) as? JsonPrimitive)
+                        out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = emotion)
+                    }
                 }
                 else -> Unit
             }
@@ -231,9 +256,18 @@ object MultiRoleAssigner {
         return out
     }
 
+    private fun isExplicitNarration(raw: String?): Boolean {
+        val clean = raw?.trim().orEmpty()
+        return clean.isEmpty() ||
+            clean.equals("null", ignoreCase = true) ||
+            clean == "旁白" || // ui-text: data
+            clean == "叙述" || // ui-text: data
+            clean == "无" // ui-text: data
+    }
+
     private fun sanitizeRoleSpeaker(raw: String?): String? =
         raw?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" } // ui-text: data
+            ?.takeIf { !isExplicitNarration(it) }
             ?.take(18)
 
     private fun sanitizeEmotion(prim: JsonPrimitive?): String? {
