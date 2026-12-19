@@ -178,12 +178,19 @@ internal fun PlayerSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
     fun closeThen(next: () -> Unit = {}) {
+        if (closing) return
+        closing = true
         scope.launch {
-            sheet.hide()
-            if (!sheet.isVisible) {
-                onDismiss()
-                next()
+            try {
+                sheet.hide()
+                if (!sheet.isVisible) {
+                    onDismiss()
+                    next()
+                }
+            } finally {
+                if (sheet.isVisible) closing = false
             }
         }
     }
@@ -362,12 +369,36 @@ internal fun PlayerSheet(
                                         volumeHighlighted = muted || volume != 1f,
                                         muted = muted,
                                         playback = playback,
-                                        onOpenQueue = { showQueue = true },
-                                        onOpenSpeed = { showSpeed = true },
-                                        onOpenSleep = { showSleep = true },
-                                        onOpenBookmarks = { showBookmarks = playback.bookmarkEpisode() },
-                                        onOpenVolume = { showVolume = true },
-                                        onMore = { showActions = true },
+                                        onOpenQueue = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showQueue = true
+                                            }
+                                        },
+                                        onOpenSpeed = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showSpeed = true
+                                            }
+                                        },
+                                        onOpenSleep = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showSleep = true
+                                            }
+                                        },
+                                        onOpenBookmarks = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showBookmarks = playback.bookmarkEpisode()
+                                            }
+                                        },
+                                        onOpenVolume = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showVolume = true
+                                            }
+                                        },
+                                        onMore = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showActions = true
+                                            }
+                                        },
                                         download = EpisodeDownload(
                                             task = episodeDownload,
                                             onDownload = { downloadEpisode(episode) },

@@ -71,12 +71,11 @@ internal fun AiProviderType.labelRes(): Int = when (this) {
 }
 
 @Composable
-internal fun aiSummaryText(config: AiConfig): String =
-    if (!config.isConfigured) {
-        stringResource(R.string.ai_summary_unconfigured)
-    } else {
-        "${stringResource(config.provider.labelRes())} · ${config.effectiveModel}"
-    }
+internal fun aiSummaryText(config: AiConfig): String = when {
+    !config.hasValidConnection -> stringResource(R.string.ai_summary_unconfigured)
+    !config.enabled -> stringResource(R.string.ai_summary_disabled)
+    else -> "${stringResource(config.provider.labelRes())} · ${config.effectiveModel}"
+}
 
 /**
  * 智能服务 settings page following Listen Time v4.0 Spliced M3E layout.
@@ -88,6 +87,7 @@ internal fun AiSettingsPage(
     client: LlmClient,
     voicePoolSummary: String,
     onOpenVoicePool: () -> Unit,
+    onEnabledChanged: (Boolean) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val config by store.config.collectAsStateWithLifecycle()
@@ -104,19 +104,20 @@ internal fun AiSettingsPage(
     var testError by remember { mutableStateOf<String?>(null) }
 
     val connSupporting = when {
-        !config.isConfigured -> stringResource(R.string.ai_status_incomplete)
+        !config.hasValidConnection -> stringResource(R.string.ai_status_incomplete)
         testing -> stringResource(R.string.ai_status_testing)
         testError != null -> {
             val detail = testError.orEmpty().trim()
             if (detail.isNotEmpty()) stringResource(R.string.ai_test_failed_detail, detail)
             else stringResource(R.string.ai_status_failed)
         }
+        !config.enabled -> stringResource(R.string.ai_status_disabled)
         config.lastTestLatencyMs != null -> stringResource(R.string.ai_status_connected, config.lastTestLatencyMs ?: 0L)
         else -> stringResource(R.string.ai_status_untested)
     }
 
     fun runConnectionTest() {
-        if (testing || !config.isConfigured) return
+        if (testing || !config.hasValidConnection) return
         val snapshot = config
         testing = true
         testError = null
@@ -154,9 +155,25 @@ internal fun AiSettingsPage(
                 item { shape ->
                     SplicedSettingsRow(
                         shape = shape,
-                        title = stringResource(R.string.ai_provider_title),
+                        title = stringResource(R.string.ai_master_enable_title),
                         icon = XmIcons.Outlined.AutoAwesome,
                         tone = SettingsTone.Listen,
+                        supporting = stringResource(R.string.ai_master_enable_hint),
+                        checked = config.enabled,
+                        onClick = {
+                            val next = !config.enabled
+                            store.update { it.copy(enabled = next) }
+                            onEnabledChanged(next)
+                        },
+                        trailing = { XmSwitch(checked = config.enabled, onCheckedChange = null) },
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.ai_provider_title),
+                        icon = XmIcons.Outlined.CloudUpload,
+                        tone = SettingsTone.Neutral,
                         supporting = stringResource(config.provider.labelRes()),
                         showDropdownCaret = true,
                         onClick = { showProviderDialog = true },
@@ -200,9 +217,21 @@ internal fun AiSettingsPage(
                     )
                 }
                 item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.ai_thinking_title),
+                        icon = XmIcons.Outlined.AutoAwesome,
+                        tone = SettingsTone.Book,
+                        supporting = stringResource(R.string.ai_thinking_hint),
+                        checked = config.thinkingEnabled,
+                        onClick = { store.update { it.copy(thinkingEnabled = !it.thinkingEnabled) } },
+                        trailing = { XmSwitch(checked = config.thinkingEnabled, onCheckedChange = null) },
+                    )
+                }
+                item { shape ->
                     val statusTone = when {
                         testError != null -> SettingsTone.Danger
-                        config.isConfigured && config.lastTestLatencyMs != null -> SettingsTone.Listen
+                        config.hasValidConnection && config.lastTestLatencyMs != null -> SettingsTone.Listen
                         else -> SettingsTone.Neutral
                     }
                     SplicedSettingsRow(
@@ -211,7 +240,7 @@ internal fun AiSettingsPage(
                         icon = if (testError != null) XmIcons.Outlined.ErrorOutline else XmIcons.Outlined.CloudUpload,
                         tone = statusTone,
                         supporting = connSupporting,
-                        onClick = if (config.isConfigured && !testing) ({ runConnectionTest() }) else null,
+                        onClick = if (config.hasValidConnection && !testing) ({ runConnectionTest() }) else null,
                         trailing = {
                             if (testing) {
                                 Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
@@ -220,7 +249,7 @@ internal fun AiSettingsPage(
                             } else {
                                 SettingsPillButton(
                                     label = stringResource(R.string.ai_action_test),
-                                    enabled = config.isConfigured,
+                                    enabled = config.hasValidConnection,
                                     onClick = ::runConnectionTest,
                                 )
                             }

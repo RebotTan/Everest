@@ -1386,6 +1386,11 @@
     <string name="action_confirm">确定</string>
     <string name="settings_ai_service">智能服务</string>
     <string name="ai_summary_unconfigured">未配置</string>
+    <string name="ai_summary_disabled">已关闭</string>
+    <string name="ai_master_enable_title">启用智能服务</string>
+    <string name="ai_master_enable_hint">关闭后暂停所有智能功能，保留已填配置</string>
+    <string name="ai_thinking_title">深度思考</string>
+    <string name="ai_thinking_hint">默认关闭以加快速度并节省用量</string>
     <string name="ai_provider_openai">OpenAI 兼容</string>
     <string name="ai_provider_anthropic">Anthropic</string>
     <string name="ai_section_connection">模型连接</string>
@@ -1404,6 +1409,15 @@
     <string name="ai_status_failed">连接失败</string>
     <string name="ai_status_connected">已连接 · %1$dms</string>
     <string name="ai_status_untested">未测试</string>
+    <string name="ai_status_disabled">已关闭，开启后生效</string>
+    <string name="ai_required_title_unconfigured">需要配置智能服务</string>
+    <string name="ai_required_title_disabled">智能服务已关闭</string>
+    <string name="ai_required_title_feature_off">功能未开启</string>
+    <string name="ai_required_msg_unconfigured">配置智能服务后即可使用「%1$s」。</string>
+    <string name="ai_required_msg_disabled">开启智能服务后即可使用「%1$s」。</string>
+    <string name="ai_required_msg_feature_off">在智能服务中开启智能净化后即可使用「%1$s」。</string>
+    <string name="ai_required_go_configure">去配置</string>
+    <string name="ai_required_go_settings">前往设置</string>
     <string name="ai_action_test">测试</string>
     <string name="ai_test_failed_detail">连接失败：%1$s</string>
     <string name="ai_model_picker_title">选择模型</string>

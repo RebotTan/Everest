@@ -367,6 +367,7 @@ internal fun SettingsPillButton(
     neutral: Boolean = false,
     primary: Boolean = false,
     trailingIcon: ImageVector? = null,
+    debounceMs: Long = DefaultClickDebounceMs,
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = rememberSettingsSplicedPalette()
@@ -395,7 +396,7 @@ internal fun SettingsPillButton(
             .alpha(if (enabled) 1f else 0.48f)
             .clip(CircleShape)
             .background(bg)
-            .quietClickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .quietClickable(enabled = enabled, role = Role.Button, debounceMs = debounceMs, onClick = onClick)
             .heightIn(min = 32.dp)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -438,6 +439,7 @@ internal fun SplicedSettingsRow(
     enabled: Boolean = true,
     checked: Boolean? = null,
     role: Role? = if (checked != null) Role.Switch else Role.Button,
+    debounceMs: Long = 0L,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -454,6 +456,7 @@ internal fun SplicedSettingsRow(
         else -> Modifier.quietClickable(
             enabled = enabled,
             role = role,
+            debounceMs = debounceMs,
             onClick = onClick,
         )
     }

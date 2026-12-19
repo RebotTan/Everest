@@ -380,7 +380,7 @@ private fun BookTtsManagerBody(
     val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
     val aiConfig = bookManager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
     val multiRoleActive = aiConfig?.isConfigured == true && aiConfig.multiRoleEnabled
-    val showMultiRoleTab = inSheet && aiConfig?.isConfigured == true
+    val showMultiRoleTab = inSheet
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = LocalAppSnackbar.current

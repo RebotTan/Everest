@@ -84,10 +84,17 @@ internal fun NarrationPlayer(
     LaunchedEffect(pager.currentPage) { onPage(pager.currentPage) }
     var tool by remember(book.bookUrl) { mutableStateOf<NarrationTool?>(null) }
     var reassignTarget by remember(book.bookUrl) { mutableStateOf<ParagraphSpeakerChip?>(null) }
+    var closing by remember { mutableStateOf(false) }
     fun close(next: () -> Unit = onDismiss) {
+        if (closing) return
+        closing = true
         scope.launch {
-            sheet.hide()
-            if (!sheet.isVisible) next()
+            try {
+                sheet.hide()
+                if (!sheet.isVisible) next()
+            } finally {
+                if (sheet.isVisible) closing = false
+            }
         }
     }
     XmSheet(

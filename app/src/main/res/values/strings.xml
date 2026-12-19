@@ -1426,6 +1426,11 @@
     <string name="action_confirm">Confirm</string>
     <string name="settings_ai_service">Smart service</string>
     <string name="ai_summary_unconfigured">Not set up</string>
+    <string name="ai_summary_disabled">Off</string>
+    <string name="ai_master_enable_title">Enable smart service</string>
+    <string name="ai_master_enable_hint">Turn off to pause all smart features while keeping your setup</string>
+    <string name="ai_thinking_title">Deep thinking</string>
+    <string name="ai_thinking_hint">Off by default for faster responses and lower usage</string>
     <string name="ai_provider_openai">OpenAI compatible</string>
     <string name="ai_provider_anthropic">Anthropic</string>
     <string name="ai_section_connection">Connection</string>
@@ -1444,6 +1449,15 @@
     <string name="ai_status_failed">Connection failed</string>
     <string name="ai_status_connected">Connected · %1$dms</string>
     <string name="ai_status_untested">Not tested</string>
+    <string name="ai_status_disabled">Turned off</string>
+    <string name="ai_required_title_unconfigured">Smart service needed</string>
+    <string name="ai_required_title_disabled">Smart service is off</string>
+    <string name="ai_required_title_feature_off">Feature turned off</string>
+    <string name="ai_required_msg_unconfigured">Set up a smart service to use %1$s.</string>
+    <string name="ai_required_msg_disabled">Enable smart service to use %1$s.</string>
+    <string name="ai_required_msg_feature_off">Enable smart purification in Smart service settings to use %1$s.</string>
+    <string name="ai_required_go_configure">Set up</string>
+    <string name="ai_required_go_settings">Open settings</string>
     <string name="ai_action_test">Test</string>
     <string name="ai_test_failed_detail">Connection failed: %1$s</string>
     <string name="ai_model_picker_title">Choose model</string>

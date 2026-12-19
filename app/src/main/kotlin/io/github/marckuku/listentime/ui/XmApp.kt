@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -258,6 +259,9 @@ internal fun XmAppContent(
     val isHome = pages.lastOrNull() == AppRoute.Home
     val activeBookReader = stack.lastOrNull { it is AppRoute.BookReader } as? AppRoute.BookReader
     val isPlayer = stack.lastOrNull() == AppRoute.Player
+    val readerCoveredByRoute = activeBookReader != null &&
+        stack.lastOrNull() != activeBookReader &&
+        stack.lastOrNull() != AppRoute.Player
     val bookOriginsCache = remember { HashMap<String, List<SearchBook>>() }
     val bookCoverRegistry = remember { HashMap<String, Rect>() }
     var bookReaderClosing by remember { mutableStateOf(false) }
@@ -300,20 +304,20 @@ internal fun XmAppContent(
         }
     }
     fun openPhone() {
+        if (!navigator.push(AppRoute.PhoneLogin)) return
         accounts?.clearError()
-        navigator.push(AppRoute.PhoneLogin)
     }
     fun openSearch() {
+        if (!navigator.push(AppRoute.Search)) return
         search?.clear()
-        navigator.push(AppRoute.Search)
     }
     fun openAllAlbums(categoryId: Int) {
+        if (!navigator.push(AppRoute.AllAlbums(categoryId))) return
         allAlbums?.start(categoryId)
-        navigator.push(AppRoute.AllAlbums(categoryId))
     }
     fun openCategory(group: CategoryGroup, channel: CategoryChannel?) {
+        if (!navigator.push(AppRoute.CategoryAlbums(group.id, group.title, channel?.relationMetadataValueId, channel?.title))) return
         categoryAlbums?.start(group.id, channel?.relationMetadataValueId)
-        navigator.push(AppRoute.CategoryAlbums(group.id, group.title, channel?.relationMetadataValueId, channel?.title))
     }
     fun openAlbum(albumId: String) {
         navigator.push(AppRoute.AlbumPage(albumId))
@@ -367,7 +371,10 @@ internal fun XmAppContent(
     }
     val links = DiscoverLinks(::openSearch, ::openAllAlbums, { navigator.push(AppRoute.HotRanking(it)) }, ::openCategory, ::openAlbum, ::openAnchor)
     fun playSaved(albumId: String, trackId: String, positionMs: Long) {
-        playback?.playSaved(albumId, trackId, positionMs)
+        playback?.playSaved(albumId, trackId, positionMs, seekIfLoaded = true)
+    }
+    fun playHistoryEpisode(albumId: String, trackId: String, positionMs: Long) {
+        playback?.playSaved(albumId, trackId, positionMs, seekIfLoaded = false)
     }
     // 继续听 and 最近播放 bring a song back with the list it was played from, where it stopped.
     fun playSong(resume: SongResume) {
@@ -377,7 +384,7 @@ internal fun XmAppContent(
     var importing by remember { mutableStateOf(false) }
     val libraryLinks = LibraryLinks(
         onOpenAlbum = ::openAlbum,
-        onPlay = ::playSaved,
+        onPlay = ::playHistoryEpisode,
         onPlaySong = ::playSong,
         onOpenRecent = { navigator.push(AppRoute.Recent) },
         onOpenSection = { navigator.push(AppRoute.LibraryPage(it.name)) },
@@ -398,24 +405,30 @@ internal fun XmAppContent(
         }
     }
     fun openImport(identity: String? = null) {
-        if (stack.lastOrNull() !is AppRoute.ImportLogin) accounts?.beginImport()
-        navigator.push(AppRoute.ImportLogin(identity))
+        val wasImport = stack.lastOrNull() is AppRoute.ImportLogin
+        if (!navigator.push(AppRoute.ImportLogin(identity))) return
+        if (!wasImport) accounts?.beginImport()
     }
     fun openBookDetail(book: Book, origins: List<SearchBook> = emptyList()) {
+        if (!navigator.push(AppRoute.BookDetail(encodeBookRoute(book)))) return
         if (origins.isNotEmpty()) {
             bookOriginsCache[book.bookUrl] = origins
             bookManager?.saveSwitchSources(book, origins)
         }
-        navigator.push(AppRoute.BookDetail(encodeBookRoute(book)))
     }
     fun openBookReader(book: Book, chapterIndex: Int = -1, fromShelf: Boolean = false) {
         if (activeBookReader != null) return
+        val route = AppRoute.BookReader(encodeBookRoute(book), chapterIndex)
+        if (!navigator.push(route)) return
         // Synchronously warm in-memory TOC & cached chapter so frame 0 renders real text cleanly.
         bookManager?.warmCacheSync(book, chapterIndex)
         bookOpenFromShelf = fromShelf
         bookOpenRect = if (fromShelf) bookCoverRegistry[book.bookUrl] else null
         bookReaderClosing = false
-        navigator.push(AppRoute.BookReader(encodeBookRoute(book), chapterIndex))
+    }
+    fun openAiSettingsFromAnywhere() {
+        stack.remove(AppRoute.Player)
+        navigator.push(AppRoute.AiSettings, bypassCooldown = true)
     }
     fun closeBookReader() {
         if (activeBookReader == null || bookReaderClosing) return
@@ -475,10 +488,12 @@ internal fun XmAppContent(
     CompositionLocalProvider(
         LocalBookCoverRegistry provides bookCoverRegistry,
         io.github.marckuku.listentime.ui.components.LocalMusicLookup provides ::openLookup,
+        io.github.marckuku.listentime.ui.components.LocalOpenAiSettings provides ::openAiSettingsFromAnywhere,
     ) {
     Box(Modifier.fillMaxSize()) {
     NavigationSuiteScaffold(
         state = suite,
+        modifier = Modifier.zIndex(if (readerCoveredByRoute) 2f else 0f),
         navigationSuiteType = if (bottomBar) NavigationSuiteType.None else navigationType,
         navigationItems = {
             CompositionLocalProvider(LocalRippleConfiguration provides null) {
@@ -500,7 +515,7 @@ internal fun XmAppContent(
             val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
             NavDisplay(
                 backStack = pages,
-                onBack = { if (!isPlayer && activeBookReader == null) navigator.pop() },
+                onBack = { if (!isPlayer && (activeBookReader == null || readerCoveredByRoute)) navigator.pop() },
                 modifier = Modifier.fillMaxSize()
                     .consumeWindowInsets(bottomInset)
                     .clipToBounds(),
@@ -652,7 +667,7 @@ internal fun XmAppContent(
                                     onOpenSheet = { navigator.push(AppRoute.LocalSheet(it)) },
                                     onOpenStarred = { openMusic(MusicDetailKind.Sheet, it) },
                                     modules = contentPreference,
-                                    onPlayEpisode = ::playSaved,
+                                    onPlayEpisode = ::playHistoryEpisode,
                                     onPlaySong = ::playSong,
                                     onPlay = { music.playback.playNow(it, MusicPlaySource(MusicPlaySource.Type.Single)) },
                                     onPlayNext = { music.playback.addNext(it) },
@@ -662,14 +677,15 @@ internal fun XmAppContent(
                     }
                     entry<AppRoute.Recent> {
                         Surface(Modifier.fillMaxSize()) {
-                            if (library != null) RecentScreen(library, nowPlaying, { navigator.pop() }, ::playSaved, ::playSong, contentPreference)
+                            if (library != null) RecentScreen(library, nowPlaying, { navigator.pop() }, ::playHistoryEpisode, ::playSong, contentPreference)
                         }
                     }
                     entry<AppRoute.LibraryPage> { route ->
                         Surface(Modifier.fillMaxSize()) {
                             val section = LibrarySection.entries.firstOrNull { it.name == route.section }
                             if (library != null && section != null) {
-                                LibrarySectionScreen(library, section, { navigator.pop() }, ::openAlbum, ::openAnchor, ::playSaved)
+                                val onPlaySection = if (section == LibrarySection.Bookmarks) ::playSaved else ::playHistoryEpisode
+                                LibrarySectionScreen(library, section, { navigator.pop() }, ::openAlbum, ::openAnchor, onPlaySection)
                             }
                         }
                     }
@@ -695,6 +711,7 @@ internal fun XmAppContent(
                                 client = app.aiClient,
                                 voicePoolSummary = voicePoolSummaryText(voicePool),
                                 onOpenVoicePool = { navigator.push(AppRoute.VoicePool) },
+                                onEnabledChanged = { app.bookReadAloud.refreshMultiRoleBindings(requeue = true) },
                                 onBack = { navigator.pop() },
                             )
                         }
@@ -915,31 +932,33 @@ internal fun XmAppContent(
     val readerRoute = activeBookReader
     val readerBook = remember(readerRoute?.bookJson) { readerRoute?.let { decodeBookRoute(it.bookJson) } }
     if (readerRoute != null && readerBook != null && bookManager != null) {
-        BookReaderOverlayHost(
-            book = readerBook,
-            fallbackRect = bookOpenRect,
-            coverRegistry = bookCoverRegistry,
-            useShelfAnchor = bookOpenFromShelf,
-            closing = bookReaderClosing,
-            onClosed = {
-                stack.removeAll { it is AppRoute.BookReader }
-                bookReaderClosing = false
-                bookOpenRect = null
-                bookOpenFromShelf = false
-            },
-        ) { openSettled ->
-            BackHandler(enabled = !bookReaderClosing && !isPlayer) { closeBookReader() }
-            BookReaderScreen(
-                initialBook = readerBook,
-                startChapterIndex = readerRoute.chapterIndex,
-                bookManager = bookManager,
-                readAloud = readAloud,
-                onOpenPlayer = ::openPlayer,
-                playerVisible = isPlayer,
-                openSettled = openSettled,
-                isClosing = bookReaderClosing,
-                onBack = ::closeBookReader,
-            )
+        Box(Modifier.fillMaxSize().zIndex(1f)) {
+            BookReaderOverlayHost(
+                book = readerBook,
+                fallbackRect = bookOpenRect,
+                coverRegistry = bookCoverRegistry,
+                useShelfAnchor = bookOpenFromShelf,
+                closing = bookReaderClosing,
+                onClosed = {
+                    stack.removeAll { it is AppRoute.BookReader }
+                    bookReaderClosing = false
+                    bookOpenRect = null
+                    bookOpenFromShelf = false
+                },
+            ) { openSettled ->
+                BackHandler(enabled = !bookReaderClosing && !isPlayer && !readerCoveredByRoute) { closeBookReader() }
+                BookReaderScreen(
+                    initialBook = readerBook,
+                    startChapterIndex = readerRoute.chapterIndex,
+                    bookManager = bookManager,
+                    readAloud = readAloud,
+                    onOpenPlayer = ::openPlayer,
+                    playerVisible = isPlayer || readerCoveredByRoute,
+                    openSettled = openSettled,
+                    isClosing = bookReaderClosing,
+                    onBack = ::closeBookReader,
+                )
+            }
         }
     }
     }

@@ -73,18 +73,15 @@ object TranscriptRefiner {
             startMs = batchCues.first().startMs,
             endMs = batchCues.maxOf { it.endMs }.coerceAtLeast(batchCues.first().startMs + 1L),
         )
-        val system = listOf( // ui-text: data
-            "你是中文有声书文稿精修编辑。输入是一整段离线语音识别按时间切分好的带编号文稿，请通读全文并结合专辑简介和角色词表，逐段精修：", // ui-text: data
-            "1. 严格保持原有分段数量和编号顺序（0..N-1 一一对应），绝对不要合并相邻段、不要拆分、不要遗漏或打乱编号。", // ui-text: data
-            "2. 结合全文上下文、专辑简介和词表，修正同音错字、人名地名、专有名词、成语及“他/她/它”，去掉无意义口误重复，补全书面标点，使每段通顺贴合剧情。", // ui-text: data
-            "3. 为人物说的话补全标准中文引号（“...”）。若该段主要是某位角色说的话，填写 \"speaker\":\"角色名\"；若为旁白或无法确定，填 \"speaker\":null。", // ui-text: data
-            "4. 仅输出合法 JSON 对象，格式严格如下：", // ui-text: data
-            "{\"items\":[{\"index\":0,\"speaker\":null,\"text\":\"精修后的第0段文本\"}]}", // ui-text: data
-        ).joinToString("\n")
-
-        val user = buildString {
+        // Place stable per-album instructions, intro, and glossary in the system prefix so repeated requests
+        // across segments and episodes hit the provider's prompt cache.
+        val system = buildString {
+            appendLine("你是中文有声书文稿精修编辑。输入是离线语音识别按时间切分好的带编号文稿，请结合专辑简介与词表逐段精修：") // ui-text: data
+            appendLine("1. 严格保持原分段数量与顺序（共 N 段一一对应），绝不合并、拆分、遗漏或打乱顺序。") // ui-text: data
+            appendLine("2. 修正同音错字、人名地名、专有名词、成语与“他/她/它”，去掉无意义口误重复，补全书面标点与人物对话引号（“...”）。") // ui-text: data
+            appendLine("3. 仅输出紧凑合法 JSON：{\"items\":[...]}。数组按 0..N-1 顺序一一对应：旁白或不确定说话人直接输出字符串 \"文本\"；若该段主要是某位角色说的话，输出二元数组 [\"角色名\",\"文本\"]。") // ui-text: data
+            appendLine("示例：{\"items\":[\"门轻轻推开。\",[\"陈着\",\"“你来了。”\"]]}") // ui-text: data
             if (albumTitle.isNotBlank()) appendLine("专辑：$albumTitle") // ui-text: data
-            if (episodeTitle.isNotBlank()) appendLine("本集：$episodeTitle") // ui-text: data
             val intro = AlbumGlossaryExtractor.stripHtml(albumIntro).take(600)
             if (intro.isNotEmpty()) appendLine("专辑简介：$intro") // ui-text: data
             if (glossary.isNotEmpty()) {
@@ -112,6 +109,10 @@ object TranscriptRefiner {
                     appendLine("专辑角色与词表：$terms") // ui-text: data
                 }
             }
+        }.trimEnd()
+
+        val user = buildString {
+            if (episodeTitle.isNotBlank()) appendLine("本集：$episodeTitle") // ui-text: data
             if (contextPrefix.isNotEmpty()) {
                 appendLine("上文衔接参考（勿重复输出）：") // ui-text: data
                 contextPrefix.takeLast(ContextOverlap).forEach { prev ->
@@ -119,7 +120,7 @@ object TranscriptRefiner {
                     appendLine("- $prefix${prev.text}")
                 }
             }
-            appendLine("待精修文稿（共 ${batchCues.size} 段，编号 0..${batchCues.lastIndex}，请逐段一一对应输出，不要合并）：") // ui-text: data
+            appendLine("待精修文稿（共 ${batchCues.size} 段，按 0..${batchCues.lastIndex} 顺序一一对应输出）：") // ui-text: data
             batchCues.forEachIndexed { idx, cue ->
                 appendLine("[$idx] ${cue.text}")
             }
@@ -184,6 +185,9 @@ object TranscriptRefiner {
                     val text = value.contentOrNull?.trim().orEmpty()
                     if (text.isNotEmpty()) byIndex[idx] = text to null
                 }
+                is JsonArray -> parseTupleEntry(value)?.let { (text, speaker) ->
+                    byIndex[idx] = text to speaker
+                }
                 is JsonObject -> {
                     val text = extractItemText(value)
                     if (text.isNotEmpty()) byIndex[idx] = text to extractItemSpeaker(value)
@@ -211,6 +215,13 @@ object TranscriptRefiner {
                     }
                     positional++
                 }
+                is JsonArray -> {
+                    val tuple = parseTupleEntry(elem)
+                    if (tuple != null && positional in batchCues.indices) {
+                        byIndex[positional] = tuple
+                    }
+                    positional++
+                }
                 is JsonObject -> {
                     val text = extractItemText(elem)
                     if (text.isEmpty()) {
@@ -228,6 +239,32 @@ object TranscriptRefiner {
         if (byIndex.isEmpty()) return null
         return materializeAligned(byIndex, batchCues)
     }
+
+    private fun parseTupleEntry(arr: JsonArray): Pair<String, String?>? {
+        if (arr.isEmpty()) return null
+        if (arr.size == 1) {
+            val text = (arr[0] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            return if (text.isNotEmpty()) text to null else null
+        }
+        // Compact format: ["角色名", "文本"] (also gracefully accepts [null, "文本"] or [index, "角色名", "文本"]).
+        val (rawSpeaker, rawText) = if (arr.size >= 3 && (arr[0] as? JsonPrimitive)?.intOrNull != null) {
+            (arr[1] as? JsonPrimitive) to (arr[2] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        } else {
+            (arr[0] as? JsonPrimitive) to (arr[1] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        }
+        if (rawText.isEmpty()) return null
+        val speaker = if (rawSpeaker == null || rawSpeaker is JsonNull || rawSpeaker.intOrNull != null) {
+            null
+        } else {
+            sanitizeSpeaker(rawSpeaker.contentOrNull)
+        }
+        return rawText to speaker
+    }
+
+    private fun sanitizeSpeaker(raw: String?): String? =
+        raw?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" && it != "叙述" } // ui-text: data
+            ?.take(16)
 
     private fun extractItemText(obj: JsonObject): String =
         (obj["text"] as? JsonPrimitive)?.contentOrNull?.trim()

@@ -403,18 +403,18 @@ fun BookReaderScreen(
         }
     }
 
-    DisposableEffect(view, settings.keepScreenOn) {
+    DisposableEffect(view, settings.keepScreenOn, playerVisible) {
         val prev = view.keepScreenOn
-        view.keepScreenOn = settings.keepScreenOn
+        view.keepScreenOn = settings.keepScreenOn && !playerVisible
         onDispose { view.keepScreenOn = prev }
     }
 
-    DisposableEffect(view, settings.followSystemBrightness, settings.brightness) {
+    DisposableEffect(view, settings.followSystemBrightness, settings.brightness, playerVisible) {
         val window = (view.context as? Activity)?.window
         val orig = window?.attributes?.screenBrightness ?: -1f
         if (window != null) {
             val lp = window.attributes
-            lp.screenBrightness = if (settings.followSystemBrightness) -1f else settings.brightness.coerceIn(0.02f, 1f)
+            lp.screenBrightness = if (settings.followSystemBrightness || playerVisible) -1f else settings.brightness.coerceIn(0.02f, 1f)
             window.attributes = lp
         }
         onDispose {
@@ -426,14 +426,14 @@ fun BookReaderScreen(
         }
     }
 
-    DisposableEffect(view, palette.isDark, systemDark, settings.immersiveStatusBar, showChrome, showToc, isClosing) {
+    DisposableEffect(view, palette.isDark, systemDark, settings.immersiveStatusBar, showChrome, showToc, isClosing, playerVisible) {
         val window = (view.context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        val useDarkBars = if (showToc || isClosing) systemDark else palette.isDark
+        val useDarkBars = if (showToc || isClosing || playerVisible) systemDark else palette.isDark
         controller?.isAppearanceLightStatusBars = !useDarkBars
         controller?.isAppearanceLightNavigationBars = !useDarkBars
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (settings.immersiveStatusBar && !showChrome && !showToc && !isClosing) {
+        if (settings.immersiveStatusBar && !showChrome && !showToc && !isClosing && !playerVisible) {
             controller?.hide(WindowInsetsCompat.Type.systemBars())
         } else {
             controller?.show(WindowInsetsCompat.Type.systemBars())
@@ -894,32 +894,42 @@ fun BookReaderScreen(
                 onOverflowExpandedChange = { showTopOverflow = it },
                 onBack = onBack,
                 onOpenCache = if (book.isLocal) null else ({
-                    showTopOverflow = false
-                    showChrome = false
-                    showCache = true
+                    if (!showCache && !showExport && !showToc && !showSettings && !showSwitchSource && !showResplit && purifySelection == null) {
+                        showTopOverflow = false
+                        showChrome = false
+                        showCache = true
+                    }
                 }),
                 onOpenPurify = {
-                    showTopOverflow = false
-                    showChrome = false
-                    purifySelection = ""
+                    if (!showCache && !showExport && !showToc && !showSettings && !showSwitchSource && !showResplit && purifySelection == null) {
+                        showTopOverflow = false
+                        showChrome = false
+                        purifySelection = ""
+                    }
                 },
                 onOpenExport = {
-                    showTopOverflow = false
-                    showChrome = false
-                    showExport = true
+                    if (!showCache && !showExport && !showToc && !showSettings && !showSwitchSource && !showResplit && purifySelection == null) {
+                        showTopOverflow = false
+                        showChrome = false
+                        showExport = true
+                    }
                 },
                 onOpenResplit = if (book.isLocal && book.localFormat == Book.LOCAL_FORMAT_TXT) ({
-                    showTopOverflow = false
-                    showChrome = false
-                    showResplit = true
+                    if (!showCache && !showExport && !showToc && !showSettings && !showSwitchSource && !showResplit && purifySelection == null) {
+                        showTopOverflow = false
+                        showChrome = false
+                        showResplit = true
+                    }
                 }) else null,
                 onRefresh = {
                     reloadNonce++
                     showChrome = false
                 },
                 onSwitchSource = if (book.isLocal) null else ({
-                    showTopOverflow = false
-                    showSwitchSource = true
+                    if (!showCache && !showExport && !showToc && !showSettings && !showSwitchSource && !showResplit && purifySelection == null) {
+                        showTopOverflow = false
+                        showSwitchSource = true
+                    }
                 }),
                 onToggleShelf = {
                     showTopOverflow = false
@@ -973,8 +983,10 @@ fun BookReaderScreen(
                 readAloudActive = isReadingThisBook,
                 onSelectChapter = { idx -> goChapter(idx, endOfChapter = false) },
                 onOpenToc = {
-                    showChrome = false
-                    showToc = true
+                    if (!showCache && !showExport && !showToc && !showSettings && !showSwitchSource && !showResplit && purifySelection == null) {
+                        showChrome = false
+                        showToc = true
+                    }
                 },
                 onReadAloud = {
                     val tts = readAloud ?: return@ReaderBottomBar
@@ -1007,8 +1019,10 @@ fun BookReaderScreen(
                     }
                 },
                 onOpenSettings = {
-                    showChrome = false
-                    showSettings = true
+                    if (!showCache && !showExport && !showToc && !showSettings && !showSwitchSource && !showResplit && purifySelection == null) {
+                        showChrome = false
+                        showSettings = true
+                    }
                 },
             )
         }

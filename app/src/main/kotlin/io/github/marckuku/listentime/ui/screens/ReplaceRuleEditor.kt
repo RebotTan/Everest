@@ -39,10 +39,13 @@ import io.github.marckuku.listentime.core.book.store.Purification
 import io.github.marckuku.listentime.core.book.store.ReplaceRule
 import io.github.marckuku.listentime.core.book.store.ReplaceRuleStore
 import io.github.marckuku.listentime.core.book.store.RuleImport
+import io.github.marckuku.listentime.ui.components.AiRequiredDialog
+import io.github.marckuku.listentime.ui.components.AiRequirementReason
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.aiRequirementReason
 import io.github.marckuku.listentime.ui.components.animateUiColor
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.icons.XmIcons
@@ -68,6 +71,7 @@ internal fun RuleEditor(
     onCancel: () -> Unit,
     onSave: (ReplaceRule) -> Unit,
     onDelete: () -> Unit,
+    onCloseSheet: () -> Unit = onCancel,
 ) {
     val scope = rememberCoroutineScope()
     val editing = config.rules.any { it.id == initial.id }
@@ -79,12 +83,10 @@ internal fun RuleEditor(
     var preview by remember { mutableStateOf<ProcessedChapter?>(null) }
     var before by remember { mutableStateOf(false) }
     val aiConfig = manager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
-    val canSmartGeneralize = aiConfig?.isConfigured == true &&
-        aiConfig.smartPurifyEnabled &&
-        manager.aiClient != null &&
-        book != null &&
-        chapter != null &&
-        content != null
+    val hasChapterContext = manager.aiClient != null && book != null && chapter != null && content != null
+    val smartGenReason = aiRequirementReason(aiConfig, featureEnabled = aiConfig?.smartPurifyEnabled == true)
+    var promptGenReason by remember { mutableStateOf<AiRequirementReason?>(null) }
+    var submitted by remember { mutableStateOf(false) }
     var generalizing by remember { mutableStateOf(false) }
     var preGeneralizeDraft by remember { mutableStateOf<ReplaceRule?>(null) }
     var smartResult by remember { mutableStateOf<CandidatePurifyRule?>(null) }
@@ -92,6 +94,7 @@ internal fun RuleEditor(
     var smartShowBefore by remember { mutableStateOf(false) }
 
     fun submit(test: Boolean) {
+        if (running || (!test && submitted)) return
         val rule = draft.copy(
             name = draft.name.trim().ifBlank { draft.pattern.take(48) },
             timeoutMillisecond = timeout.toLongOrNull()?.takeIf { it > 0 } ?: 3000L,
@@ -99,6 +102,7 @@ internal fun RuleEditor(
         error = !rule.valid() || (!rule.scopeTitle && !rule.scopeContent)
         if (error) return
         if (!test) {
+            submitted = true
             onSave(rule)
         } else if (book != null && chapter != null && content != null) {
             running = true
@@ -140,7 +144,7 @@ internal fun RuleEditor(
             modifier = Modifier.fillMaxWidth(),
             label = stringResource(R.string.purify_name),
         )
-        if (canSmartGeneralize) {
+        if (hasChapterContext) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -177,13 +181,17 @@ internal fun RuleEditor(
                 } else {
                     SettingsPillButton(
                         label = stringResource(R.string.ai_purify_generalize),
-                        enabled = draft.pattern.isNotBlank() && !running,
+                        enabled = (smartGenReason != null || draft.pattern.isNotBlank()) && !running,
                         trailingIcon = XmIcons.Outlined.AutoAwesome,
                         onClick = {
+                            if (smartGenReason != null) {
+                                promptGenReason = smartGenReason
+                                return@SettingsPillButton
+                            }
                             val client = manager.aiClient ?: return@SettingsPillButton
-                            val curBook = book
-                            val curChapter = chapter
-                            val curContent = content
+                            val curBook = book ?: return@SettingsPillButton
+                            val curChapter = chapter ?: return@SettingsPillButton
+                            val curContent = content ?: return@SettingsPillButton
                             generalizing = true
                             smartError = false
                             val snapshot = draft
@@ -223,8 +231,8 @@ internal fun RuleEditor(
             value = draft.pattern,
             onValueChange = { draft = draft.copy(pattern = it); error = false; smartError = false },
             modifier = Modifier.fillMaxWidth(),
-            label = if (canSmartGeneralize) null else stringResource(R.string.purify_pattern),
-            placeholder = if (canSmartGeneralize) stringResource(R.string.purify_pattern) else null,
+            label = if (hasChapterContext) null else stringResource(R.string.purify_pattern),
+            placeholder = if (hasChapterContext) stringResource(R.string.purify_pattern) else null,
             maxLines = 6,
             isError = error,
         )
@@ -378,10 +386,18 @@ internal fun RuleEditor(
             SettingsPillButton(
                 label = stringResource(R.string.purify_save),
                 primary = true,
-                enabled = !running,
+                enabled = !running && !submitted,
                 onClick = { submit(false) },
             )
         }
+    }
+    promptGenReason?.let { reason ->
+        AiRequiredDialog(
+            reason = reason,
+            featureName = stringResource(R.string.ai_purify_generalize),
+            onDismiss = { promptGenReason = null },
+            onBeforeNavigate = onCloseSheet,
+        )
     }
 }
 

@@ -75,6 +75,8 @@ import io.github.marckuku.listentime.core.book.narration.RoleTier
 import io.github.marckuku.listentime.core.book.narration.SegmentKind
 import io.github.marckuku.listentime.core.book.narration.VoicePoolConfig
 import io.github.marckuku.listentime.core.book.narration.VoiceRef
+import io.github.marckuku.listentime.ui.components.AiRequiredDialog
+import io.github.marckuku.listentime.ui.components.AiRequirementReason
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
@@ -83,6 +85,7 @@ import io.github.marckuku.listentime.ui.components.SettingsPillButton
 import io.github.marckuku.listentime.ui.components.SettingsRadioDot
 import io.github.marckuku.listentime.ui.components.SettingsTone
 import io.github.marckuku.listentime.ui.components.SettingsToneBadge
+import io.github.marckuku.listentime.ui.components.aiRequirementReason
 import io.github.marckuku.listentime.ui.components.SheetDismissButton
 import io.github.marckuku.listentime.ui.components.SheetPresets
 import io.github.marckuku.listentime.ui.components.SplicedSettingsGroup
@@ -293,7 +296,9 @@ internal fun MultiRoleSheetTabContent(
     val bookKey = readAloud.currentBookKey
     val readState by readAloud.state.collectAsStateWithLifecycle()
     val aiConfig = bookManager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
-    val multiRoleEnabled = aiConfig?.multiRoleEnabled == true
+    val aiReason = aiRequirementReason(aiConfig)
+    val multiRoleEnabled = aiReason == null && aiConfig?.multiRoleEnabled == true
+    var promptAiReason by remember { mutableStateOf<AiRequirementReason?>(null) }
     val casts by bookManager.multiRoleStore.casts.collectAsStateWithLifecycle()
     val pool by bookManager.multiRoleStore.voicePool.collectAsStateWithLifecycle()
     val characters = casts[bookKey]?.characters.orEmpty()
@@ -331,8 +336,12 @@ internal fun MultiRoleSheetTabContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .quietToggleable(value = multiRoleEnabled, role = Role.Switch) { checked ->
-                        bookManager.aiSettings?.update { it.copy(multiRoleEnabled = checked) }
-                        readAloud.refreshMultiRoleBindings(requeue = true)
+                        if (checked && aiReason != null) {
+                            promptAiReason = aiReason
+                        } else {
+                            bookManager.aiSettings?.update { it.copy(multiRoleEnabled = checked) }
+                            readAloud.refreshMultiRoleBindings(requeue = true)
+                        }
                     }
                     .heightIn(min = 56.dp)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -629,6 +638,14 @@ internal fun MultiRoleSheetTabContent(
             bookManager = bookManager,
             readAloud = readAloud,
             onDismiss = { editingSlot = null },
+        )
+    }
+
+    promptAiReason?.let { reason ->
+        AiRequiredDialog(
+            reason = reason,
+            featureName = stringResource(R.string.ai_multi_role_title),
+            onDismiss = { promptAiReason = null },
         )
     }
 }

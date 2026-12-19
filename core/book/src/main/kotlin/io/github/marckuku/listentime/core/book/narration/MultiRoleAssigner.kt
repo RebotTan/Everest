@@ -120,25 +120,26 @@ object MultiRoleAssigner {
         val contextStart = (start - 3).coerceAtLeast(0)
         val prefix = if (contextStart < start) utterances.subList(contextStart, start) else emptyList()
 
+        // Place static per-book rules, title, and intro in the system message to maximize provider prompt caching
+        // across windows and chapters of the same book.
+        val hasEmotions = availableEmotions.isNotEmpty()
         val system = buildString {
-            appendLine("你是中文有声小说多角色配音导演。输入是已切分好编号的旁白与对白片段，请只为标记了 [对白] 的编号分配说话人，绝不要重复输出正文。") // ui-text: data
+            appendLine("你是中文有声小说多角色配音导演。输入是带编号的旁白与对白片段，请只为标记 [对白] 的编号分配说话人，绝不重复输出正文。") // ui-text: data
             appendLine("规则：") // ui-text: data
-            appendLine("1. 优先复用「已知角色表」中的标准角色名（识别别名归并到同一标准名）。") // ui-text: data
-            appendLine("2. 将角色分为两档：tier=\"main\"（有名有姓的重要/常驻角色），tier=\"extra\"（无名路人、泛称称呼如店小二/护卫/侍女/众人/一次性龙套）。") // ui-text: data
-            appendLine("3. gender 取值：\"M\"（男）、\"F\"（女）、\"U\"（未知）。") // ui-text: data
-            if (availableEmotions.isNotEmpty()) {
-                appendLine("4. emotion 可选（仅在情绪明显时填写，否则 null）：${availableEmotions.take(12).joinToString("、")}。") // ui-text: data
+            appendLine("1. 优先复用「已知角色表」中的标准角色名（识别别名归并）；cast 仅输出本段新发现的角色，已知角色表里已有的不要重复输出。") // ui-text: data
+            appendLine("2. 角色分两档：tier=\"main\"（有名有姓的重要/常驻角色），tier=\"extra\"（无名路人、泛称称呼如店小二/护卫/侍女/众人/一次性龙套）；gender 取 \"M\"/\"F\"/\"U\"；无别名可省略 aliases。") // ui-text: data
+            if (hasEmotions) {
+                appendLine("3. 仅在情绪明显时附带情绪标签（可选：${availableEmotions.take(12).joinToString("、")}）：普通对白直接写 \"编号\":\"角色名\"，带情绪写 \"编号\":[\"角色名\",\"情绪\"]。") // ui-text: data
+                appendLine("4. 仅输出紧凑 JSON：{\"cast\":[{\"name\":\"新角色\",\"gender\":\"M\",\"tier\":\"main\"}],\"lines\":{\"12\":\"角色名\",\"15\":[\"角色名\",\"情绪\"]}}") // ui-text: data
             } else {
-                appendLine("4. emotion 填 null 即可。") // ui-text: data
+                appendLine("3. 仅输出紧凑 JSON：{\"cast\":[{\"name\":\"新角色\",\"gender\":\"M\",\"tier\":\"main\"}],\"lines\":{\"12\":\"角色名\"}}") // ui-text: data
             }
-            appendLine("5. 仅输出紧凑 JSON 对象：") // ui-text: data
-            append("{\"cast\":[{\"name\":\"角色名\",\"aliases\":[],\"gender\":\"M\",\"tier\":\"main\"}],\"lines\":{\"编号\":{\"speaker\":\"角色名\",\"emotion\":null}}}") // ui-text: data
-        }
-
-        val user = buildString {
             if (bookName.isNotBlank()) appendLine("书名：$bookName") // ui-text: data
             val cleanIntro = bookIntro?.replace(HtmlTagRegex, " ")?.replace(WhitespaceRegex, " ")?.trim()?.take(600).orEmpty()
             if (cleanIntro.isNotEmpty()) appendLine("书籍简介：$cleanIntro") // ui-text: data
+        }.trimEnd()
+
+        val user = buildString {
             if (existingCast.characters.isNotEmpty()) {
                 val roster = existingCast.characters.take(60).joinToString("、") { c -> // ui-text: data
                     val g = when (c.gender) {
@@ -181,20 +182,20 @@ object MultiRoleAssigner {
         val out = ArrayList<BookCharacter>(arr.size)
         for (elem in arr) {
             val obj = elem as? JsonObject ?: continue
-            val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val name = ((obj["name"] ?: obj["n"]) as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             if (name.isEmpty() || name == "旁白" || name.length > 18) continue // ui-text: data
-            val aliases = (obj["aliases"] as? JsonArray)
+            val aliases = ((obj["aliases"] ?: obj["a"]) as? JsonArray)
                 ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() && s != name } }
                 .orEmpty()
-            val genderStr = (obj["gender"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
+            val genderStr = ((obj["gender"] ?: obj["g"]) as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
             val gender = when (genderStr) {
                 "m", "male", "男" -> RoleGender.Male // ui-text: data
                 "f", "female", "女" -> RoleGender.Female // ui-text: data
                 else -> RoleGender.Unknown
             }
-            val tierStr = (obj["tier"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
+            val tierStr = ((obj["tier"] ?: obj["t"]) as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
             val tier = when (tierStr) {
-                "extra", "minor", "龙套", "路人" -> RoleTier.Extra // ui-text: data
+                "e", "extra", "minor", "龙套", "路人" -> RoleTier.Extra // ui-text: data
                 else -> RoleTier.Main
             }
             out += BookCharacter(name = name, aliases = aliases, gender = gender, tier = tier)
@@ -208,24 +209,38 @@ object MultiRoleAssigner {
         for ((key, value) in obj.entries) {
             val idx = key.trim().toIntOrNull() ?: continue
             if (idx !in allowedIndices) continue
-            val item = value as? JsonObject ?: continue
-            val spPrim = item["speaker"] as? JsonPrimitive
-            val speaker = if (spPrim == null || spPrim is JsonNull) {
-                null
-            } else {
-                spPrim.contentOrNull?.trim()
-                    ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" } // ui-text: data
-                    ?.take(18)
-            } ?: continue
-            val emoPrim = item["emotion"] as? JsonPrimitive
-            val emotion = if (emoPrim == null || emoPrim is JsonNull) {
-                null
-            } else {
-                emoPrim.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }?.take(16)
+            when (value) {
+                is JsonPrimitive -> {
+                    if (value is JsonNull) continue
+                    val speaker = sanitizeRoleSpeaker(value.contentOrNull) ?: continue
+                    out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = null)
+                }
+                is JsonArray -> {
+                    val speaker = sanitizeRoleSpeaker((value.getOrNull(0) as? JsonPrimitive)?.contentOrNull) ?: continue
+                    val emotion = sanitizeEmotion(value.getOrNull(1) as? JsonPrimitive)
+                    out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = emotion)
+                }
+                is JsonObject -> {
+                    val speaker = sanitizeRoleSpeaker(((value["speaker"] ?: value["s"]) as? JsonPrimitive)?.contentOrNull) ?: continue
+                    val emotion = sanitizeEmotion((value["emotion"] ?: value["e"]) as? JsonPrimitive)
+                    out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = emotion)
+                }
+                else -> Unit
             }
-            out[idx] = ScriptLineRole(segmentIndex = idx, speaker = speaker, emotion = emotion)
         }
         return out
+    }
+
+    private fun sanitizeRoleSpeaker(raw: String?): String? =
+        raw?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it != "旁白" } // ui-text: data
+            ?.take(18)
+
+    private fun sanitizeEmotion(prim: JsonPrimitive?): String? {
+        if (prim == null || prim is JsonNull) return null
+        return prim.contentOrNull?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            ?.take(16)
     }
 
     private fun findSpeakerNearVerb(text: String, names: List<Pair<String, String>>): String? {

@@ -75,6 +75,9 @@ import io.github.marckuku.listentime.core.speech.ModelDownloadState
 import io.github.marckuku.listentime.core.speech.ModelError
 import io.github.marckuku.listentime.core.speech.TranscriptManager
 import io.github.marckuku.listentime.core.speech.TranscriptRefineState
+import io.github.marckuku.listentime.ui.components.AiRequiredDialog
+import io.github.marckuku.listentime.ui.components.AiRequirementReason
+import io.github.marckuku.listentime.ui.components.DefaultClickDebounceMs
 import io.github.marckuku.listentime.ui.components.FloatingSheet
 import io.github.marckuku.listentime.ui.components.FloatingSheetHeader
 import io.github.marckuku.listentime.ui.components.SettingsPillButton
@@ -87,6 +90,7 @@ import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
 import io.github.marckuku.listentime.ui.components.XmSwitch
 import io.github.marckuku.listentime.ui.components.XmTextField
+import io.github.marckuku.listentime.ui.components.aiRequirementReason
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.components.rememberSettingsSplicedPalette
@@ -136,7 +140,12 @@ internal fun PlayerTranscriptSettingsSheet(
     val extractStates by speech.glossaryExtractStates.collectAsStateWithLifecycle()
     val extractState = extractStates[albumId] ?: GlossaryExtractState.Idle
     val aiConfig = speech.aiSettings?.config?.collectAsStateWithLifecycle()?.value
-    val aiReady = aiConfig?.isConfigured == true && speech.aiClient != null
+    val aiReason = aiRequirementReason(aiConfig)
+    val aiReady = aiReason == null && speech.aiClient != null
+    var aiPrompt by remember { mutableStateOf<Pair<AiRequirementReason, String>?>(null) }
+    val extractFeatureName = stringResource(R.string.ai_glossary_extract_action)
+    val autoRefineFeatureName = stringResource(R.string.ai_asr_auto_title)
+    val refineFeatureName = stringResource(R.string.ai_asr_refine_now)
     val entries = glossaries[albumId]?.entries.orEmpty()
     val context = LocalContext.current
     val app = context.applicationContext as? XmApplication
@@ -156,7 +165,7 @@ internal fun PlayerTranscriptSettingsSheet(
         else -> false
     }
 
-    val startExtract: ((Boolean) -> Unit)? = if (aiReady && albumId.isNotBlank()) ({ includeImages ->
+    val startExtract: ((Boolean) -> Unit)? = if (albumId.isNotBlank() && speech.aiClient != null) ({ includeImages ->
         speech.startExtractGlossaryFromAlbum(
             albumId = albumId,
             albumTitle = albumTitle,
@@ -166,6 +175,9 @@ internal fun PlayerTranscriptSettingsSheet(
                 runCatching { app?.album?.introduction(albumId, app.accounts.primaryCredentials()) }.getOrNull()
             },
         )
+    }) else null
+    val requireAiForExtract: (() -> Unit)? = if (!aiReady && albumId.isNotBlank()) ({
+        aiPrompt = (aiReason ?: AiRequirementReason.Unconfigured) to extractFeatureName
     }) else null
 
     val motion = MaterialTheme.motionScheme
@@ -219,6 +231,7 @@ internal fun PlayerTranscriptSettingsSheet(
                         store = speech.glossaries,
                         extractState = extractState,
                         onStartExtract = startExtract,
+                        onRequireAiForExtract = requireAiForExtract,
                     )
                 }
             } else {
@@ -238,6 +251,7 @@ internal fun PlayerTranscriptSettingsSheet(
                         entries = entries,
                         extractState = extractState,
                         onStartExtract = startExtract,
+                        onRequireAiForExtract = requireAiForExtract,
                         onOpenManager = { showGlossaryManager = true },
                     )
 
@@ -274,6 +288,7 @@ internal fun PlayerTranscriptSettingsSheet(
                                 icon = XmIcons.Outlined.AutoAwesome,
                                 tone = SettingsTone.Listen,
                                 showChevron = true,
+                                debounceMs = DefaultClickDebounceMs,
                                 onClick = {
                                     onPreferGenerated(true)
                                     if (modelState is ModelDownloadState.Ready) {
@@ -295,6 +310,7 @@ internal fun PlayerTranscriptSettingsSheet(
                                 icon = XmIcons.Outlined.Delete,
                                 tone = SettingsTone.Danger,
                                 enabled = !isRunning,
+                                debounceMs = DefaultClickDebounceMs,
                                 onClick = {
                                     speech.deleteTranscript(trackId)
                                     if (hasOfficialTranscript) onPreferGenerated(false)
@@ -317,8 +333,8 @@ internal fun PlayerTranscriptSettingsSheet(
                         )
                     }
 
-                    if (aiReady) {
-                        val autoRefine = aiConfig.asrRefineAutoEnabled
+                    if (speech.aiClient != null) {
+                        val autoRefine = aiReady && aiConfig?.asrRefineAutoEnabled == true
                         val refineRunning = refineState as? TranscriptRefineState.Running
                         val refineFailed = refineState as? TranscriptRefineState.Failed
                         val refinedCueCount = when (episodeState) {
@@ -350,6 +366,10 @@ internal fun PlayerTranscriptSettingsSheet(
                                 supportingMaxLines = 1,
                                 checked = autoRefine,
                                 onClick = {
+                                    if (!aiReady) {
+                                        aiPrompt = (aiReason ?: AiRequirementReason.Unconfigured) to autoRefineFeatureName
+                                        return@SplicedSettingsRow
+                                    }
                                     val nextEnabled = !autoRefine
                                     speech.aiSettings?.update { it.copy(asrRefineAutoEnabled = nextEnabled) }
                                     if (nextEnabled && hasGenerated && !hasRefined && canRefineNow && !isRefining) {
@@ -371,7 +391,7 @@ internal fun PlayerTranscriptSettingsSheet(
 
                         if (hasGenerated) {
                             rows += { shape ->
-                                val refineRowEnabled = canRefineNow || isRefining
+                                val refineRowEnabled = !aiReady || canRefineNow || isRefining
                                 if (isRefining) {
                                     SplicedSettingsRow(
                                         shape = shape,
@@ -380,6 +400,7 @@ internal fun PlayerTranscriptSettingsSheet(
                                         tone = SettingsTone.Danger,
                                         supporting = refineSupporting,
                                         supportingMaxLines = 1,
+                                        debounceMs = DefaultClickDebounceMs,
                                         onClick = { speech.cancelRefine(trackId) },
                                     )
                                 } else {
@@ -394,7 +415,12 @@ internal fun PlayerTranscriptSettingsSheet(
                                         supportingMaxLines = 1,
                                         enabled = refineRowEnabled,
                                         showChevron = true,
+                                        debounceMs = DefaultClickDebounceMs,
                                         onClick = {
+                                            if (!aiReady) {
+                                                aiPrompt = (aiReason ?: AiRequirementReason.Unconfigured) to refineFeatureName
+                                                return@SplicedSettingsRow
+                                            }
                                             onPreferGenerated(true)
                                             onPreferRefined(true)
                                             speech.refineEpisode(
@@ -446,6 +472,14 @@ internal fun PlayerTranscriptSettingsSheet(
                 confirmClearGlossary = false
                 speech.glossaries.clearAlbum(albumId)
             },
+        )
+    }
+    aiPrompt?.let { (reason, feature) ->
+        AiRequiredDialog(
+            reason = reason,
+            featureName = feature,
+            onDismiss = { aiPrompt = null },
+            onBeforeNavigate = onDismiss,
         )
     }
 }
@@ -588,6 +622,7 @@ private fun AlbumGlossarySummaryCard(
     entries: List<GlossaryEntry>,
     extractState: GlossaryExtractState,
     onStartExtract: ((Boolean) -> Unit)?,
+    onRequireAiForExtract: (() -> Unit)? = null,
     onOpenManager: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -662,10 +697,11 @@ private fun AlbumGlossarySummaryCard(
                         )
                     }
                 }
-                if (onStartExtract != null) {
+                if (onStartExtract != null || onRequireAiForExtract != null) {
                     GlossaryExtractButton(
                         extractState = extractState,
-                        onStartExtract = onStartExtract,
+                        onStartExtract = onStartExtract ?: {},
+                        onRequireAi = onRequireAiForExtract,
                     )
                 } else {
                     Icon(
@@ -771,6 +807,7 @@ private fun AlbumGlossarySummaryCard(
 private fun GlossaryExtractButton(
     extractState: GlossaryExtractState,
     onStartExtract: (includeImages: Boolean) -> Unit,
+    onRequireAi: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
@@ -801,8 +838,14 @@ private fun GlossaryExtractButton(
         Box {
             SettingsPillButton(
                 label = stringResource(R.string.ai_glossary_extract_action),
-                trailingIcon = XmIcons.Filled.ArrowDropDown,
-                onClick = { menuExpanded = true },
+                trailingIcon = if (onRequireAi == null) XmIcons.Filled.ArrowDropDown else null,
+                onClick = {
+                    if (onRequireAi != null) {
+                        onRequireAi()
+                    } else {
+                        menuExpanded = true
+                    }
+                },
             )
             XmMenu(
                 expanded = menuExpanded,
@@ -847,6 +890,7 @@ internal fun AlbumGlossaryEditor(
     store: AlbumGlossaryStore,
     extractState: GlossaryExtractState = GlossaryExtractState.Idle,
     onStartExtract: ((includeImages: Boolean) -> Unit)? = null,
+    onRequireAiForExtract: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -905,7 +949,7 @@ internal fun AlbumGlossaryEditor(
         }
 
         // Balanced section header + AI extract button on the same line (zero awkward whitespace).
-        if (onStartExtract != null || entries.isNotEmpty() || statusLine != null) {
+        if (onStartExtract != null || onRequireAiForExtract != null || entries.isNotEmpty() || statusLine != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -939,10 +983,11 @@ internal fun AlbumGlossaryEditor(
                         )
                     }
                 }
-                if (onStartExtract != null) {
+                if (onStartExtract != null || onRequireAiForExtract != null) {
                     GlossaryExtractButton(
                         extractState = extractState,
-                        onStartExtract = onStartExtract,
+                        onStartExtract = onStartExtract ?: {},
+                        onRequireAi = onRequireAiForExtract,
                     )
                 }
             }

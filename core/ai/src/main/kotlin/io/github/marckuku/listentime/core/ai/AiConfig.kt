@@ -51,11 +51,13 @@ internal object AiProviderTypeSerializer : KSerializer<AiProviderType> {
  */
 @Serializable
 data class AiConfig(
+    val enabled: Boolean = true,
     val provider: AiProviderType = AiProviderType.OpenAI,
     val baseUrl: String = "",
     val apiKey: String = "",
     val model: String = "",
     val cachedModels: List<String> = emptyList(),
+    val thinkingEnabled: Boolean = false,
     val smartPurifyEnabled: Boolean = true,
     val asrRefineAutoEnabled: Boolean = false,
     val multiRoleEnabled: Boolean = false,
@@ -73,10 +75,15 @@ data class AiConfig(
     val requiresApiKey: Boolean
         get() = !isLocalEndpoint
 
-    val isConfigured: Boolean
+    /** True when endpoint, model, and required API key are filled in, regardless of [enabled]. */
+    val hasValidConnection: Boolean
         get() = effectiveBaseUrl.isNotEmpty() &&
             effectiveModel.isNotEmpty() &&
             (!requiresApiKey || apiKey.trim().isNotEmpty())
+
+    /** True when AI is globally enabled and connection credentials are complete. */
+    val isConfigured: Boolean
+        get() = enabled && hasValidConnection
 
     fun withProvider(next: AiProviderType): AiConfig {
         if (next == provider) return this

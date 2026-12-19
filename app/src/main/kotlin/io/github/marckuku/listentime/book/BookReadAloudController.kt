@@ -863,29 +863,38 @@ class BookReadAloudController(
     }
 
     /** Leave the current player alone until the saved chapter can be located. */
+    private var pendingHistoryTrackId: String? = null
+
     fun resumeHistory(record: ListenRecord) {
+        if (historyJob?.isActive == true && pendingHistoryTrackId == record.trackId) return
         historyJob?.cancel()
         if (active && !state.value.chapterFinished && record.trackId == "tts:$bookKey:$activeChapterIndex") {
+            pendingHistoryTrackId = null
             resume()
             return
         }
+        pendingHistoryTrackId = record.trackId
         historyJob = mainScope.launch {
-            val saved = record.item?.let { runCatching { Json.decodeFromString<NarrationBookmark>(it) }.getOrNull() }
-            val book = saved?.book?.let { snapshot ->
-                bookManager.shelf.value.firstOrNull { it.bookUrl == snapshot.bookUrl } ?: snapshot
+            try {
+                val saved = record.item?.let { runCatching { Json.decodeFromString<NarrationBookmark>(it) }.getOrNull() }
+                val book = saved?.book?.let { snapshot ->
+                    bookManager.shelf.value.firstOrNull { it.bookUrl == snapshot.bookUrl } ?: snapshot
+                }
+                val chapters = book?.let { bookManager.loadChapters(it).getOrNull() }.orEmpty()
+                if (!isActive) return@launch
+                val index = saved?.locate(chapters, record.trackTitle) ?: -1
+                if (saved == null || book == null || index < 0) {
+                    Toast.makeText(appContext, R.string.book_reader_load_failed, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                historyJob = null
+                openSession(book, chapters)
+                _state.value = ReadAloudState(bookUrl = book.bookUrl, bookName = book.name, totalChapters = chapters.size,
+                    engineType = resolvedEngineType(), engineLabel = resolvedEngineLabel())
+                loadAndSpeakChapter(index, saved.offset(record.positionMs, record.durationMs))
+            } finally {
+                if (pendingHistoryTrackId == record.trackId) pendingHistoryTrackId = null
             }
-            val chapters = book?.let { bookManager.loadChapters(it).getOrNull() }.orEmpty()
-            if (!isActive) return@launch
-            val index = saved?.locate(chapters, record.trackTitle) ?: -1
-            if (saved == null || book == null || index < 0) {
-                Toast.makeText(appContext, R.string.book_reader_load_failed, Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            historyJob = null
-            openSession(book, chapters)
-            _state.value = ReadAloudState(bookUrl = book.bookUrl, bookName = book.name, totalChapters = chapters.size,
-                engineType = resolvedEngineType(), engineLabel = resolvedEngineLabel())
-            loadAndSpeakChapter(index, saved.offset(record.positionMs, record.durationMs))
         }
     }
 

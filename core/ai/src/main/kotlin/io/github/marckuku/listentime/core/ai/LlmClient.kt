@@ -23,6 +23,7 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -114,8 +115,19 @@ class OpenAiCompatClient(
         }
     }
 
+    private enum class OpenAiThinkingSuppression {
+        Both,
+        ReasoningEffortNone,
+        EnableThinkingFalse,
+        ReasoningEffortLow,
+        Omit,
+    }
+
+    private val openAiThinkingCache = ConcurrentHashMap<String, OpenAiThinkingSuppression>()
+    private val anthropicThinkingOmitCache = ConcurrentHashMap<String, Boolean>()
+
     override suspend fun testConnection(configOverride: AiConfig?): Result<Long> = withContext(Dispatchers.IO) {
-        val cfg = configOverride ?: settings.config.value
+        val cfg = (configOverride ?: settings.config.value).copy(enabled = true)
         val started = System.nanoTime()
         // Omit temperature and avoid tiny max_tokens caps on OpenAI so reasoning/thinking models succeed cleanly.
         val result = chat(
@@ -134,6 +146,41 @@ class OpenAiCompatClient(
     // OpenAI Chat Completions protocol
     // -------------------------------------------------------------------------
 
+    private fun endpointCacheKey(cfg: AiConfig): String = "${cfg.effectiveBaseUrl}|${cfg.effectiveModel}"
+
+    private fun nextOpenAiThinkingMode(
+        current: OpenAiThinkingSuppression,
+        errorMessageLower: String,
+    ): OpenAiThinkingSuppression? {
+        if (current == OpenAiThinkingSuppression.Omit) return null
+        val mentionsEnableThinking = "enable_thinking" in errorMessageLower
+        val mentionsReasoningEffort = "reasoning_effort" in errorMessageLower || "reasoning" in errorMessageLower
+        return when (current) {
+            OpenAiThinkingSuppression.Both -> when {
+                mentionsEnableThinking && !mentionsReasoningEffort -> OpenAiThinkingSuppression.ReasoningEffortNone
+                mentionsReasoningEffort && !mentionsEnableThinking -> OpenAiThinkingSuppression.EnableThinkingFalse
+                else -> OpenAiThinkingSuppression.ReasoningEffortNone
+            }
+            OpenAiThinkingSuppression.ReasoningEffortNone -> when {
+                mentionsReasoningEffort && "none" in errorMessageLower -> OpenAiThinkingSuppression.ReasoningEffortLow
+                else -> OpenAiThinkingSuppression.EnableThinkingFalse
+            }
+            OpenAiThinkingSuppression.EnableThinkingFalse -> OpenAiThinkingSuppression.Omit
+            OpenAiThinkingSuppression.ReasoningEffortLow -> OpenAiThinkingSuppression.Omit
+            OpenAiThinkingSuppression.Omit -> null
+        }
+    }
+
+    private fun isThinkingParamError(msgLower: String): Boolean =
+        "thinking" in msgLower ||
+            "reasoning_effort" in msgLower ||
+            "reasoning" in msgLower ||
+            "unrecognized" in msgLower ||
+            "unknown" in msgLower ||
+            "extra_forbidden" in msgLower ||
+            "additional properties" in msgLower ||
+            "not allowed" in msgLower
+
     private fun executeOpenAiChatWithFallback(
         cfg: AiConfig,
         messages: List<LlmMessage>,
@@ -141,45 +188,87 @@ class OpenAiCompatClient(
         maxTokens: Int?,
         temperature: Double?,
     ): Result<String> {
-        val hasImages = messages.any { it.imageUrls.isNotEmpty() }
-        val first = executeOpenAiChat(cfg, messages, jsonMode, maxTokens, useMaxCompletionTokens = false, temperature = temperature)
-        if (first.isSuccess) return first
-        val rawErr = first.exceptionOrNull()
-        val httpErr = rawErr as? HttpStatusException
-
-        // Vision requests can time out on slow gateways or be rejected by non-vision / size-limited endpoints;
-        // retry with text-only if the user prompt still carries text.
-        if (hasImages && shouldFallbackFromImages(rawErr) && messages.any { it.role != "system" && it.content.isNotBlank() }) {
-            val msg = httpErr?.message.orEmpty().lowercase()
-            val wantsMaxCompletion = "max_completion_tokens" in msg
-            val rejectsTemp = "temperature" in msg
-            val textOnly = messages.map { it.copy(imageUrls = emptyList()) }
-            return executeOpenAiChat(
-                cfg = cfg,
-                messages = textOnly,
-                jsonMode = if (httpErr != null && (httpErr.code == 400 || httpErr.code == 422)) false else jsonMode,
-                maxTokens = maxTokens,
-                useMaxCompletionTokens = wantsMaxCompletion,
-                temperature = if (rejectsTemp) null else temperature,
-            )
+        val cacheKey = endpointCacheKey(cfg)
+        var thinkingMode = if (cfg.thinkingEnabled) {
+            OpenAiThinkingSuppression.Omit
+        } else {
+            openAiThinkingCache[cacheKey] ?: OpenAiThinkingSuppression.Both
         }
+        var currentMessages = messages
+        var currentJsonMode = jsonMode
+        var useMaxCompletionTokens = false
+        var currentTemp = temperature
+        var strippedImages = false
 
-        if (httpErr == null || (httpErr.code != 400 && httpErr.code != 422)) return first
+        var lastResult: Result<String>? = null
+        repeat(6) {
+            val res = executeOpenAiChat(
+                cfg = cfg,
+                messages = currentMessages,
+                jsonMode = currentJsonMode,
+                maxTokens = maxTokens,
+                useMaxCompletionTokens = useMaxCompletionTokens,
+                temperature = currentTemp,
+                thinkingSuppression = thinkingMode,
+            )
+            if (res.isSuccess) {
+                if (!cfg.thinkingEnabled) {
+                    openAiThinkingCache[cacheKey] = thinkingMode
+                }
+                return res
+            }
+            lastResult = res
+            val rawErr = res.exceptionOrNull()
+            val httpErr = rawErr as? HttpStatusException
+            val msgLower = httpErr?.message.orEmpty().lowercase()
 
-        val msg = httpErr.message.orEmpty().lowercase()
-        val wantsMaxCompletion = "max_completion_tokens" in msg
-        val rejectsTemp = "temperature" in msg
-        val canRetry = jsonMode || wantsMaxCompletion || (rejectsTemp && temperature != null)
-        if (!canRetry) return first
+            // Vision requests can time out on slow gateways or be rejected by non-vision / size-limited endpoints;
+            // retry with text-only if the user prompt still carries text.
+            if (!strippedImages &&
+                currentMessages.any { it.imageUrls.isNotEmpty() } &&
+                shouldFallbackFromImages(rawErr) &&
+                currentMessages.any { it.role != "system" && it.content.isNotBlank() }
+            ) {
+                strippedImages = true
+                currentMessages = currentMessages.map { it.copy(imageUrls = emptyList()) }
+                if (httpErr != null && (httpErr.code == 400 || httpErr.code == 422)) {
+                    currentJsonMode = false
+                    if ("max_completion_tokens" in msgLower) useMaxCompletionTokens = true
+                    if ("temperature" in msgLower) currentTemp = null
+                }
+                return@repeat
+            }
 
-        return executeOpenAiChat(
-            cfg = cfg,
-            messages = messages,
-            jsonMode = false,
-            maxTokens = maxTokens,
-            useMaxCompletionTokens = wantsMaxCompletion,
-            temperature = if (rejectsTemp) null else temperature,
-        )
+            if (httpErr == null || (httpErr.code != 400 && httpErr.code != 422)) return res
+
+            var mutated = false
+            if (!cfg.thinkingEnabled && thinkingMode != OpenAiThinkingSuppression.Omit && isThinkingParamError(msgLower)) {
+                val nextMode = nextOpenAiThinkingMode(thinkingMode, msgLower)
+                if (nextMode != null) {
+                    thinkingMode = nextMode
+                    mutated = true
+                }
+            }
+            if ("max_completion_tokens" in msgLower && !useMaxCompletionTokens) {
+                useMaxCompletionTokens = true
+                mutated = true
+            }
+            if ("temperature" in msgLower && currentTemp != null) {
+                currentTemp = null
+                mutated = true
+            }
+            if (!mutated && currentJsonMode) {
+                currentJsonMode = false
+                mutated = true
+            }
+            if (!mutated && !cfg.thinkingEnabled && thinkingMode != OpenAiThinkingSuppression.Omit) {
+                // Unknown 400/422 error while thinking suppression is active: drop suppression before giving up.
+                thinkingMode = OpenAiThinkingSuppression.Omit
+                mutated = true
+            }
+            if (!mutated) return res
+        }
+        return lastResult ?: Result.failure(IOException("OpenAI request failed"))
     }
 
     private fun executeOpenAiChat(
@@ -189,6 +278,7 @@ class OpenAiCompatClient(
         maxTokens: Int?,
         useMaxCompletionTokens: Boolean,
         temperature: Double?,
+        thinkingSuppression: OpenAiThinkingSuppression,
     ): Result<String> {
         val url = buildOpenAiEndpoint(cfg.effectiveBaseUrl, "chat/completions")
         val payload = buildJsonObject {
@@ -198,6 +288,22 @@ class OpenAiCompatClient(
             }
             if (maxTokens != null && maxTokens > 0) {
                 put(if (useMaxCompletionTokens) "max_completion_tokens" else "max_tokens", maxTokens)
+            }
+            when (thinkingSuppression) {
+                OpenAiThinkingSuppression.Both -> {
+                    put("reasoning_effort", "none")
+                    put("enable_thinking", false)
+                }
+                OpenAiThinkingSuppression.ReasoningEffortNone -> {
+                    put("reasoning_effort", "none")
+                }
+                OpenAiThinkingSuppression.EnableThinkingFalse -> {
+                    put("enable_thinking", false)
+                }
+                OpenAiThinkingSuppression.ReasoningEffortLow -> {
+                    put("reasoning_effort", "low")
+                }
+                OpenAiThinkingSuppression.Omit -> Unit
             }
             if (jsonMode) {
                 put(
@@ -274,17 +380,35 @@ class OpenAiCompatClient(
         maxTokens: Int?,
         temperature: Double?,
     ): Result<String> {
-        val hasImages = messages.any { it.imageUrls.isNotEmpty() }
-        val first = executeAnthropicChat(cfg, messages, maxTokens, temperature)
-        if (first.isSuccess || !hasImages) return first
-        if (!shouldFallbackFromImages(first.exceptionOrNull())) return first
-        if (messages.none { it.role != "system" && it.content.isNotBlank() }) return first
-        return executeAnthropicChat(
-            cfg = cfg,
-            messages = messages.map { it.copy(imageUrls = emptyList()) },
-            maxTokens = maxTokens,
-            temperature = temperature,
-        )
+        val cacheKey = endpointCacheKey(cfg)
+        var disableThinking = !cfg.thinkingEnabled && anthropicThinkingOmitCache[cacheKey] != true
+        var currentMessages = messages
+        var strippedImages = false
+        var lastResult: Result<String>? = null
+
+        repeat(3) {
+            val res = executeAnthropicChat(cfg, currentMessages, maxTokens, temperature, disableThinking)
+            if (res.isSuccess) return res
+            lastResult = res
+            val err = res.exceptionOrNull()
+            val httpErr = err as? HttpStatusException
+            if (disableThinking && httpErr != null && (httpErr.code == 400 || httpErr.code == 422)) {
+                anthropicThinkingOmitCache[cacheKey] = true
+                disableThinking = false
+                return@repeat
+            }
+            if (!strippedImages &&
+                currentMessages.any { it.imageUrls.isNotEmpty() } &&
+                shouldFallbackFromImages(err) &&
+                currentMessages.any { it.role != "system" && it.content.isNotBlank() }
+            ) {
+                strippedImages = true
+                currentMessages = currentMessages.map { it.copy(imageUrls = emptyList()) }
+                return@repeat
+            }
+            return res
+        }
+        return lastResult ?: Result.failure(IOException("Anthropic request failed"))
     }
 
     private fun shouldFallbackFromImages(err: Throwable?): Boolean = when (err) {
@@ -298,6 +422,7 @@ class OpenAiCompatClient(
         messages: List<LlmMessage>,
         maxTokens: Int?,
         temperature: Double?,
+        disableThinking: Boolean,
     ): Result<String> {
         val url = buildAnthropicEndpoint(cfg.effectiveBaseUrl, "messages")
         val payload = buildAnthropicPayload(
@@ -305,6 +430,7 @@ class OpenAiCompatClient(
             messages = messages,
             maxTokens = maxTokens,
             temperature = temperature,
+            disableThinking = disableThinking,
         )
         val req = Request.Builder()
             .url(url)
@@ -408,6 +534,7 @@ class OpenAiCompatClient(
             messages: List<LlmMessage>,
             maxTokens: Int?,
             temperature: Double?,
+            disableThinking: Boolean = false,
         ): String {
             val systemText = messages
                 .filter { it.role.equals("system", ignoreCase = true) }
@@ -427,6 +554,9 @@ class OpenAiCompatClient(
                 put("max_tokens", (maxTokens ?: DefaultAnthropicMaxTokens).coerceAtLeast(16))
                 if (temperature != null) {
                     put("temperature", temperature.coerceIn(0.0, 1.0))
+                }
+                if (disableThinking) {
+                    put("thinking", buildJsonObject { put("type", "disabled") })
                 }
                 if (systemText.isNotEmpty()) {
                     put("system", systemText)

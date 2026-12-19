@@ -119,12 +119,9 @@ internal fun PurificationSheet(
     var writing by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf<List<ReplaceRule>>(emptyList()) }
     val aiConfig = manager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
-    val canSmartScan = aiConfig?.isConfigured == true &&
-        aiConfig.smartPurifyEnabled &&
-        manager.aiClient != null &&
-        book != null &&
-        chapter != null &&
-        content != null
+    val hasChapterContext = manager.aiClient != null && book != null && chapter != null && content != null
+    val smartScanReason = aiRequirementReason(aiConfig, featureEnabled = aiConfig?.smartPurifyEnabled == true)
+    var promptScanReason by remember { mutableStateOf<AiRequirementReason?>(null) }
     var scanningChapter by remember { mutableStateOf(false) }
     var scanCandidates by remember { mutableStateOf<List<CandidatePurifyRule>?>(null) }
     var scanSelected by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -276,7 +273,8 @@ internal fun PurificationSheet(
         RuleEditor(manager, draft, book, chapter, content, config, message,
             onCancel = ::finishEdit,
             onSave = { rule -> save({ finishEdit() }) { it.merge(listOf(rule)) } },
-            onDelete = { delete = setOf(draft.id) })
+            onDelete = { delete = setOf(draft.id) },
+            onCloseSheet = { editor = null; onDismiss() })
     }
     if (original && content != null) {
         FloatingSheet(onDismiss = { original = false }, scrollable = true) { dismiss ->
@@ -345,7 +343,7 @@ internal fun PurificationSheet(
                 else stringResource(R.string.purify_title),
             onDismiss = if (batch) close else dismiss,
             action = {
-                if (!batch && canSmartScan) {
+                if (!batch && hasChapterContext) {
                     if (scanningChapter) {
                         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -355,10 +353,14 @@ internal fun PurificationSheet(
                             label = stringResource(R.string.ai_purify_scan_action),
                             trailingIcon = XmIcons.Outlined.AutoAwesome,
                             onClick = {
+                                if (smartScanReason != null) {
+                                    promptScanReason = smartScanReason
+                                    return@SettingsPillButton
+                                }
                                 val client = manager.aiClient ?: return@SettingsPillButton
-                                val curBook = book
-                                val curChapter = chapter
-                                val curContent = content
+                                val curBook = book ?: return@SettingsPillButton
+                                val curChapter = chapter ?: return@SettingsPillButton
+                                val curContent = content ?: return@SettingsPillButton
                                 scanningChapter = true
                                 scanError = false
                                 scope.launch {
@@ -663,5 +665,13 @@ internal fun PurificationSheet(
                 }
             }
         }
+    }
+    promptScanReason?.let { reason ->
+        AiRequiredDialog(
+            reason = reason,
+            featureName = stringResource(R.string.ai_purify_scan_action),
+            onDismiss = { promptScanReason = null },
+            onBeforeNavigate = onDismiss,
+        )
     }
 }
