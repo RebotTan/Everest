@@ -35,9 +35,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -283,14 +285,28 @@ internal fun FloatingSheet(
     content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    var dismissing by remember { mutableStateOf(false) }
+    val dismissOnce: () -> Unit = {
+        if (!dismissing) {
+            dismissing = true
+            latestDismiss()
+        }
+    }
     val dismissWithAnimation: () -> Unit = {
-        scope.launch {
-            sheetState.hide()
-            onDismiss()
+        if (!dismissing) {
+            dismissing = true
+            scope.launch {
+                try {
+                    sheetState.hide()
+                } finally {
+                    latestDismiss()
+                }
+            }
         }
     }
     XmSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissOnce,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets.safeDrawing },

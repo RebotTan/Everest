@@ -93,6 +93,44 @@ class AlbumGlossaryStore(private val file: File) {
         return changed
     }
 
+    /** Merges AI-extracted glossary entries (names, aliases, pronouns) without overwriting user-picked pronouns. */
+    fun mergeExtractedEntries(albumId: String, albumTitle: String, incoming: List<GlossaryEntry>): Int {
+        if (incoming.isEmpty()) return 0
+        var changed = 0
+        updateAlbum(albumId, albumTitle) { existing ->
+            val byTerm = existing.associateBy { it.term }.toMutableMap()
+            for (item in incoming) {
+                val term = item.term.trim()
+                if (term.isEmpty()) continue
+                val cleanAliases = item.aliases.map { it.trim() }.filter { it.isNotEmpty() && it != term }.distinct()
+                val previous = byTerm[term]
+                if (previous == null) {
+                    byTerm[term] = GlossaryEntry(
+                        term = term,
+                        aliases = cleanAliases,
+                        pronoun = item.pronoun,
+                        protagonist = item.protagonist,
+                    )
+                    changed += 1
+                } else {
+                    val mergedAliases = (previous.aliases + cleanAliases).distinct()
+                    val nextPronoun = if (previous.pronoun != GlossaryPronoun.None) previous.pronoun else item.pronoun
+                    val nextProtagonist = previous.protagonist || item.protagonist
+                    if (mergedAliases != previous.aliases || nextPronoun != previous.pronoun || nextProtagonist != previous.protagonist) {
+                        byTerm[term] = previous.copy(
+                            aliases = mergedAliases,
+                            pronoun = nextPronoun,
+                            protagonist = nextProtagonist,
+                        )
+                        changed += 1
+                    }
+                }
+            }
+            byTerm.values.toList()
+        }
+        return changed
+    }
+
     fun setStrict(albumId: String, albumTitle: String, term: String, strict: Boolean) {
         updateAlbum(albumId, albumTitle) { existing ->
             existing.map { if (it.term == term) it.copy(strict = strict) else it }
@@ -111,9 +149,16 @@ class AlbumGlossaryStore(private val file: File) {
         term: String,
         strict: Boolean,
         pronoun: GlossaryPronoun,
+        protagonist: Boolean = false,
     ) {
         updateAlbum(albumId, albumTitle) { existing ->
-            existing.map { if (it.term == term) it.copy(strict = strict, pronoun = pronoun) else it }
+            existing.map {
+                if (it.term == term) {
+                    it.copy(strict = strict, pronoun = pronoun, protagonist = protagonist)
+                } else {
+                    it
+                }
+            }
         }
     }
 

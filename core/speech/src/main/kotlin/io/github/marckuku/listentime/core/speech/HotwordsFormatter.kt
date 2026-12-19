@@ -23,8 +23,13 @@ internal class HotwordsFormatter(
             val term = entry.term.trim()
             if (term.length !in MinTermLength..MaxTermLength) continue
             val existing = deduped[term]
-            if (existing == null || (entry.strict && !existing.strict)) {
+            if (existing == null) {
                 deduped[term] = entry.copy(term = term)
+            } else if ((entry.strict && !existing.strict) || (entry.protagonist && !existing.protagonist)) {
+                deduped[term] = existing.copy(
+                    strict = existing.strict || entry.strict,
+                    protagonist = existing.protagonist || entry.protagonist,
+                )
             }
         }
         if (deduped.isEmpty()) return ""
@@ -39,7 +44,11 @@ internal class HotwordsFormatter(
             val tokens = tokenize(entry.term) ?: continue
             if (tokens.isEmpty() || !tokens.first().startsWith(WordStart)) continue
             if (tokens.any { !isSafeToken(it) }) continue
-            val boost = if (entry.term.length >= 3 || entry.strict) StrongBoost else GentleBoost
+            val boost = when {
+                entry.protagonist -> ProtagonistBoost
+                entry.term.length >= 3 || entry.strict -> StrongBoost
+                else -> GentleBoost
+            }
             lines += "${tokens.joinToString(" ")} $boost"
         }
         return lines.joinToString("/")
@@ -108,6 +117,7 @@ internal class HotwordsFormatter(
     }
 
     private fun priorityOf(entry: GlossaryEntry): Int = when {
+        entry.protagonist -> 3
         entry.term.length >= 3 -> 2
         entry.strict -> 1
         else -> 0
@@ -130,6 +140,7 @@ internal class HotwordsFormatter(
         private const val MaxHotwords = 100
         private const val GentleBoost = ":1.5"
         private const val StrongBoost = ":2.0"
+        private const val ProtagonistBoost = ":2.8"
 
         fun fromTokensFile(file: File): HotwordsFormatter {
             val vocab = HashSet<String>(6000)

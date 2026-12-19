@@ -178,12 +178,19 @@ internal fun PlayerSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
     fun closeThen(next: () -> Unit = {}) {
+        if (closing) return
+        closing = true
         scope.launch {
-            sheet.hide()
-            if (!sheet.isVisible) {
-                onDismiss()
-                next()
+            try {
+                sheet.hide()
+                if (!sheet.isVisible) {
+                    onDismiss()
+                    next()
+                }
+            } finally {
+                if (sheet.isVisible) closing = false
             }
         }
     }
@@ -219,6 +226,7 @@ internal fun PlayerSheet(
         var showTranscriptSettings by remember(episode?.album?.id, episode?.track?.id) { mutableStateOf(false) }
         var hasOfficialTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
         var preferGeneratedTranscript by remember(episode?.track?.id) { mutableStateOf(false) }
+    var preferRefinedTranscript by remember(episode?.track?.id) { mutableStateOf(true) }
         fun startEpisodeTranscription(target: PlaybackSelection, resetExisting: Boolean = false) {
             transcriptCoordinator?.startManual(
                 albumId = target.album.id,
@@ -299,15 +307,30 @@ internal fun PlayerSheet(
                                         albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
                                         trackId = episode.track.id,
                                         positionMs = state.positionMs,
+                                        isPlaying = state.wantsToPlay && state.phase != PlaybackPhase.Ended,
                                         transcript = transcript,
                                         speech = speech,
                                         preferGenerated = preferGeneratedTranscript,
+                                        preferRefined = preferRefinedTranscript,
+                                        onPreferRefined = { preferRefinedTranscript = it },
                                         fetchOfficial = { id, force ->
                                             transcriptCoordinator?.officialManuscript(id, forceRefresh = force)
                                                 ?: transcript.manuscript(id)
                                         },
                                         onOfficialLoaded = { hasOfficialTranscript = it },
                                         onRequestTranscribe = { startEpisodeTranscription(episode) },
+                                        onRequestRefine = {
+                                            preferGeneratedTranscript = true
+                                            preferRefinedTranscript = true
+                                            speech?.refineEpisode(
+                                                albumId = episode.album.id,
+                                                albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
+                                                trackId = episode.track.id,
+                                                episodeTitle = episode.track.title,
+                                                albumIntro = episode.album.intro,
+                                                resetExisting = false,
+                                            )
+                                        },
                                         onSeek = { targetMs -> playback.seekTo(targetMs) },
                                         modifier = Modifier.fillMaxSize(),
                                     )
@@ -347,12 +370,36 @@ internal fun PlayerSheet(
                                         volumeHighlighted = muted || volume != 1f,
                                         muted = muted,
                                         playback = playback,
-                                        onOpenQueue = { showQueue = true },
-                                        onOpenSpeed = { showSpeed = true },
-                                        onOpenSleep = { showSleep = true },
-                                        onOpenBookmarks = { showBookmarks = playback.bookmarkEpisode() },
-                                        onOpenVolume = { showVolume = true },
-                                        onMore = { showActions = true },
+                                        onOpenQueue = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showQueue = true
+                                            }
+                                        },
+                                        onOpenSpeed = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showSpeed = true
+                                            }
+                                        },
+                                        onOpenSleep = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showSleep = true
+                                            }
+                                        },
+                                        onOpenBookmarks = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showBookmarks = playback.bookmarkEpisode()
+                                            }
+                                        },
+                                        onOpenVolume = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showVolume = true
+                                            }
+                                        },
+                                        onMore = {
+                                            if (!showQueue && !showSpeed && !showSleep && !showVolume && !showActions && showBookmarks == null && !showTranscriptSettings) {
+                                                showActions = true
+                                            }
+                                        },
                                         download = EpisodeDownload(
                                             task = episodeDownload,
                                             onDownload = { downloadEpisode(episode) },
@@ -429,10 +476,13 @@ internal fun PlayerSheet(
             PlayerTranscriptSettingsSheet(
                 albumId = episode.album.id,
                 albumTitle = episode.album.title.ifBlank { episode.track.albumTitle },
+                episodeTitle = episode.track.title,
+                albumIntro = episode.album.intro,
                 trackId = episode.track.id,
                 hasOfficialTranscript = hasOfficialTranscript,
                 preferGenerated = preferGeneratedTranscript,
                 onPreferGenerated = { preferGeneratedTranscript = it },
+                onPreferRefined = { preferRefinedTranscript = it },
                 speech = speech,
                 onTranscribe = { startEpisodeTranscription(episode, resetExisting = true) },
                 onDismiss = { showTranscriptSettings = false },

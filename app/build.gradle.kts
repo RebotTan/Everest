@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.marckuku.listentime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.2.6"
+        versionCode = 19
+        versionName = "0.3.0"
     }
 
     androidResources {
@@ -88,6 +88,7 @@ dependencies {
     implementation(project(":core:media"))
     implementation(project(":core:download"))
     implementation(project(":core:plugin"))
+    implementation(project(":core:ai"))
     implementation(project(":core:speech"))
     implementation(project(":core:book"))
     implementation(libs.androidx.media3.exoplayer)

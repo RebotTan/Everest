@@ -108,10 +108,10 @@ fun XmSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .windowInsetsPadding(
-                                contentWindowInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                                contentWindowInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical),
                             )
                             .padding(horizontal = 8.dp)
-                            .padding(bottom = 10.dp),
+                            .padding(top = 8.dp, bottom = 10.dp),
                         shape = FloatingSheetShape,
                         color = containerColor,
                         contentColor = contentColor,

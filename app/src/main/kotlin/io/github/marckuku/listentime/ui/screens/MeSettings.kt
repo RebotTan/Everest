@@ -64,12 +64,14 @@ internal fun SettingsGroups(
     bookSummary: String?,
     appearanceSummary: String?,
     downloadsSummary: String?,
+    aiSummary: String? = null,
     versionEndLabel: String?,
     language: AppLanguage,
     preference: ContentModules,
     onPreference: (ContentModules) -> Unit,
     onLanguage: () -> Unit,
     onDownloads: () -> Unit,
+    onAiSettings: () -> Unit = {},
     onListen: () -> Unit,
     onMusic: () -> Unit,
     onBook: () -> Unit,
@@ -197,6 +199,17 @@ internal fun SettingsGroups(
                     supporting = downloadsSummary,
                     showChevron = true,
                     onClick = onDownloads,
+                )
+            }
+            item { shape ->
+                SplicedSettingsRow(
+                    shape = shape,
+                    title = stringResource(R.string.settings_ai_service),
+                    icon = XmIcons.Outlined.AutoAwesome,
+                    tone = SettingsTone.Book,
+                    supporting = aiSummary,
+                    showChevron = true,
+                    onClick = onAiSettings,
                 )
             }
         }

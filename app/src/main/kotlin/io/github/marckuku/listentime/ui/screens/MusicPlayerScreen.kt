@@ -223,12 +223,19 @@ internal fun MusicPlayerSheet(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
     fun closeThen(next: () -> Unit = {}) {
+        if (closing) return
+        closing = true
         scope.launch {
-            sheet.hide()
-            if (!sheet.isVisible) {
-                onDismiss()
-                next()
+            try {
+                sheet.hide()
+                if (!sheet.isVisible) {
+                    onDismiss()
+                    next()
+                }
+            } finally {
+                if (sheet.isVisible) closing = false
             }
         }
     }
@@ -357,12 +364,12 @@ internal fun MusicPlayerSheet(
                                         else ->
                                             stringResource(R.string.music_source_value, catalogName)
                                     },
-                                    onOpenSource = { showSource = true },
+                                    onOpenSource = { if (!showQueue && !showQuality && !showSleep && !showSpeed && !showSource && !showSearch) showSource = true },
                                     onOpenArtist = openArtist,
                                     onOpenAlbum = openAlbum,
-                                    onOpenQueue = { showQueue = true },
-                                    onOpenQuality = { showQuality = true },
-                                    onOpenSleep = { showSleep = true },
+                                    onOpenQueue = { if (!showQueue && !showQuality && !showSleep && !showSpeed && !showSource && !showSearch) showQueue = true },
+                                    onOpenQuality = { if (!showQueue && !showQuality && !showSleep && !showSpeed && !showSource && !showSearch) showQuality = true },
+                                    onOpenSleep = { if (!showQueue && !showQuality && !showSleep && !showSpeed && !showSource && !showSearch) showSleep = true },
                                     sleepActive = sleep.active,
                                     onOpenComments = if (MusicPage.Comments in pages) {
                                         { openPage(MusicPage.Comments) }

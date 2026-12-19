@@ -7,6 +7,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -228,63 +238,112 @@ internal fun BookTtsManagerSheet(
     var showAddSheet by remember { mutableStateOf(false) }
     var showOverflow by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var onHttpTab by remember { mutableStateOf(true) }
+    var showCastManager by rememberSaveable { mutableStateOf(false) }
+    var rememberedSheetTab by rememberSaveable { mutableIntStateOf(-1) }
+    val motion = MaterialTheme.motionScheme
+    val animated = rememberAnimationsEnabled()
 
     FloatingSheet(
         onDismiss = onDismiss,
-        verticalSpacing = 12.dp,
+        verticalSpacing = 0.dp,
     ) { dismiss ->
-        FloatingSheetHeader(
-            title = stringResource(R.string.book_tts_settings_title),
-            onDismiss = dismiss,
-            action = {
-                IconButton(onClick = { showAddSheet = true }) {
-                    Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
-                }
-                if (httpSources.isNotEmpty()) {
-                    Box {
-                        IconButton(onClick = { showOverflow = true }) {
-                            Icon(XmIcons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.book_tts_http_more))
-                        }
-                        XmMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-                            XmMenuItem(
-                                text = stringResource(R.string.book_tts_http_export_all),
-                                icon = XmIcons.Outlined.ContentPaste,
-                                index = 0,
-                                count = 2,
-                                onClick = {
-                                    showOverflow = false
-                                    val json = bookManager.httpTtsStore.exportJson(httpSources)
-                                    val cm = context.getSystemService(ClipboardManager::class.java)
-                                    cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", json))
-                                    scope.launch {
-                                        snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
-                                    }
-                                },
-                            )
-                            XmMenuItem(
-                                text = stringResource(R.string.book_tts_http_clear_all),
-                                icon = XmIcons.Outlined.Delete,
-                                index = 1,
-                                count = 2,
-                                onClick = {
-                                    showOverflow = false
-                                    showClearConfirm = true
-                                },
-                            )
-                        }
-                    }
+        AnimatedContent(
+            targetState = showCastManager,
+            modifier = Modifier.fillMaxWidth(),
+            transitionSpec = {
+                if (!animated) {
+                    (EnterTransition.None togetherWith ExitTransition.None) using
+                        SizeTransform(clip = true) { _, _ -> snap() }
+                } else {
+                    val forward = targetState
+                    val enter = slideInHorizontally(motion.defaultSpatialSpec()) { width ->
+                        if (forward) width / 3 else -width / 4
+                    } + fadeIn(motion.defaultEffectsSpec())
+                    val exit = slideOutHorizontally(motion.defaultSpatialSpec()) { width ->
+                        if (forward) -width / 4 else width / 3
+                    } + fadeOut(motion.fastEffectsSpec())
+                    (enter togetherWith exit) using
+                        SizeTransform(clip = true) { _, _ -> motion.defaultSpatialSpec() }
                 }
             },
-        )
+            label = "bookTtsManagerSheetView",
+        ) { inCastManager ->
+            if (inCastManager) {
+                BookCastManagerSheetView(
+                    bookManager = bookManager,
+                    readAloud = readAloud,
+                    onBack = { showCastManager = false },
+                    onDismiss = dismiss,
+                )
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FloatingSheetHeader(
+                        title = stringResource(R.string.book_tts_settings_title),
+                        onDismiss = dismiss,
+                        action = {
+                            if (onHttpTab) {
+                                IconButton(onClick = { showAddSheet = true }) {
+                                    Icon(XmIcons.Outlined.Add, contentDescription = stringResource(R.string.book_tts_http_add))
+                                }
+                                if (httpSources.isNotEmpty()) {
+                                    Box {
+                                        IconButton(onClick = { showOverflow = true }) {
+                                            Icon(XmIcons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.book_tts_http_more))
+                                        }
+                                        XmMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
+                                            XmMenuItem(
+                                                text = stringResource(R.string.book_tts_http_export_all),
+                                                icon = XmIcons.Outlined.ContentPaste,
+                                                index = 0,
+                                                count = 2,
+                                                onClick = {
+                                                    showOverflow = false
+                                                    val json = bookManager.httpTtsStore.exportJson(httpSources)
+                                                    val cm = context.getSystemService(ClipboardManager::class.java)
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("httpTTS", json))
+                                                    scope.launch {
+                                                        snackbar?.showSnackbar(resources.getString(R.string.book_tts_export_copied))
+                                                    }
+                                                },
+                                            )
+                                            XmMenuItem(
+                                                text = stringResource(R.string.book_tts_http_clear_all),
+                                                icon = XmIcons.Outlined.Delete,
+                                                index = 1,
+                                                count = 2,
+                                                onClick = {
+                                                    showOverflow = false
+                                                    showClearConfirm = true
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
 
-        BookTtsManagerBody(
-            bookManager = bookManager,
-            readAloud = readAloud,
-            showAddSheet = showAddSheet,
-            onDismissAddSheet = { showAddSheet = false },
-            onRequestAddSheet = { showAddSheet = true },
-            inSheet = true,
-        )
+                    BookTtsManagerBody(
+                        bookManager = bookManager,
+                        readAloud = readAloud,
+                        showAddSheet = showAddSheet,
+                        onDismissAddSheet = { showAddSheet = false },
+                        onRequestAddSheet = { showAddSheet = true },
+                        inSheet = true,
+                        initialSheetTabOverride = rememberedSheetTab.takeIf { it >= 0 },
+                        onSheetTabChanged = { tab ->
+                            rememberedSheetTab = tab
+                            onHttpTab = tab == 0
+                        },
+                        onOpenCastManager = { showCastManager = true },
+                    )
+                }
+            }
+        }
     }
 
     if (showClearConfirm) {
@@ -313,9 +372,15 @@ private fun BookTtsManagerBody(
     inSheet: Boolean,
     batch: BatchSelection<Long>? = null,
     search: MutableState<String>? = null,
+    initialSheetTabOverride: Int? = null,
+    onSheetTabChanged: ((Int) -> Unit)? = null,
+    onOpenCastManager: (() -> Unit)? = null,
 ) {
     val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
     val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
+    val aiConfig = bookManager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
+    val multiRoleActive = aiConfig?.isConfigured == true && aiConfig.multiRoleEnabled
+    val showMultiRoleTab = inSheet
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = LocalAppSnackbar.current
@@ -326,9 +391,24 @@ private fun BookTtsManagerBody(
     val animated = rememberAnimationsEnabled()
     val tabMotion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
+    fun disableMultiRole() {
+        bookManager.aiSettings?.update { it.copy(multiRoleEnabled = false) }
+        readAloud.refreshMultiRoleBindings(requeue = true)
+    }
+
+    val pageCount = if (showMultiRoleTab) 3 else 2
+    val defaultInitialTab = when {
+        showMultiRoleTab && multiRoleActive -> 2
+        settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty() -> 0
+        else -> 1
+    }
+    val initialTab = (initialSheetTabOverride ?: defaultInitialTab).coerceIn(0, pageCount - 1)
     val sheetPager = rememberPagerState(
-        initialPage = if (settings.ttsEngineType == TtsEngineType.Http && httpSources.isNotEmpty()) 0 else 1,
-    ) { 2 }
+        initialPage = initialTab,
+    ) { pageCount }
+    LaunchedEffect(sheetPager.currentPage, onSheetTabChanged) {
+        onSheetTabChanged?.invoke(sheetPager.currentPage)
+    }
     val httpListState = rememberLazyListState()
 
     var systemEngines by remember { mutableStateOf<List<SystemTtsEngineInfo>>(emptyList()) }
@@ -441,6 +521,7 @@ private fun BookTtsManagerBody(
     val showHttpSearch = httpSources.size >= 6
 
     val systemGroupContent: @Composable () -> Unit = {
+        val systemSelected = !multiRoleActive && isSystemActive
         Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -450,10 +531,16 @@ private fun BookTtsManagerBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .quietClickable {
-                            bookManager.updateReaderSettings { it.copy(ttsEngineType = TtsEngineType.System) }
-                            readAloud.applySettingsChanged(requeueAudio = true)
-                        }
+                        .then(
+                            if (!multiRoleActive) {
+                                Modifier.quietClickable {
+                                    bookManager.updateReaderSettings { it.copy(ttsEngineType = TtsEngineType.System) }
+                                    readAloud.applySettingsChanged(requeueAudio = true)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .heightIn(min = 58.dp)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -465,8 +552,8 @@ private fun BookTtsManagerBody(
                             text = stringResource(R.string.book_tts_engine_system),
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
-                            fontWeight = if (isSystemActive) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSystemActive) colors.primary else colors.onSurface,
+                            fontWeight = if (systemSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (systemSelected) colors.primary else colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -505,7 +592,9 @@ private fun BookTtsManagerBody(
                             },
                         )
                     }
-                    SettingsRadioDot(selected = isSystemActive)
+                    if (!multiRoleActive) {
+                        SettingsRadioDot(selected = systemSelected)
+                    }
                 }
             }
 
@@ -578,15 +667,20 @@ private fun BookTtsManagerBody(
         ) {
             SlidingPagerTabs(
                 pager = sheetPager,
-                labels = listOf(
-                    if (httpSources.isNotEmpty()) stringResource(R.string.book_tts_http_section_count, httpSources.size)
-                    else stringResource(R.string.narration_network_voice),
-                    stringResource(R.string.book_tts_engine_system),
-                ),
+                labels = buildList {
+                    add(
+                        if (httpSources.isNotEmpty()) stringResource(R.string.book_tts_http_section_count, httpSources.size)
+                        else stringResource(R.string.narration_network_voice),
+                    )
+                    add(stringResource(R.string.book_tts_engine_system))
+                    if (showMultiRoleTab) {
+                        add(stringResource(R.string.ai_multi_role_badge))
+                    }
+                },
             )
-            // Both engines share one viewport. A lazy page entering or leaving composition must
+            // All tabs share one viewport. A lazy page entering or leaving composition must
             // not change the sheet anchor. The parent still constrains height above the keyboard.
-            val viewport = if (httpSources.size >= 5) 440.dp else 320.dp
+            val viewport = if (showMultiRoleTab || httpSources.size >= 5) 460.dp else 320.dp
             SettlingPager(
                 state = sheetPager,
                 modifier = Modifier.fillMaxWidth().height(viewport),
@@ -594,6 +688,12 @@ private fun BookTtsManagerBody(
             ) { page ->
                 if (page == 0) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        if (multiRoleActive) {
+                            MultiRoleActiveBanner(
+                                onSwitchToSingle = ::disableMultiRole,
+                                modifier = Modifier.padding(bottom = 10.dp),
+                            )
+                        }
                         if (showHttpSearch) {
                             XmTextField(
                                 value = httpSearchQuery,
@@ -634,7 +734,7 @@ private fun BookTtsManagerBody(
                                     items = filteredHttpSources,
                                     key = { _, item -> item.id },
                                 ) { index, source ->
-                                    val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
+                                    val selected = !multiRoleActive && settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
                                     val key = "http:${source.id}"
                                     val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
                                         source.activeSpeaker()?.speakerName
@@ -645,10 +745,17 @@ private fun BookTtsManagerBody(
                                         shape = splicedItemShape(index, filteredHttpSources.size),
                                         cardBg = cardBg,
                                         selected = selected,
+                                        selectionEnabled = !multiRoleActive,
                                         testing = testingKey == key,
                                         testingBusy = testingKey != null,
                                         onSelect = {
-                                            if (selected && source.hasSpeakers()) {
+                                            if (multiRoleActive) {
+                                                if (source.hasSpeakers()) {
+                                                    pickingSpeakerSource = source
+                                                } else if (source.hasLoginConfig()) {
+                                                    configuringSource = source
+                                                }
+                                            } else if (selected && source.hasSpeakers()) {
                                                 pickingSpeakerSource = source
                                             } else if (selected && source.hasLoginConfig()) {
                                                 configuringSource = source
@@ -692,14 +799,24 @@ private fun BookTtsManagerBody(
                             }
                         }
                     }
-                } else {
+                } else if (page == 1) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        if (multiRoleActive) {
+                            MultiRoleActiveBanner(onSwitchToSingle = ::disableMultiRole)
+                        }
                         systemGroupContent()
                     }
+                } else {
+                    MultiRoleSheetTabContent(
+                        bookManager = bookManager,
+                        readAloud = readAloud,
+                        onOpenCastManager = onOpenCastManager ?: {},
+                    )
                 }
             }
         }
@@ -715,6 +832,12 @@ private fun BookTtsManagerBody(
                 bottom = dockHeight + if (batch?.active == true) SelectionToolbarSpace else 24.dp,
             ),
         ) {
+            if (multiRoleActive && batch?.active != true) item(key = "multi_role_banner") {
+                MultiRoleActiveBanner(
+                    onSwitchToSingle = ::disableMultiRole,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+            }
             if (batch?.active != true) item(key = "sys_header") {
                 Text(
                     text = stringResource(R.string.book_tts_engine_system),
@@ -789,7 +912,7 @@ private fun BookTtsManagerBody(
                         }
                         return@itemsIndexed
                     }
-                    val selected = settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
+                    val selected = !multiRoleActive && settings.ttsEngineType == TtsEngineType.Http && activeHttpId == source.id
                     val key = "http:${source.id}"
                     val activeSpeakerName = remember(source.id, source.speakers, speakerRevision) {
                         source.activeSpeaker()?.speakerName
@@ -800,10 +923,17 @@ private fun BookTtsManagerBody(
                         shape = splicedItemShape(index, filteredHttpSources.size),
                         cardBg = cardBg,
                         selected = selected,
+                        selectionEnabled = !multiRoleActive,
                         testing = testingKey == key,
                         testingBusy = testingKey != null,
                         onSelect = {
-                            if (selected && source.hasSpeakers()) {
+                            if (multiRoleActive) {
+                                if (source.hasSpeakers()) {
+                                    pickingSpeakerSource = source
+                                } else if (source.hasLoginConfig()) {
+                                    configuringSource = source
+                                }
+                            } else if (selected && source.hasSpeakers()) {
                                 pickingSpeakerSource = source
                             } else if (selected && source.hasLoginConfig()) {
                                 configuringSource = source
@@ -886,12 +1016,16 @@ private fun BookTtsManagerBody(
             onSelect = { pkg ->
                 bookManager.updateReaderSettings {
                     it.copy(
-                        ttsEngineType = TtsEngineType.System,
+                        ttsEngineType = if (multiRoleActive) it.ttsEngineType else TtsEngineType.System,
                         ttsSystemEnginePkg = pkg,
                         ttsSystemVoiceName = "",
                     )
                 }
-                readAloud.applySettingsChanged(requeueAudio = true)
+                if (multiRoleActive) {
+                    readAloud.refreshMultiRoleBindings(requeue = true)
+                } else {
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                }
             },
             onDismiss = { showEnginePicker = false },
         )
@@ -904,9 +1038,16 @@ private fun BookTtsManagerBody(
             selectedVoiceName = settings.ttsSystemVoiceName,
             onSelect = { name ->
                 bookManager.updateReaderSettings {
-                    it.copy(ttsEngineType = TtsEngineType.System, ttsSystemVoiceName = name)
+                    it.copy(
+                        ttsEngineType = if (multiRoleActive) it.ttsEngineType else TtsEngineType.System,
+                        ttsSystemVoiceName = name,
+                    )
                 }
-                readAloud.applySettingsChanged(requeueAudio = true)
+                if (multiRoleActive) {
+                    readAloud.refreshMultiRoleBindings(requeue = true)
+                } else {
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                }
                 showVoicePicker = false
             },
             onDismiss = { showVoicePicker = false },
@@ -929,10 +1070,14 @@ private fun BookTtsManagerBody(
             onSelectSpeaker = { speaker ->
                 SourceStateStore.setSelectedToneId(target.getKey(), speaker.toneID)
                 speakerRevision++
-                bookManager.updateReaderSettings {
-                    it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
+                if (!multiRoleActive) {
+                    bookManager.updateReaderSettings {
+                        it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
+                    }
+                    readAloud.applySettingsChanged(requeueAudio = true)
+                } else {
+                    readAloud.refreshMultiRoleBindings(requeue = true)
                 }
-                readAloud.applySettingsChanged(requeueAudio = true)
                 pickingSpeakerSource = null
             },
             onSelectEmotion = { tag ->
@@ -1190,12 +1335,56 @@ private fun TtsSystemOptionRow(
 }
 
 @Composable
+private fun MultiRoleActiveBanner(
+    onSwitchToSingle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.primaryContainer.copy(alpha = 0.65f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = XmIcons.Outlined.RecordVoiceOver,
+                contentDescription = null,
+                tint = scheme.onPrimaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.ai_multi_role_active_banner),
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onPrimaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            SettingsPillButton(
+                label = stringResource(R.string.ai_multi_role_switch_single),
+                primary = true,
+                onClick = onSwitchToSingle,
+            )
+        }
+    }
+}
+
+@Composable
 private fun HttpTtsVoiceRow(
     source: HttpTtsSource,
     activeSpeakerName: String?,
     shape: Shape,
     cardBg: Color,
     selected: Boolean,
+    selectionEnabled: Boolean = true,
     testing: Boolean,
     testingBusy: Boolean,
     onSelect: () -> Unit,
@@ -1219,14 +1408,24 @@ private fun HttpTtsVoiceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .quietSelectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+                .then(
+                    if (selectionEnabled) {
+                        Modifier.quietSelectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+                    } else if (onPickSpeaker != null || onConfigure != null) {
+                        Modifier.quietClickable(role = Role.Button, onClick = onSelect)
+                    } else {
+                        Modifier
+                    },
+                )
                 .heightIn(min = 56.dp)
                 .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SettingsRadioDot(selected = selected)
-            Spacer(Modifier.width(2.dp))
+            if (selectionEnabled) {
+                SettingsRadioDot(selected = selected)
+                Spacer(Modifier.width(2.dp))
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),

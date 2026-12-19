@@ -76,6 +76,12 @@ class XmApplication : Application(), PlaybackOwner {
     /** Selected music browse source, search source and aggregate search scope. */
     val musicBrowsePrefs by lazy { io.github.marckuku.listentime.settings.MusicBrowsePreferences(this) }
 
+    /** OpenAI-compatible LLM configuration and client for smart purification, ASR refinement, and multi-role narration. */
+    val aiSettings by lazy { io.github.marckuku.listentime.core.ai.AiSettingsStore(filesDir) }
+    val aiClient: io.github.marckuku.listentime.core.ai.LlmClient by lazy {
+        io.github.marckuku.listentime.core.ai.OpenAiCompatClient(aiSettings)
+    }
+
 
     /** 应用更新: the published release, its download and the system installer. */
     val updates by lazy { io.github.marckuku.listentime.update.UpdateService(this) }
@@ -101,10 +107,10 @@ class XmApplication : Application(), PlaybackOwner {
     }
     val transcript by lazy { XmlyTranscript(http) }
     /** On-device speech-to-text transcripts, offline recognition pack and per-album glossaries. */
-    val speech by lazy { TranscriptManager(this, processScope) }
+    val speech by lazy { TranscriptManager(this, processScope, aiSettings, aiClient) }
     /** Legado-compatible book sources, bookshelf, chapter cache and reader preferences. */
     val books by lazy {
-        io.github.marckuku.listentime.core.book.BookManager(filesDir).apply {
+        io.github.marckuku.listentime.core.book.BookManager(filesDir, aiSettings, aiClient).apply {
             cacheDownloader.onForegroundNeeded = {
                 io.github.marckuku.listentime.book.BookCacheService.start(this@XmApplication)
             }

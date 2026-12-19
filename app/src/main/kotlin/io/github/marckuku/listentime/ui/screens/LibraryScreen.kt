@@ -88,6 +88,7 @@ import io.github.marckuku.listentime.core.model.MusicSheet
 import io.github.marckuku.listentime.library.LibraryViewModel
 import io.github.marckuku.listentime.ui.Destination
 import io.github.marckuku.listentime.ui.components.Cover
+import io.github.marckuku.listentime.ui.components.DefaultClickDebounceMs
 import io.github.marckuku.listentime.ui.components.pressable
 import io.github.marckuku.listentime.ui.components.ModeSwitch
 import io.github.marckuku.listentime.ui.components.MusicCover
@@ -410,7 +411,7 @@ private fun ContinueCard(record: ListenRecord, playing: Boolean, onClick: () -> 
     val novel = record.kind == ContentKind.Narration
     val title = if (song) record.trackTitle.ifBlank { record.albumTitle } else record.albumTitle.ifBlank { record.trackTitle }
     val detail = if (song) record.anchor else record.trackTitle
-    Column(Modifier.width(if (novel) 84.dp else 112.dp).pressable(onClick)) {
+    Column(Modifier.width(if (novel) 84.dp else 112.dp).pressable(onClick, debounceMs = DefaultClickDebounceMs)) {
         Box(Modifier.fillMaxWidth().height(112.dp).clip(MaterialTheme.shapes.medium)) {
             when (record.kind) {
                 ContentKind.Narration -> BookCover(record.albumTitle, record.coverUrl, Modifier.matchParentSize(),

@@ -38,6 +38,7 @@ class BackupManager(private val app: XmApplication) {
             glossaries = app.speech.glossaries.allModified(),
             autoTranscribe = app.speech.autoTranscribe.value,
             musicBrowsePrefs = app.musicBrowsePrefs.exportSnapshot(),
+            aiConfig = app.aiSettings.exportForBackup(includeApiKey = includeAccounts),
         )
         val listens = app.listens.exportAll()
         val bookmarks = app.bookmarks.all()
@@ -114,6 +115,7 @@ class BackupManager(private val app: XmApplication) {
                 s.albumAudio?.let(app.albumAudio::replaceAll)
                 s.glossaries?.let(app.speech.glossaries::replaceAll)
                 s.autoTranscribe?.let(app.speech::setAutoTranscribe)
+                s.aiConfig?.let(app.aiSettings::restoreFromBackup)
             }
 
             draft.listens?.let { app.listens.replaceAll(it) }
