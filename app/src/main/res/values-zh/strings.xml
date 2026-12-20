@@ -1523,4 +1523,17 @@
     <string name="ai_cast_search_empty">未找到匹配角色</string>
     <string name="ai_cast_gender_male_short">男</string>
     <string name="ai_cast_gender_female_short">女</string>
+
+    <!-- 平板与大屏适配 -->
+    <string name="nav_rail_expand">展开导航栏</string>
+    <string name="nav_rail_collapse">收起导航栏</string>
+    <string name="player_toggle_companion_show">显示右侧面板</string>
+    <string name="player_toggle_companion_hide">专注封面</string>
+    <string name="player_tab_queue">队列</string>
+    <string name="book_layout_two_page">双页排版</string>
+    <string name="book_layout_two_page_auto">自动</string>
+    <string name="book_layout_two_page_single">单页</string>
+    <string name="book_layout_two_page_dual">双页</string>
+    <string name="book_reader_pin_toc">固定目录</string>
+    <string name="book_reader_unpin_toc">取消固定目录</string>
 </resources>

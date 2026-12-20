@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import io.github.marckuku.listentime.ui.components.DetailArtworkBackdrop
 import io.github.marckuku.listentime.ui.components.PlayerMetaHeader
+import io.github.marckuku.listentime.ui.components.DualStagePlayerContainer
+import io.github.marckuku.listentime.ui.components.DualStagePlayerTopBar
 import io.github.marckuku.listentime.ui.components.PlayerStageLayout
 import io.github.marckuku.listentime.ui.components.SettlingPager
 import io.github.marckuku.listentime.ui.components.SheetHeader
@@ -103,79 +106,127 @@ internal fun NarrationPlayer(
         contentColor = MaterialTheme.colorScheme.onSurface, scrimColor = Color.Transparent,
         dragHandle = null, contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
+        var showDualCompanion by rememberSaveable { mutableStateOf(true) }
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            val isDualStage = maxWidth >= 840.dp && maxHeight >= 480.dp
             book.displayCoverUrl?.let {
                 DetailArtworkBackdrop(it, Modifier.fillMaxWidth().height((maxHeight * .68f).coerceAtMost(540.dp)))
             }
             Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
-                PlayerTopBar(
-                    pages = listOf(0, 1), page = pager.currentPage,
-                    label = { stringResource(if (it == 0) R.string.player_page_playing else R.string.narration_text) },
-                    onMinimize = { close() },
-                    onPage = { scope.launch { if (animated) pager.animateScrollToPage(it) else pager.scrollToPage(it) } },
-                    trailing = if (pager.currentPage == 1) ({
-                        TopGlassIconButton(
-                            icon = XmIcons.Outlined.RecordVoiceOver,
-                            contentDescription = stringResource(R.string.book_tts_manage_engines),
-                            onClick = { tool = NarrationTool.Manager },
-                        )
-                    }) else null,
-                )
+                if (isDualStage) {
+                    DualStagePlayerTopBar(
+                        onMinimize = { close() },
+                        showCompanion = showDualCompanion,
+                        onToggleCompanion = { showDualCompanion = !showDualCompanion },
+                    )
+                } else {
+                    PlayerTopBar(
+                        pages = listOf(0, 1), page = pager.currentPage,
+                        label = { stringResource(if (it == 0) R.string.player_page_playing else R.string.narration_text) },
+                        onMinimize = { close() },
+                        onPage = { scope.launch { if (animated) pager.animateScrollToPage(it) else pager.scrollToPage(it) } },
+                        trailing = if (pager.currentPage == 1) ({
+                            TopGlassIconButton(
+                                icon = XmIcons.Outlined.RecordVoiceOver,
+                                contentDescription = stringResource(R.string.book_tts_manage_engines),
+                                onClick = { tool = NarrationTool.Manager },
+                            )
+                        }) else null,
+                    )
+                }
                 val read = {
                     close {
                         val current = controller.state.value
                         onRead(book.copy(durChapterIndex = current.chapterIndex, durChapterPos = controller.sourceOffset(current.charOffset)))
                     }
                 }
-                SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
-                    if (page == 0) {
-                        PlayerStageLayout(
-                            portraitCover = true,
-                            cover = {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    val scale by animateFloatAsState(
-                                        if (now.wantsToPlay) 1f else PausedCoverScale,
-                                        if (animated) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
-                                        label = "narrationCover",
-                                    )
-                                    BookCover(book.name, book.displayCoverUrl,
-                                        Modifier.fillMaxHeight().aspectRatio(.75f).graphicsLayer {
-                                            scaleX = scale
-                                            scaleY = scale
-                                        },
-                                        cornerRadius = 16.dp, elevation = CoverElevation, author = book.author)
-                                }
-                            },
-                            meta = {
-                                val preview = if (state.paraIndex < 0) state.paragraphs.firstOrNull() else state.spokenText
-                                PlayerMetaHeader(
-                                    title = state.chapterTitle,
-                                    subtitle = state.bookName,
-                                    onOpenSubtitle = read,
-                                    subtitleAction = R.string.narration_read,
-                                    showPreviewSlot = state.paragraphs.isNotEmpty() || !preview.isNullOrBlank(),
-                                    previewLine = preview,
-                                    onOpenPreview = { scope.launch { if (animated) pager.animateScrollToPage(1) else pager.scrollToPage(1) } },
-                                    previewAction = R.string.narration_text,
-                                    emphasis = emphasis,
+                val renderStage: @Composable (Boolean) -> Unit = { allowSplit ->
+                    PlayerStageLayout(
+                        portraitCover = true,
+                        cover = {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                val scale by animateFloatAsState(
+                                    if (now.wantsToPlay) 1f else PausedCoverScale,
+                                    if (animated) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+                                    label = "narrationCover",
                                 )
-                            },
-                            controls = {
-                                NarrationControls(state, now, settings.ttsSpeechRate, sleep, controller) { tool = it }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else PlayerPageFrame {
-                        Column(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding)) {
+                                BookCover(book.name, book.displayCoverUrl,
+                                    Modifier.fillMaxHeight().aspectRatio(.75f).graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    },
+                                    cornerRadius = 16.dp, elevation = CoverElevation, author = book.author)
+                            }
+                        },
+                        meta = {
+                            val preview = if (state.paraIndex < 0) state.paragraphs.firstOrNull() else state.spokenText
+                            PlayerMetaHeader(
+                                title = state.chapterTitle,
+                                subtitle = state.bookName,
+                                onOpenSubtitle = read,
+                                subtitleAction = R.string.narration_read,
+                                showPreviewSlot = (state.paragraphs.isNotEmpty() || !preview.isNullOrBlank()) && !(isDualStage && showDualCompanion),
+                                previewLine = preview,
+                                onOpenPreview = {
+                                    if (isDualStage) {
+                                        showDualCompanion = true
+                                    } else {
+                                        scope.launch { if (animated) pager.animateScrollToPage(1) else pager.scrollToPage(1) }
+                                    }
+                                },
+                                previewAction = R.string.narration_text,
+                                emphasis = emphasis,
+                            )
+                        },
+                        controls = {
+                            NarrationControls(state, now, settings.ttsSpeechRate, sleep, controller) { tool = it }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        allowHorizontalSplit = allowSplit,
+                    )
+                }
+                if (isDualStage) {
+                    DualStagePlayerContainer(
+                        tabs = listOf(1),
+                        selectedTab = 1,
+                        onSelectTab = {},
+                        tabLabel = { stringResource(R.string.narration_text) },
+                        showCompanion = showDualCompanion,
+                        stage = renderStage,
+                        companion = {
                             NarrationText(
                                 state = state,
                                 controller = controller,
                                 emphasis = emphasis,
                                 onTapSpeakerChip = { chip -> reassignTarget = chip },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                             )
-                            NarrationTransport(now, controller, state)
-                            Spacer(Modifier.height(PlayerBottomPadding))
+                        },
+                        companionTrailing = {
+                            TopGlassIconButton(
+                                icon = XmIcons.Outlined.RecordVoiceOver,
+                                contentDescription = stringResource(R.string.book_tts_manage_engines),
+                                onClick = { tool = NarrationTool.Manager },
+                            )
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                } else {
+                    SettlingPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+                        if (page == 0) {
+                            renderStage(true)
+                        } else PlayerPageFrame {
+                            Column(Modifier.fillMaxSize().padding(horizontal = PlayerPagePadding)) {
+                                NarrationText(
+                                    state = state,
+                                    controller = controller,
+                                    emphasis = emphasis,
+                                    onTapSpeakerChip = { chip -> reassignTarget = chip },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                NarrationTransport(now, controller, state)
+                                Spacer(Modifier.height(PlayerBottomPadding))
+                            }
                         }
                     }
                 }

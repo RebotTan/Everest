@@ -438,6 +438,7 @@ internal fun SplicedSettingsRow(
     showDropdownCaret: Boolean = false,
     enabled: Boolean = true,
     checked: Boolean? = null,
+    selected: Boolean = false,
     role: Role? = if (checked != null) Role.Switch else Role.Button,
     debounceMs: Long = 0L,
     onClick: (() -> Unit)? = null,
@@ -460,10 +461,15 @@ internal fun SplicedSettingsRow(
             onClick = onClick,
         )
     }
+    val containerColor = if (selected) {
+        scheme.primary.copy(alpha = if (palette.isDark) 0.16f else 0.10f)
+    } else {
+        palette.cardSurface
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        color = palette.cardSurface,
+        color = containerColor,
     ) {
         Row(
             modifier = Modifier

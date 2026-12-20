@@ -1563,4 +1563,17 @@
     <string name="ai_cast_search_empty">No matching characters</string>
     <string name="ai_cast_gender_male_short">M</string>
     <string name="ai_cast_gender_female_short">F</string>
+
+    <!-- Tablet & large-screen adaptive UI -->
+    <string name="nav_rail_expand">Expand navigation</string>
+    <string name="nav_rail_collapse">Collapse navigation</string>
+    <string name="player_toggle_companion_show">Show side panel</string>
+    <string name="player_toggle_companion_hide">Cover focus</string>
+    <string name="player_tab_queue">Queue</string>
+    <string name="book_layout_two_page">Two-page layout</string>
+    <string name="book_layout_two_page_auto">Auto</string>
+    <string name="book_layout_two_page_single">Single</string>
+    <string name="book_layout_two_page_dual">Always</string>
+    <string name="book_reader_pin_toc">Pin chapters</string>
+    <string name="book_reader_unpin_toc">Unpin chapters</string>
 </resources>

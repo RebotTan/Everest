@@ -107,6 +107,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -157,6 +158,8 @@ import io.github.marckuku.listentime.core.book.model.PageAnimMode
 import io.github.marckuku.listentime.core.book.model.ReaderFontWeight
 import io.github.marckuku.listentime.core.book.model.ReaderSettings
 import io.github.marckuku.listentime.core.book.model.ReaderThemePreset
+import io.github.marckuku.listentime.core.book.model.ReaderTwoPageMode
+import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.ui.components.LocalAppSnackbar
 import io.github.marckuku.listentime.ui.components.XmMenu
 import io.github.marckuku.listentime.ui.components.XmMenuItem
@@ -445,23 +448,34 @@ fun BookReaderScreen(
         }
     }
 
-    val volEnabled by rememberUpdatedState(
-        settings.volumeKeyTurnPage &&
-            !showChrome && !showSettings && !showToc && !playerVisible &&
+    val keyTurnAllowed by rememberUpdatedState(
+        !showChrome && !showSettings && !showToc && !playerVisible &&
             !(isReadingThisBook && readAloudState.isSpeaking),
     )
+    val volEnabled by rememberUpdatedState(settings.volumeKeyTurnPage && keyTurnAllowed)
     val latestNext by rememberUpdatedState(volumeTurnNext)
     val latestPrev by rememberUpdatedState(volumeTurnPrev)
     DisposableEffect(view) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val listener = View.OnUnhandledKeyEventListener { _, event ->
-                if (!volEnabled) return@OnUnhandledKeyEventListener false
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                        if (!volEnabled) return@OnUnhandledKeyEventListener false
                         if (event.action == KeyEvent.ACTION_DOWN) latestNext?.invoke()
                         true
                     }
                     KeyEvent.KEYCODE_VOLUME_UP -> {
+                        if (!volEnabled) return@OnUnhandledKeyEventListener false
+                        if (event.action == KeyEvent.ACTION_DOWN) latestPrev?.invoke()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_SPACE -> {
+                        if (!keyTurnAllowed) return@OnUnhandledKeyEventListener false
+                        if (event.action == KeyEvent.ACTION_DOWN) latestNext?.invoke()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_PAGE_UP -> {
+                        if (!keyTurnAllowed) return@OnUnhandledKeyEventListener false
                         if (event.action == KeyEvent.ACTION_DOWN) latestPrev?.invoke()
                         true
                     }
@@ -1396,8 +1410,35 @@ private fun PagedChapterSurface(
         val topPad = settings.topPaddingDp.dp
         val bottomPad = settings.bottomPaddingDp.dp
 
-        val hPadPx = with(density) { hPad.toPx() }
-        val availWidthPx = with(density) { (maxWidth - hPad * 2).toPx().roundToInt().coerceAtLeast(100) }
+        val isTwoPage = when (settings.twoPageMode) {
+            ReaderTwoPageMode.Auto -> maxWidth >= 840.dp && maxWidth > maxHeight * 1.05f
+            ReaderTwoPageMode.Single -> false
+            ReaderTwoPageMode.Always -> maxWidth >= 600.dp
+        }
+        val spineGapDp = 44.dp
+        val colWidthDp: Dp
+        val leftStartDp: Dp
+        val rightStartDp: Dp
+        val footerHorizontalPad: Dp
+        if (isTwoPage) {
+            val outerPad = maxOf(hPad, 28.dp)
+            colWidthDp = ((maxWidth - outerPad * 2 - spineGapDp) / 2f).coerceIn(140.dp, 520.dp)
+            val spreadWidth = colWidthDp * 2 + spineGapDp
+            leftStartDp = ((maxWidth - spreadWidth) / 2f).coerceAtLeast(outerPad)
+            rightStartDp = leftStartDp + colWidthDp + spineGapDp
+            footerHorizontalPad = leftStartDp
+        } else {
+            val maxSingleWidth = if (maxWidth >= 600.dp) 680.dp else maxWidth
+            colWidthDp = (maxWidth - hPad * 2).coerceAtMost(maxSingleWidth).coerceAtLeast(100.dp)
+            leftStartDp = ((maxWidth - colWidthDp) / 2f).coerceAtLeast(hPad)
+            rightStartDp = leftStartDp
+            footerHorizontalPad = leftStartDp
+        }
+
+        val leftPadPx = with(density) { leftStartDp.toPx() }
+        val rightPadPx = with(density) { rightStartDp.toPx() }
+        val spineCenterPx = with(density) { (leftStartDp + colWidthDp + spineGapDp / 2f).toPx() }
+        val availWidthPx = with(density) { colWidthDp.toPx().roundToInt().coerceAtLeast(100) }
         val availHeightPx = with(density) {
             (maxHeight - statusTopDp - navBottomDp - topBarH - footerH - topPad - bottomPad)
                 .toPx().roundToInt().coerceAtLeast(120)
@@ -1405,7 +1446,7 @@ private fun PagedChapterSurface(
         val paraGapPx = with(density) { settings.paragraphSpacingDp.dp.toPx() }
         val contentTopPx = with(density) { (statusTopDp + topBarH + topPad).toPx() }
 
-        val pages = remember(
+        val rawPages = remember(
             title,
             body,
             availWidthPx,
@@ -1434,7 +1475,7 @@ private fun PagedChapterSurface(
             )
         }
 
-        val prevPages = remember(
+        val prevRawPages = remember(
             prevChapterTitle,
             prevChapterBody,
             availWidthPx,
@@ -1466,7 +1507,7 @@ private fun PagedChapterSurface(
                 emptyList()
             }
         }
-        val nextPages = remember(
+        val nextRawPages = remember(
             nextChapterTitle,
             nextChapterBody,
             availWidthPx,
@@ -1499,19 +1540,30 @@ private fun PagedChapterSurface(
             }
         }
 
+        val pages = remember(rawPages, isTwoPage) { buildReaderSpreads(rawPages, isTwoPage) }
+        val prevPages = remember(prevRawPages, isTwoPage) { buildReaderSpreads(prevRawPages, isTwoPage) }
+        val nextPages = remember(nextRawPages, isTwoPage) { buildReaderSpreads(nextRawPages, isTwoPage) }
+
         val hasPrev = prevChapterIndex >= 0
         val hasNext = nextChapterIndex >= 0
         val prevOffset = if (hasPrev) 1 else 0
         val totalPagerPages = pages.size + prevOffset + (if (hasNext) 1 else 0)
 
-        val targetRealPage = remember(chapterIndex, pages, initialCharPos, startAtLastPage) {
+        val targetRealPage = remember(chapterIndex, rawPages, pages, isTwoPage, initialCharPos, startAtLastPage) {
             when {
                 startAtLastPage -> pages.lastIndex
                 (followSpeaking || pendingReturnToSpeaking) && speakingParaIndex != null -> {
-                    findSpeakingPageIndex(pages, speakingParaIndex, speakingCharOffset).takeIf { it >= 0 }
-                        ?: pages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, pages.lastIndex)
+                    val rawIdx = findSpeakingPageIndex(rawPages, speakingParaIndex, speakingCharOffset)
+                    if (rawIdx >= 0) (if (isTwoPage) rawIdx / 2 else rawIdx).coerceIn(0, pages.lastIndex)
+                    else {
+                        val posRaw = rawPages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, rawPages.lastIndex)
+                        (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
+                    }
                 }
-                else -> pages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, pages.lastIndex)
+                else -> {
+                    val posRaw = rawPages.indexOfLast { it.startCharOffset <= initialCharPos }.coerceIn(0, rawPages.lastIndex)
+                    (if (isTwoPage) posRaw / 2 else posRaw).coerceIn(0, pages.lastIndex)
+                }
             }
         }
 
@@ -1576,9 +1628,15 @@ private fun PagedChapterSurface(
             }
         }
 
+        fun findSpeakingSpreadIndex(paraIdx: Int?, charOff: Int): Int {
+            val rawIdx = findSpeakingPageIndex(rawPages, paraIdx, charOff)
+            if (rawIdx < 0) return -1
+            return (if (isTwoPage) rawIdx / 2 else rawIdx).coerceIn(0, pages.lastIndex)
+        }
+
         fun notifyManualTurn(targetPagerIndex: Int) {
             autoFollowTargetPage = null
-            val spPage = findSpeakingPageIndex(pages, latestSpeakingPara, latestSpeakingChar)
+            val spPage = findSpeakingSpreadIndex(latestSpeakingPara, latestSpeakingChar)
             if (spPage >= 0) {
                 val destReal = targetPagerIndex - prevOffset
                 if (destReal != spPage) latestOnUserNavigatedAway()
@@ -1670,12 +1728,13 @@ private fun PagedChapterSurface(
                 }
                 else -> {
                     val realIdx = (p - prevOffset).coerceIn(0, pages.lastIndex)
-                    val slice = pages[realIdx]
+                    val spread = pages[realIdx]
+                    val slice = spread.left
                     onPageChanged(slice.startCharOffset)
                     val firstPara = slice.lines.firstOrNull()?.paraIndex ?: -1
                     val startTtsOffset = if (slice.isTitlePage) -1 else slice.ttsStartCharOffset
                     onVisiblePositionChanged(firstPara, startTtsOffset)
-                    val spPage = findSpeakingPageIndex(pages, latestSpeakingPara, latestSpeakingChar)
+                    val spPage = findSpeakingSpreadIndex(latestSpeakingPara, latestSpeakingChar)
                     if (spPage >= 0 && !wasAutoFollow && autoFollowTargetPage == null) {
                         if (realIdx != spPage) latestOnUserNavigatedAway()
                         else latestOnUserReturnedToSpeaking()
@@ -1689,7 +1748,7 @@ private fun PagedChapterSurface(
                 onSpeakingPositionChanged(true)
             } else {
                 val realIdx = (pagerState.settledPage - prevOffset).coerceIn(0, pages.lastIndex)
-                val spPage = findSpeakingPageIndex(pages, speakingParaIndex, speakingCharOffset)
+                val spPage = findSpeakingSpreadIndex(speakingParaIndex, speakingCharOffset)
                 onSpeakingPositionChanged(spPage < 0 || realIdx == spPage)
             }
         }
@@ -1698,7 +1757,7 @@ private fun PagedChapterSurface(
         // auto-follow is disabled or a page turn / fling is currently in progress.
         LaunchedEffect(pendingReturnToSpeaking, speakingParaIndex, speakingCharOffset, pages.size, prevOffset) {
             if (!pendingReturnToSpeaking || speakingParaIndex == null || pages.isEmpty()) return@LaunchedEffect
-            val matchingRealPage = findSpeakingPageIndex(pages, speakingParaIndex, speakingCharOffset)
+            val matchingRealPage = findSpeakingSpreadIndex(speakingParaIndex, speakingCharOffset)
             if (matchingRealPage < 0) return@LaunchedEffect
             val dest = (matchingRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
             targetPage = dest
@@ -1721,7 +1780,7 @@ private fun PagedChapterSurface(
         // Auto-turn to the exact page covering the spoken character offset when follow-page is active.
         LaunchedEffect(speakingParaIndex, speakingCharOffset, followSpeaking, pages.size, prevOffset) {
             if (!followSpeaking || speakingParaIndex == null || pages.isEmpty()) return@LaunchedEffect
-            val matchingRealPage = findSpeakingPageIndex(pages, speakingParaIndex, speakingCharOffset)
+            val matchingRealPage = findSpeakingSpreadIndex(speakingParaIndex, speakingCharOffset)
             if (matchingRealPage < 0) return@LaunchedEffect
             val dest = (matchingRealPage + prevOffset).coerceIn(0, (totalPagerPages - 1).coerceAtLeast(0))
             if (pagerState.currentPage != dest && (!pagerState.isScrollInProgress || autoFollowTargetPage != null)) {
@@ -1748,20 +1807,38 @@ private fun PagedChapterSurface(
             mutableStateOf<List<ReaderCharBox>>(emptyList())
         }
         val activeRealIdx = (pagerState.settledPage - prevOffset).coerceIn(0, pages.lastIndex)
-        val activeSlice = pages.getOrNull(activeRealIdx)
+        val activeSpread = pages.getOrNull(activeRealIdx)
         val latestBuildCharBoxes by rememberUpdatedState {
-            val slice = activeSlice
-            if (slice == null) emptyList()
-            else buildPageCharBoxes(
-                slice = slice,
-                measurer = measurer,
-                titleStyle = titleLineStyle,
-                bodyStyle = bodyLineStyle,
-                titleCenter = settings.titleCenter,
-                hPadPx = hPadPx,
-                contentTopPx = contentTopPx,
-                availWidthPx = availWidthPx,
-            )
+            val spread = activeSpread
+            if (spread == null) {
+                emptyList()
+            } else {
+                val leftBoxes = buildPageCharBoxes(
+                    slice = spread.left,
+                    measurer = measurer,
+                    titleStyle = titleLineStyle,
+                    bodyStyle = bodyLineStyle,
+                    titleCenter = settings.titleCenter,
+                    hPadPx = leftPadPx,
+                    contentTopPx = contentTopPx,
+                    availWidthPx = availWidthPx,
+                )
+                val rightSlice = spread.right
+                if (rightSlice == null) {
+                    leftBoxes
+                } else {
+                    leftBoxes + buildPageCharBoxes(
+                        slice = rightSlice,
+                        measurer = measurer,
+                        titleStyle = titleLineStyle,
+                        bodyStyle = bodyLineStyle,
+                        titleCenter = settings.titleCenter,
+                        hPadPx = rightPadPx,
+                        contentTopPx = contentTopPx,
+                        availWidthPx = availWidthPx,
+                    )
+                }
+            }
         }
         val latestSelection by rememberUpdatedState(selection)
         val longPressMaxDistPx = with(density) { 44.dp.toPx() }
@@ -1917,64 +1994,88 @@ private fun PagedChapterSurface(
                     // Full-bleed edge-to-edge paper/image background on every individual page (covers status & nav bars!)
                     ReaderPageBackground(palette = palette, modifier = Modifier.fillMaxSize())
 
-                    val renderSlice: ReaderPageSlice?
+                    val renderSpread: ReaderSpread?
                     val renderTitle: String
                     val renderChapterIndex: Int
-                    val renderPageIdx: Int
                     val renderPageCount: Int
                     when {
                         isPrevSentinel -> {
-                            renderSlice = prevPages.lastOrNull()
+                            renderSpread = prevPages.lastOrNull()
                             renderTitle = prevChapterTitle.orEmpty()
                             renderChapterIndex = prevChapterIndex
-                            renderPageIdx = (prevPages.size - 1).coerceAtLeast(0)
-                            renderPageCount = prevPages.size.coerceAtLeast(1)
+                            renderPageCount = prevRawPages.size.coerceAtLeast(1)
                         }
                         isNextSentinel -> {
-                            renderSlice = nextPages.firstOrNull()
+                            renderSpread = nextPages.firstOrNull()
                             renderTitle = nextChapterTitle.orEmpty()
                             renderChapterIndex = nextChapterIndex
-                            renderPageIdx = 0
-                            renderPageCount = nextPages.size.coerceAtLeast(1)
+                            renderPageCount = nextRawPages.size.coerceAtLeast(1)
                         }
                         else -> {
-                            renderSlice = pages[realIdx]
+                            renderSpread = pages[realIdx]
                             renderTitle = title
                             renderChapterIndex = chapterIndex
-                            renderPageIdx = realIdx
-                            renderPageCount = pages.size
+                            renderPageCount = rawPages.size.coerceAtLeast(1)
                         }
                     }
 
-                    if (renderSlice == null) {
+                    if (renderSpread == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = palette.muted)
                         }
                     } else {
-                        // Pre-measure every line/glyph run once per page so page-turn frames do zero TextMeasurer work.
+                        // Pre-measure every line/glyph run once per spread so page-turn frames do zero TextMeasurer work.
                         val pageRuns = remember(
-                            renderSlice,
+                            renderSpread,
                             titleLineStyle,
                             bodyLineStyle,
                             settings.titleCenter,
-                            hPadPx,
+                            leftPadPx,
+                            rightPadPx,
                             contentTopPx,
                             availWidthPx,
                         ) {
-                            buildPageTextRuns(
-                                slice = renderSlice,
+                            val leftRuns = buildPageTextRuns(
+                                slice = renderSpread.left,
                                 measurer = measurer,
                                 titleStyle = titleLineStyle,
                                 bodyStyle = bodyLineStyle,
                                 titleCenter = settings.titleCenter,
-                                hPadPx = hPadPx,
+                                hPadPx = leftPadPx,
                                 contentTopPx = contentTopPx,
                                 availWidthPx = availWidthPx,
                             )
+                            val rightSlice = renderSpread.right
+                            if (rightSlice == null) {
+                                leftRuns
+                            } else {
+                                leftRuns + buildPageTextRuns(
+                                    slice = rightSlice,
+                                    measurer = measurer,
+                                    titleStyle = titleLineStyle,
+                                    bodyStyle = bodyLineStyle,
+                                    titleCenter = settings.titleCenter,
+                                    hPadPx = rightPadPx,
+                                    contentTopPx = contentTopPx,
+                                    availWidthPx = availWidthPx,
+                                )
+                            }
                         }
                         val emphasis = settings.narrationEmphasis()
                         val activePara = speakingParaIndex.takeIf { renderChapterIndex == chapterIndex }
+                        val spineLineColor = palette.muted.copy(alpha = if (palette.isDark) 0.14f else 0.12f)
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (isTwoPage) {
+                                val topY = contentTopPx
+                                val bottomY = (size.height - navBottomPx - with(density) { footerH.toPx() } - with(density) { bottomPad.toPx() })
+                                    .coerceAtLeast(topY)
+                                drawLine(
+                                    color = spineLineColor,
+                                    start = Offset(spineCenterPx, topY),
+                                    end = Offset(spineCenterPx, bottomY),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+                            }
                             for (run in pageRuns) {
                                 drawText(run.layout, topLeft = run.topLeft,
                                     color = if (run.paraIndex == activePara) emphasis else Color.Unspecified)
@@ -1983,15 +2084,21 @@ private fun PagedChapterSurface(
 
                         // Per-page footer moves naturally with the page during Cover/Slide turns!
                         if (settings.showFooterInfo) {
+                            val renderPageIdx = renderSpread.endPageIndex
                             val pagePct = formatReadingProgress(renderChapterIndex, renderPageIdx, renderPageCount, totalChapters)
+                            val pageLabel = if (isTwoPage && renderSpread.right != null) {
+                                "${renderSpread.startPageIndex + 1}–${renderSpread.endPageIndex + 1}/$renderPageCount"
+                            } else {
+                                stringResource(R.string.book_reader_page_indicator, renderSpread.startPageIndex + 1, renderPageCount)
+                            }
                             ReaderStatusFooter(
                                 leftLabel = clockText,
-                                rightLabel = "${stringResource(R.string.book_reader_page_indicator, renderPageIdx + 1, renderPageCount)} · $pagePct",
+                                rightLabel = "$pageLabel · $pagePct",
                                 color = palette.muted.copy(alpha = 0.72f),
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .padding(bottom = navBottomDp, start = hPad, end = hPad)
+                                    .padding(bottom = navBottomDp, start = footerHorizontalPad, end = footerHorizontalPad)
                                     .height(footerH),
                             )
                         }
@@ -2208,7 +2315,12 @@ private fun ScrollChapterSurface(
     val latestChromeVisible by rememberUpdatedState(chromeVisible)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val availWidthPx = with(density) { (maxWidth - hPad * 2).toPx().roundToInt().coerceAtLeast(100) }
+        val scrollEffectiveHPad = if (maxWidth >= 600.dp) {
+            maxOf(hPad, (maxWidth - 680.dp) / 2f)
+        } else {
+            hPad
+        }
+        val availWidthPx = with(density) { (maxWidth - scrollEffectiveHPad * 2).toPx().roundToInt().coerceAtLeast(100) }
         val scrollStepPx = with(density) { maxHeight.toPx() * 0.80f }
 
         LaunchedEffect(listState, scrollStepPx) {
@@ -2253,8 +2365,8 @@ private fun ScrollChapterSurface(
                     }
                 },
             contentPadding = PaddingValues(
-                start = hPad,
-                end = hPad,
+                start = scrollEffectiveHPad,
+                end = scrollEffectiveHPad,
                 top = statusTopDp + settings.topPaddingDp.dp,
                 bottom = navBottomDp + settings.bottomPaddingDp.dp + if (settings.showFooterInfo) 32.dp else 16.dp,
             ),
@@ -2901,11 +3013,28 @@ private fun ReaderTocDrawer(
         }
     }
 
+    val isTabletSideDrawer = LocalWindowSpec.current.isDualPane
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (isTabletSideDrawer) {
+                    Modifier
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .quietClickable(onClick = onDismiss)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = if (isTabletSideDrawer) RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp) else RectangleShape,
+        shadowElevation = if (isTabletSideDrawer) 12.dp else 0.dp,
         modifier = Modifier
-            .fillMaxSize()
+            .align(Alignment.CenterStart)
+            .then(if (isTabletSideDrawer) Modifier.width(380.dp).fillMaxHeight() else Modifier.fillMaxSize())
             .pointerInput(Unit) {},
     ) {
         Box(
@@ -3139,6 +3268,30 @@ private fun ReaderTocDrawer(
                 }
             }
         }
+    }
+    }
+}
+
+private data class ReaderSpread(
+    val left: ReaderPageSlice,
+    val right: ReaderPageSlice?,
+    val startPageIndex: Int,
+    val endPageIndex: Int,
+)
+
+private fun buildReaderSpreads(pages: List<ReaderPageSlice>, twoPage: Boolean): List<ReaderSpread> {
+    if (pages.isEmpty()) return emptyList()
+    if (!twoPage) {
+        return pages.mapIndexed { idx, slice -> ReaderSpread(slice, null, idx, idx) }
+    }
+    return pages.chunked(2).mapIndexed { spreadIdx, pair ->
+        val start = spreadIdx * 2
+        ReaderSpread(
+            left = pair[0],
+            right = pair.getOrNull(1),
+            startPageIndex = start,
+            endPageIndex = start + pair.lastIndex,
+        )
     }
 }
 
