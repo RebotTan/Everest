@@ -147,8 +147,33 @@ private data class VoiceOptionItem(
     val searchText: String = title,
 )
 
+private fun voiceRefDisplayLabel(
+    ref: VoiceRef,
+    systemDefaultLabel: String,
+    followDefaultLabel: String,
+): String = when {
+    ref.label.isNotBlank() -> ref.label
+    ref.engineType == TtsEngineType.System && ref.systemVoiceName.isBlank() -> systemDefaultLabel
+    ref.engineType == TtsEngineType.System -> ref.systemVoiceName
+    else -> followDefaultLabel
+}
+
+@Composable
+private fun currentSingleVoiceLabel(bookManager: BookManager): String {
+    val settings by bookManager.readerSettings.collectAsStateWithLifecycle()
+    val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
+    if (settings.ttsEngineType == TtsEngineType.Http) {
+        val src = settings.ttsHttpSourceId?.let { id -> httpSources.firstOrNull { it.id == id } }
+        if (src != null) {
+            val sp = src.activeSpeaker()
+            return if (sp != null) "${src.name} · ${sp.speakerName}" else src.name
+        }
+    }
+    return settings.ttsSystemVoiceName.ifBlank { stringResource(R.string.book_tts_system_default) }
+}
+
 /**
- * Full-screen global voice pool page navigated from [AiSettingsPage] (mirrors [BookTtsSourcesScreen]).
+ * Full-screen global voice pool page navigated from [AiSettingsPage] or [BookTtsSourcesScreen].
  */
 @Composable
 internal fun VoicePoolScreen(
@@ -157,6 +182,11 @@ internal fun VoicePoolScreen(
     onBack: () -> Unit,
 ) {
     val pool by bookManager.multiRoleStore.voicePool.collectAsStateWithLifecycle()
+    val systemDefaultLabel = stringResource(R.string.book_tts_system_default)
+    val followDefaultLabel = stringResource(R.string.ai_voice_follow_default)
+    val singleVoiceName = currentSingleVoiceLabel(bookManager)
+    val narratorLabel = pool.narrator?.let { voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel) }
+        ?: stringResource(R.string.ai_voice_follow_single_with_name, singleVoiceName)
     var editingSlot by remember { mutableStateOf<PoolSlot?>(null) }
 
     BrowsePage(stringResource(R.string.ai_voice_pool_title), onBack) {
@@ -168,8 +198,7 @@ internal fun VoicePoolScreen(
                         title = stringResource(R.string.ai_voice_slot_narrator),
                         icon = XmIcons.Outlined.GraphicEq,
                         tone = SettingsTone.Listen,
-                        supporting = pool.narrator?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                            ?: stringResource(R.string.ai_voice_follow_default),
+                        supporting = narratorLabel,
                         showChevron = true,
                         onClick = { editingSlot = PoolSlot.Narrator },
                     )
@@ -181,7 +210,9 @@ internal fun VoicePoolScreen(
                         icon = XmIcons.Outlined.Person,
                         tone = SettingsTone.Book,
                         supporting = if (pool.maleMainVoices.isEmpty()) stringResource(R.string.ai_field_unset)
-                        else pool.maleMainVoices.joinToString(" · ") { it.label },
+                        else pool.maleMainVoices.joinToString(" · ") {
+                            voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                        },
                         showChevron = true,
                         onClick = { editingSlot = PoolSlot.MaleMain },
                     )
@@ -193,7 +224,9 @@ internal fun VoicePoolScreen(
                         icon = XmIcons.Outlined.Person,
                         tone = SettingsTone.Amber,
                         supporting = if (pool.femaleMainVoices.isEmpty()) stringResource(R.string.ai_field_unset)
-                        else pool.femaleMainVoices.joinToString(" · ") { it.label },
+                        else pool.femaleMainVoices.joinToString(" · ") {
+                            voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                        },
                         showChevron = true,
                         onClick = { editingSlot = PoolSlot.FemaleMain },
                     )
@@ -232,8 +265,9 @@ internal fun VoicePoolScreen(
                             title = stringResource(R.string.ai_voice_slot_unified_extra),
                             icon = XmIcons.Outlined.RecordVoiceOver,
                             tone = SettingsTone.Neutral,
-                            supporting = pool.unifiedExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                ?: stringResource(R.string.ai_voice_follow_default),
+                            supporting = pool.unifiedExtraVoice?.let {
+                                voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                            } ?: narratorLabel,
                             showChevron = true,
                             onClick = { editingSlot = PoolSlot.UnifiedExtra },
                         )
@@ -245,8 +279,9 @@ internal fun VoicePoolScreen(
                             title = stringResource(R.string.ai_voice_slot_male_extra),
                             icon = XmIcons.Outlined.Person,
                             tone = SettingsTone.Neutral,
-                            supporting = pool.maleExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                ?: stringResource(R.string.ai_voice_follow_default),
+                            supporting = pool.maleExtraVoice?.let {
+                                voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                            } ?: narratorLabel,
                             showChevron = true,
                             onClick = { editingSlot = PoolSlot.MaleExtra },
                         )
@@ -257,8 +292,9 @@ internal fun VoicePoolScreen(
                             title = stringResource(R.string.ai_voice_slot_female_extra),
                             icon = XmIcons.Outlined.Person,
                             tone = SettingsTone.Neutral,
-                            supporting = pool.femaleExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                                ?: stringResource(R.string.ai_voice_follow_default),
+                            supporting = pool.femaleExtraVoice?.let {
+                                voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                            } ?: narratorLabel,
                             showChevron = true,
                             onClick = { editingSlot = PoolSlot.FemaleExtra },
                         )
@@ -282,9 +318,9 @@ internal fun VoicePoolScreen(
 private const val CastPreviewLimit = 6
 
 /**
- * Multi-role tab content embedded inside [BookTtsManagerSheet] (HTTP TTS / 系统朗读 / 多角色).
- * Keeps the tab clean with zero nested tab bars: master toggle, a compact cast summary card (tapping slides
- * the whole sheet into [BookCastManagerSheetView]), and direct voice-pool slots right below.
+ * Multi-role mode content embedded inside [BookTtsManagerSheet].
+ * Shows the compact cast summary card (tapping slides into [BookCastManagerSheetView]),
+ * direct voice-pool slots, and an optional source library entry right below.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -292,15 +328,23 @@ internal fun MultiRoleSheetTabContent(
     bookManager: BookManager,
     readAloud: BookReadAloudController,
     onOpenCastManager: () -> Unit,
+    showModeSwitchRow: Boolean = false,
+    onOpenSourceLibrary: (() -> Unit)? = null,
 ) {
     val bookKey = readAloud.currentBookKey
     val readState by readAloud.state.collectAsStateWithLifecycle()
+    val httpSources by bookManager.httpTtsSources.collectAsStateWithLifecycle()
     val aiConfig = bookManager.aiSettings?.config?.collectAsStateWithLifecycle()?.value
     val aiReason = aiRequirementReason(aiConfig)
     val multiRoleEnabled = aiReason == null && aiConfig?.multiRoleEnabled == true
     var promptAiReason by remember { mutableStateOf<AiRequirementReason?>(null) }
     val casts by bookManager.multiRoleStore.casts.collectAsStateWithLifecycle()
     val pool by bookManager.multiRoleStore.voicePool.collectAsStateWithLifecycle()
+    val systemDefaultLabel = stringResource(R.string.book_tts_system_default)
+    val followDefaultLabel = stringResource(R.string.ai_voice_follow_default)
+    val singleVoiceName = currentSingleVoiceLabel(bookManager)
+    val narratorLabel = pool.narrator?.let { voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel) }
+        ?: stringResource(R.string.ai_voice_follow_single_with_name, singleVoiceName)
     val characters = casts[bookKey]?.characters.orEmpty()
     val chapterSpeakerNames = remember(readState.paragraphSpeakers) {
         readState.paragraphSpeakers.values
@@ -327,55 +371,57 @@ internal fun MultiRoleSheetTabContent(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = cardBg,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .quietToggleable(value = multiRoleEnabled, role = Role.Switch) { checked ->
-                        if (checked && aiReason != null) {
-                            promptAiReason = aiReason
-                        } else {
-                            bookManager.aiSettings?.update { it.copy(multiRoleEnabled = checked) }
-                            readAloud.refreshMultiRoleBindings(requeue = true)
-                        }
-                    }
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        if (showModeSwitchRow) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = cardBg,
             ) {
-                SettingsToneBadge(icon = XmIcons.Outlined.RecordVoiceOver, tone = SettingsTone.Listen)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(R.string.ai_multi_role_title),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(
-                            if (multiRoleEnabled) R.string.ai_multi_role_hint else R.string.ai_multi_role_off_hint,
-                        ),
-                        fontSize = 12.5.sp,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .quietToggleable(value = multiRoleEnabled, role = Role.Switch) { checked ->
+                            if (checked && aiReason != null) {
+                                promptAiReason = aiReason
+                            } else {
+                                bookManager.aiSettings?.update { it.copy(multiRoleEnabled = checked) }
+                                readAloud.refreshMultiRoleBindings(requeue = true)
+                            }
+                        }
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsToneBadge(icon = XmIcons.Outlined.RecordVoiceOver, tone = SettingsTone.Listen)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.ai_multi_role_title),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(
+                                if (multiRoleEnabled) R.string.ai_multi_role_hint else R.string.ai_multi_role_off_hint,
+                            ),
+                            fontSize = 12.5.sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    XmSwitch(checked = multiRoleEnabled, onCheckedChange = null)
                 }
-                XmSwitch(checked = multiRoleEnabled, onCheckedChange = null)
             }
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(if (multiRoleEnabled) 1f else 0.62f),
+                .alpha(if (!showModeSwitchRow || multiRoleEnabled) 1f else 0.62f),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Compact cast summary card matching PlayerTranscriptSettingsSheet's glossary summary card.
@@ -570,8 +616,7 @@ internal fun MultiRoleSheetTabContent(
                     icon = XmIcons.Outlined.GraphicEq,
                     tone = SettingsTone.Listen,
                     title = stringResource(R.string.ai_voice_slot_narrator),
-                    supporting = pool.narrator?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                        ?: stringResource(R.string.ai_voice_follow_default),
+                    supporting = narratorLabel,
                     onClick = { editingSlot = PoolSlot.Narrator },
                 )
                 VoiceSlotRow(
@@ -581,7 +626,9 @@ internal fun MultiRoleSheetTabContent(
                     tone = SettingsTone.Book,
                     title = stringResource(R.string.ai_voice_slot_male_main),
                     supporting = if (pool.maleMainVoices.isEmpty()) stringResource(R.string.ai_field_unset)
-                    else pool.maleMainVoices.joinToString(" · ") { it.label },
+                    else pool.maleMainVoices.joinToString(" · ") {
+                        voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                    },
                     onClick = { editingSlot = PoolSlot.MaleMain },
                 )
                 VoiceSlotRow(
@@ -591,7 +638,9 @@ internal fun MultiRoleSheetTabContent(
                     tone = SettingsTone.Amber,
                     title = stringResource(R.string.ai_voice_slot_female_main),
                     supporting = if (pool.femaleMainVoices.isEmpty()) stringResource(R.string.ai_field_unset)
-                    else pool.femaleMainVoices.joinToString(" · ") { it.label },
+                    else pool.femaleMainVoices.joinToString(" · ") {
+                        voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                    },
                     onClick = { editingSlot = PoolSlot.FemaleMain },
                 )
                 if (pool.extraVoiceMode == ExtraVoiceMode.Unified) {
@@ -601,8 +650,9 @@ internal fun MultiRoleSheetTabContent(
                         icon = XmIcons.Outlined.RecordVoiceOver,
                         tone = SettingsTone.Neutral,
                         title = stringResource(R.string.ai_voice_slot_unified_extra),
-                        supporting = pool.unifiedExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                            ?: stringResource(R.string.ai_voice_follow_default),
+                        supporting = pool.unifiedExtraVoice?.let {
+                            voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                        } ?: narratorLabel,
                         onClick = { editingSlot = PoolSlot.UnifiedExtra },
                     )
                 } else {
@@ -612,8 +662,9 @@ internal fun MultiRoleSheetTabContent(
                         icon = XmIcons.Outlined.Person,
                         tone = SettingsTone.Neutral,
                         title = stringResource(R.string.ai_voice_slot_male_extra),
-                        supporting = pool.maleExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                            ?: stringResource(R.string.ai_voice_follow_default),
+                        supporting = pool.maleExtraVoice?.let {
+                            voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                        } ?: narratorLabel,
                         onClick = { editingSlot = PoolSlot.MaleExtra },
                     )
                     VoiceSlotRow(
@@ -622,11 +673,28 @@ internal fun MultiRoleSheetTabContent(
                         icon = XmIcons.Outlined.Person,
                         tone = SettingsTone.Neutral,
                         title = stringResource(R.string.ai_voice_slot_female_extra),
-                        supporting = pool.femaleExtraVoice?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                            ?: stringResource(R.string.ai_voice_follow_default),
+                        supporting = pool.femaleExtraVoice?.let {
+                            voiceRefDisplayLabel(it, systemDefaultLabel, followDefaultLabel)
+                        } ?: narratorLabel,
                         onClick = { editingSlot = PoolSlot.FemaleExtra },
                     )
                 }
+            }
+
+            if (onOpenSourceLibrary != null) {
+                VoiceSlotRow(
+                    shape = RoundedCornerShape(18.dp),
+                    cardBg = cardBg,
+                    icon = XmIcons.Outlined.Tune,
+                    tone = SettingsTone.Neutral,
+                    title = stringResource(R.string.book_tts_source_library),
+                    supporting = if (httpSources.isEmpty()) {
+                        stringResource(R.string.book_tts_source_library_empty_summary)
+                    } else {
+                        stringResource(R.string.book_tts_source_library_summary, httpSources.size)
+                    },
+                    onClick = onOpenSourceLibrary,
+                )
             }
         }
     }
@@ -1118,13 +1186,20 @@ internal fun BookCastManagerSheetView(
         val targetChar = characters.firstOrNull { it.name == charName }
         if (targetChar != null) {
             val isExtra = targetChar.tier == RoleTier.Extra
+            val pinned = targetChar.pinnedVoice
+            val isSystemFallback = pinned == null && targetChar.autoVoiceKey == VoiceRef.SYSTEM_DEFAULT_KEY
+            val initialPicked = when {
+                pinned != null -> listOf(pinned)
+                isSystemFallback -> listOf(VoiceRef.systemDefault())
+                else -> emptyList()
+            }
             VoicePickerDialog(
                 title = targetChar.name,
                 bookManager = bookManager,
                 readAloud = readAloud,
                 multiSelect = false,
-                selectedVoices = listOfNotNull(targetChar.pinnedVoice),
-                allowClear = targetChar.pinnedVoice != null,
+                selectedVoices = initialPicked,
+                allowClear = pinned != null || isSystemFallback,
                 headerContent = {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1311,8 +1386,10 @@ internal fun ReassignSpeakerSheet(
                 ) { idx, c ->
                     val selected = c.name == currentSpeaker
                     val resolved = resolveCastCharacterVoice(bookManager, bookKey, pool, c)
-                    val voiceLabel = resolved?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-                        ?: stringResource(R.string.ai_voice_follow_default)
+                    val sysDefaultLabel = stringResource(R.string.book_tts_system_default)
+                    val followDefaultLabel = stringResource(R.string.ai_voice_follow_default)
+                    val voiceLabel = resolved?.let { voiceRefDisplayLabel(it, sysDefaultLabel, followDefaultLabel) }
+                        ?: followDefaultLabel
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1442,8 +1519,10 @@ private fun resolveCastCharacterVoice(
 
 @Composable
 private fun castVoiceSubtitle(c: BookCharacter, resolved: VoiceRef?): String {
-    val voiceLabel = resolved?.label?.ifBlank { stringResource(R.string.ai_voice_follow_default) }
-        ?: stringResource(R.string.ai_voice_follow_default)
+    val sysDefaultLabel = stringResource(R.string.book_tts_system_default)
+    val followDefaultLabel = stringResource(R.string.ai_voice_follow_default)
+    val voiceLabel = resolved?.let { voiceRefDisplayLabel(it, sysDefaultLabel, followDefaultLabel) }
+        ?: followDefaultLabel
     return if (c.pinnedVoice != null) {
         stringResource(R.string.ai_cast_voice_locked, voiceLabel)
     } else {

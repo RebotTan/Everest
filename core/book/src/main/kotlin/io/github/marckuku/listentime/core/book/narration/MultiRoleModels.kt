@@ -33,6 +33,14 @@ data class VoiceRef(
             TtsEngineType.Http -> "http:${httpSourceId ?: 0L}:${httpToneId.orEmpty()}"
             TtsEngineType.System -> "sys:$systemEnginePkg:$systemVoiceName"
         }
+
+    val isSystemDefault: Boolean
+        get() = engineType == TtsEngineType.System && systemEnginePkg.isBlank() && systemVoiceName.isBlank()
+
+    companion object {
+        const val SYSTEM_DEFAULT_KEY = "sys::"
+        fun systemDefault(): VoiceRef = VoiceRef(engineType = TtsEngineType.System)
+    }
 }
 
 /**

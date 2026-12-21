@@ -1203,6 +1203,22 @@
     <string name="book_tts_http_speaker_summary">当前音色：%1$s</string>
     <string name="book_tts_http_speaker_all">全部</string>
     <string name="book_tts_http_emotion_default">默认</string>
+    <string name="book_tts_mode_single">单人朗读</string>
+    <string name="book_tts_mode_multi">多角色配音</string>
+    <string name="book_tts_source_library">音源库</string>
+    <string name="book_tts_source_library_summary">已导入 %1$d 个网络音源 · 导入、刷新与管理</string>
+    <string name="book_tts_source_library_empty_summary">管理网络音源与系统引擎</string>
+    <string name="book_tts_http_refresh">刷新音源</string>
+    <string name="book_tts_http_refresh_all">刷新链接音源</string>
+    <string name="book_tts_http_import_url_label">订阅链接</string>
+    <string name="book_tts_http_import_url_optional_hint">可选，保存后支持一键刷新音色列表</string>
+    <string name="book_tts_http_refresh_no_change">已刷新，音色列表无变化</string>
+    <string name="book_tts_http_refresh_updated">已刷新音源配置</string>
+    <string name="book_tts_http_refresh_diff">已刷新：新增 %1$d 个音色，移除 %2$d 个音色</string>
+    <string name="book_tts_http_refresh_diff_reset">已刷新：新增 %1$d 个音色，移除 %2$d 个音色（%3$d 处配音已切回系统默认）</string>
+    <string name="book_tts_http_refresh_failed">刷新失败</string>
+    <string name="book_tts_http_delete_used_confirm">确定删除「%1$s」？使用该音源的配音将自动切回系统默认。</string>
+    <string name="book_tts_summary_multi_role">多角色配音 · %1$s · %2$.1f×</string>
 
     <!-- UI v4.0 Settings Hub & Spliced Pages -->
     <string name="settings_content_section">内容设置</string>
@@ -1355,6 +1371,7 @@
     <string name="batch_remove_books_body_with_local">这些书的阅读进度和缓存会被清除，本地书的手机原文件不受影响。</string>
     <string name="batch_delete_sources">删除选中的 %1$d 个书源？</string>
     <string name="batch_delete_voices">删除选中的 %1$d 个网络音源？</string>
+    <string name="batch_delete_voices_used_hint">所选音源已被配音使用，删除后相关角色将自动切回系统默认。</string>
     <string name="batch_check_progress">正在校验 %1$d / %2$d</string>
     <string name="batch_check_result">已校验 %2$d 个书源，%1$d 个有结果</string>
     <string name="batch_names_more">%1$s 等，另有 %2$d 项</string>
@@ -1489,6 +1506,7 @@
     <string name="ai_cast_reassign_title">指定说话人</string>
     <string name="ai_cast_new_name_placeholder">输入新角色名</string>
     <string name="ai_voice_follow_default">跟随默认声音</string>
+    <string name="ai_voice_follow_single_with_name">跟随单人朗读（%1$s）</string>
     <string name="ai_voice_slot_narrator">旁白</string>
     <string name="ai_voice_slot_male_main">主要男声池</string>
     <string name="ai_voice_slot_female_main">主要女声池</string>

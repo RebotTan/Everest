@@ -894,6 +894,7 @@ internal fun XmAppContent(
                                 BookTtsSourcesScreen(
                                     bookManager = bookManager,
                                     readAloud = app.bookReadAloud,
+                                    onOpenVoicePool = { navigator.push(AppRoute.VoicePool) },
                                     onBack = { navigator.pop() },
                                 )
                             }
