@@ -117,9 +117,9 @@ object AlbumGlossaryExtractor {
             "规则：", // ui-text: data
             "1. 重点提取出场人物姓名（配音表/角色介绍图里的人物名优先），判断性别并标注 pronoun：男性填 \"He\"、女性填 \"She\"、非人/器物填 \"It\"、地名/宗门/未知填 \"None\"；若为最核心的男女主角（最多 1～3 位），标注 \"protagonist\":true，其余为 false。", // ui-text: data
             "2. 不要提取配音演员（CV/演播）名字、主播名字、平台宣传词、普通日常词汇。", // ui-text: data
-            "3. 若简介中提到角色的别名/绰号或明显易误读谐音，可填入 aliases 数组（没有则 []）。", // ui-text: data
+            "3. 若简介中提到角色的别名、绰号、尊称或其他称呼，填入 nicknames 数组（正文中保留原称呼，没有则 []）；仅有明确同音误读字时才填入 aliases 数组。", // ui-text: data
             "4. 仅输出合法 JSON 对象，格式严格如下：", // ui-text: data
-            "{\"entries\":[{\"term\":\"林动\",\"pronoun\":\"He\",\"protagonist\":true,\"aliases\":[\"林家少年\"]}]}", // ui-text: data
+            "{\"entries\":[{\"term\":\"林动\",\"pronoun\":\"He\",\"protagonist\":true,\"nicknames\":[\"武祖\",\"林家少年\"],\"aliases\":[]}]}", // ui-text: data
         ).joinToString("\n")
 
         val userText = buildString {
@@ -291,12 +291,28 @@ object AlbumGlossaryExtractor {
                         ?.filter { it.length in 1..16 && it != term }
                         ?.distinct()
                         .orEmpty()
+                    val nicknames = (
+                        (elem["nicknames"] as? JsonArray)
+                            ?: (elem["otherNames"] as? JsonArray)
+                            ?: (elem["titles"] as? JsonArray)
+                        )
+                        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+                        ?.filter { it.length in 1..20 && it != term }
+                        ?.distinct()
+                        .orEmpty()
                     val prev = seen[term]
                     seen[term] = if (prev == null) {
-                        GlossaryEntry(term = term, aliases = aliases, pronoun = pronoun, protagonist = isProtagonist)
+                        GlossaryEntry(
+                            term = term,
+                            aliases = aliases,
+                            nicknames = nicknames,
+                            pronoun = pronoun,
+                            protagonist = isProtagonist,
+                        )
                     } else {
                         prev.copy(
                             aliases = (prev.aliases + aliases).distinct(),
+                            nicknames = (prev.nicknames + nicknames).distinct(),
                             pronoun = if (prev.pronoun != GlossaryPronoun.None) prev.pronoun else pronoun,
                             protagonist = prev.protagonist || isProtagonist,
                         )

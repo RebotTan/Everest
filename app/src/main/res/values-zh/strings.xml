@@ -1536,4 +1536,8 @@
     <string name="book_layout_two_page_dual">双页</string>
     <string name="book_reader_pin_toc">固定目录</string>
     <string name="book_reader_unpin_toc">取消固定目录</string>
+    <string name="transcript_glossary_nicknames_title">角色别名 / 其他称呼</string>
+    <string name="transcript_glossary_nicknames_placeholder">如绰号、尊称，逗号或空格分隔</string>
+    <string name="transcript_glossary_nicknames_hint">角色的其他称呼：正文保留原称呼并纠错同音字，说话人标签自动归并到主名。</string>
+    <string name="transcript_glossary_nickname_remove">移除 %1$s</string>
 </resources>

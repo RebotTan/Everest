@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1072,8 +1074,8 @@ internal fun AlbumGlossaryEditor(
                 store.removeTerm(albumId, selectedEntry.term)
                 editingEntry = null
             },
-            onSave = { strict, pronoun, protagonist ->
-                store.updateEntry(albumId, albumTitle, selectedEntry.term, strict, pronoun, protagonist)
+            onSave = { strict, pronoun, protagonist, nicknames ->
+                store.updateEntry(albumId, albumTitle, selectedEntry.term, strict, pronoun, protagonist, nicknames)
                 editingEntry = null
             },
         )
@@ -1087,21 +1089,23 @@ private fun GlossaryGridPairRow(
     onSelect: (GlossaryEntry) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         GlossaryTermGridCell(
             entry = pair[0],
             cardBg = cardBg,
             onClick = { onSelect(pair[0]) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         if (pair.size > 1) {
             GlossaryTermGridCell(
                 entry = pair[1],
                 cardBg = cardBg,
                 onClick = { onSelect(pair[1]) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         } else {
             Spacer(Modifier.weight(1f))
@@ -1127,61 +1131,76 @@ private fun GlossaryTermGridCell(
     )
 
     Surface(
-        modifier = modifier.height(42.dp),
+        modifier = modifier.heightIn(min = 42.dp),
         shape = RoundedCornerShape(12.dp),
         color = cellBg,
         border = cellBorder,
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .quietClickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            if (entry.protagonist) {
-                Icon(
-                    imageVector = XmIcons.Filled.Star,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
-            Text(
-                text = entry.term,
-                fontSize = 14.sp,
-                fontWeight = if (entry.protagonist) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (entry.protagonist) scheme.onPrimaryContainer else scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (pronounLabel != null) {
-                val (bg, fg) = pronounBadgeColors(entry.pronoun, palette)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (entry.protagonist) {
+                    Icon(
+                        imageVector = XmIcons.Filled.Star,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
                 Text(
-                    text = pronounLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = fg,
+                    text = entry.term,
+                    fontSize = 14.sp,
+                    fontWeight = if (entry.protagonist) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (entry.protagonist) scheme.onPrimaryContainer else scheme.onSurface,
                     maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(bg)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (pronounLabel != null) {
+                    val (bg, fg) = pronounBadgeColors(entry.pronoun, palette)
+                    Text(
+                        text = pronounLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(bg)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                if (strictActive) {
+                    Text(
+                        text = stringResource(R.string.transcript_glossary_strict_short),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.amberFg,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.amberBg)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
             }
-            if (strictActive) {
+            if (entry.nicknames.isNotEmpty()) {
                 Text(
-                    text = stringResource(R.string.transcript_glossary_strict_short),
+                    text = entry.nicknames.joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.amberFg,
+                    color = if (entry.protagonist) scheme.onPrimaryContainer.copy(alpha = 0.72f) else scheme.onSurfaceVariant,
                     maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(palette.amberBg)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
@@ -1224,23 +1243,45 @@ private fun pronounBadgeColors(
     GlossaryPronoun.It, GlossaryPronoun.None -> palette.neutralBg to palette.neutralFg
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GlossaryTermOptionsDialog(
     entry: GlossaryEntry,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
-    onSave: (strict: Boolean, pronoun: GlossaryPronoun, protagonist: Boolean) -> Unit,
+    onSave: (strict: Boolean, pronoun: GlossaryPronoun, protagonist: Boolean, nicknames: List<String>) -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val palette = rememberSettingsSplicedPalette()
     var protagonist by remember(entry) { mutableStateOf(entry.protagonist) }
     var pronoun by remember(entry) { mutableStateOf(entry.pronoun) }
     var strict by remember(entry) { mutableStateOf(entry.strict) }
+    var nicknames by remember(entry) { mutableStateOf(entry.nicknames) }
+    var nicknameInput by remember(entry) { mutableStateOf("") }
     val isTwoChar = entry.term.length == 2
+
+    fun appendPendingNicknames(current: List<String>, raw: String): List<String> {
+        val parsed = AlbumGlossaryStore.parseNicknameInput(raw, excludeTerm = entry.term)
+        return if (parsed.isEmpty()) current else (current + parsed).distinct()
+    }
+
+    fun addNicknamesFromInput() {
+        if (nicknameInput.isBlank()) return
+        nicknames = appendPendingNicknames(nicknames, nicknameInput)
+        nicknameInput = ""
+    }
 
     XmAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(entry.term) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .softVerticalScroll(panel = true),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -1258,15 +1299,98 @@ private fun GlossaryTermOptionsDialog(
                         Text(
                             stringResource(R.string.transcript_glossary_protagonist_hint),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = scheme.onSurfaceVariant,
                         )
                     }
                     XmSwitch(checked = protagonist, onCheckedChange = null)
                 }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.transcript_glossary_nicknames_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurface,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        XmTextField(
+                            value = nicknameInput,
+                            onValueChange = { nicknameInput = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = stringResource(R.string.transcript_glossary_nicknames_placeholder),
+                            imeAction = ImeAction.Done,
+                            onImeAction = ::addNicknamesFromInput,
+                        )
+                        val canAdd = nicknameInput.isNotBlank()
+                        Box(
+                            modifier = Modifier
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (canAdd) scheme.primary else palette.softSurface)
+                                .quietClickable(enabled = canAdd, role = Role.Button, onClick = ::addNicknamesFromInput)
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.transcript_glossary_add),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (canAdd) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (nicknames.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            nicknames.forEach { nick ->
+                                val removeDesc = stringResource(R.string.transcript_glossary_nickname_remove, nick)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.softSurface)
+                                        .quietClickable(
+                                            role = Role.Button,
+                                            onClickLabel = removeDesc,
+                                        ) { nicknames = nicknames - nick }
+                                        .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = nick,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Icon(
+                                        imageVector = XmIcons.Outlined.Close,
+                                        contentDescription = removeDesc,
+                                        tint = scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.transcript_glossary_nicknames_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+
                 Text(
                     stringResource(R.string.transcript_glossary_pronoun_title),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = scheme.onSurface,
                 )
                 SheetPresets(
                     options = GlossaryPronoun.entries,
@@ -1277,7 +1401,7 @@ private fun GlossaryTermOptionsDialog(
                 Text(
                     stringResource(R.string.transcript_glossary_pronoun_hint),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                 )
                 if (isTwoChar) {
                     Row(
@@ -1296,7 +1420,7 @@ private fun GlossaryTermOptionsDialog(
                             Text(
                                 stringResource(R.string.transcript_glossary_strict_toggle_hint),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant,
                             )
                         }
                         XmSwitch(checked = strict, onCheckedChange = null)
@@ -1315,7 +1439,10 @@ private fun GlossaryTermOptionsDialog(
             SettingsPillButton(
                 label = stringResource(R.string.transcript_glossary_save),
                 primary = true,
-                onClick = { onSave(if (isTwoChar) strict else false, pronoun, protagonist) },
+                onClick = {
+                    val finalNicknames = appendPendingNicknames(nicknames, nicknameInput)
+                    onSave(if (isTwoChar) strict else false, pronoun, protagonist, finalNicknames)
+                },
             )
         },
     )

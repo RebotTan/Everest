@@ -19,17 +19,32 @@ internal class HotwordsFormatter(
         if (entries.isEmpty() || vocab.isEmpty()) return ""
 
         val deduped = LinkedHashMap<String, GlossaryEntry>()
-        for (entry in entries) {
-            val term = entry.term.trim()
-            if (term.length !in MinTermLength..MaxTermLength) continue
+        fun register(candidate: GlossaryEntry) {
+            val term = candidate.term.trim()
+            if (term.length !in MinTermLength..MaxTermLength) return
             val existing = deduped[term]
             if (existing == null) {
-                deduped[term] = entry.copy(term = term)
-            } else if ((entry.strict && !existing.strict) || (entry.protagonist && !existing.protagonist)) {
+                deduped[term] = candidate.copy(term = term)
+            } else if ((candidate.strict && !existing.strict) || (candidate.protagonist && !existing.protagonist)) {
                 deduped[term] = existing.copy(
-                    strict = existing.strict || entry.strict,
-                    protagonist = existing.protagonist || entry.protagonist,
+                    strict = existing.strict || candidate.strict,
+                    protagonist = existing.protagonist || candidate.protagonist,
                 )
+            }
+        }
+        for (entry in entries) {
+            register(entry)
+            for (nick in entry.nicknames) {
+                val clean = nick.trim()
+                if (clean.length in MinTermLength..MaxTermLength && clean != entry.term.trim()) {
+                    register(
+                        GlossaryEntry(
+                            term = clean,
+                            strict = false,
+                            protagonist = entry.protagonist,
+                        ),
+                    )
+                }
             }
         }
         if (deduped.isEmpty()) return ""

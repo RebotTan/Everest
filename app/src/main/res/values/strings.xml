@@ -1576,4 +1576,8 @@
     <string name="book_layout_two_page_dual">Always</string>
     <string name="book_reader_pin_toc">Pin chapters</string>
     <string name="book_reader_unpin_toc">Unpin chapters</string>
+    <string name="transcript_glossary_nicknames_title">Aliases &amp; other names</string>
+    <string name="transcript_glossary_nicknames_placeholder">e.g. nicknames, titles (comma or space)</string>
+    <string name="transcript_glossary_nicknames_hint">Other names for this character. Kept as spoken in text, boosted for recognition, and grouped under the main name.</string>
+    <string name="transcript_glossary_nickname_remove">Remove %1$s</string>
 </resources>
