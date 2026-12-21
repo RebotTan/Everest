@@ -1186,8 +1186,8 @@ internal fun BookCastManagerSheetView(
         val targetChar = characters.firstOrNull { it.name == charName }
         if (targetChar != null) {
             val isExtra = targetChar.tier == RoleTier.Extra
-            val pinned = targetChar.pinnedVoice
-            val isSystemFallback = pinned == null && targetChar.autoVoiceKey == VoiceRef.SYSTEM_DEFAULT_KEY
+            val pinned = targetChar.pinnedVoice?.takeUnless { it.isForcedSystemDefault }
+            val isSystemFallback = targetChar.isForcedSystemFallback
             val initialPicked = when {
                 pinned != null -> listOf(pinned)
                 isSystemFallback -> listOf(VoiceRef.systemDefault())
@@ -1266,7 +1266,12 @@ private fun VoiceSlotPickerDialog(
         selectedVoices = initialVoices,
         allowClear = initialVoices.isNotEmpty(),
         onConfirm = { picked ->
-            bookManager.multiRoleStore.updateVoicePool { cur ->
+            val syncGender = when (slot) {
+                PoolSlot.MaleMain -> RoleGender.Male
+                PoolSlot.FemaleMain -> RoleGender.Female
+                else -> null
+            }
+            bookManager.multiRoleStore.updateVoicePool(syncGenderHint = syncGender) { cur ->
                 when (slot) {
                     PoolSlot.Narrator -> cur.copy(narrator = picked.firstOrNull())
                     PoolSlot.MaleMain -> cur.copy(maleMainVoices = picked)
@@ -1523,7 +1528,8 @@ private fun castVoiceSubtitle(c: BookCharacter, resolved: VoiceRef?): String {
     val followDefaultLabel = stringResource(R.string.ai_voice_follow_default)
     val voiceLabel = resolved?.let { voiceRefDisplayLabel(it, sysDefaultLabel, followDefaultLabel) }
         ?: followDefaultLabel
-    return if (c.pinnedVoice != null) {
+    val pinned = c.pinnedVoice
+    return if (pinned != null && !pinned.isForcedSystemDefault) {
         stringResource(R.string.ai_cast_voice_locked, voiceLabel)
     } else {
         voiceLabel

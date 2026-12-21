@@ -788,6 +788,7 @@ private fun BookTtsManagerBody(
                             if (allowSingleSelect) {
                                 Modifier.quietClickable {
                                     bookManager.updateReaderSettings { it.copy(ttsEngineType = TtsEngineType.System) }
+                                    bookManager.multiRoleStore.clearForcedNarratorFallback()
                                     readAloud.applySettingsChanged(requeueAudio = true)
                                 }
                             } else {
@@ -1006,6 +1007,7 @@ private fun BookTtsManagerBody(
                                                 bookManager.updateReaderSettings {
                                                     it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
                                                 }
+                                                bookManager.multiRoleStore.clearForcedNarratorFallback()
                                                 readAloud.applySettingsChanged(requeueAudio = true)
                                             }
                                         },
@@ -1217,6 +1219,7 @@ private fun BookTtsManagerBody(
                                 bookManager.updateReaderSettings {
                                     it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = source.id)
                                 }
+                                bookManager.multiRoleStore.clearForcedNarratorFallback()
                                 readAloud.applySettingsChanged(requeueAudio = true)
                             }
                         },
@@ -1300,6 +1303,7 @@ private fun BookTtsManagerBody(
                 if (multiRoleActive) {
                     readAloud.refreshMultiRoleBindings(requeue = true)
                 } else {
+                    bookManager.multiRoleStore.clearForcedNarratorFallback()
                     readAloud.applySettingsChanged(requeueAudio = true)
                 }
             },
@@ -1322,6 +1326,7 @@ private fun BookTtsManagerBody(
                 if (multiRoleActive) {
                     readAloud.refreshMultiRoleBindings(requeue = true)
                 } else {
+                    bookManager.multiRoleStore.clearForcedNarratorFallback()
                     readAloud.applySettingsChanged(requeueAudio = true)
                 }
                 showVoicePicker = false
@@ -1350,6 +1355,7 @@ private fun BookTtsManagerBody(
                     bookManager.updateReaderSettings {
                         it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
                     }
+                    bookManager.multiRoleStore.clearForcedNarratorFallback()
                     readAloud.applySettingsChanged(requeueAudio = true)
                 } else {
                     readAloud.refreshMultiRoleBindings(requeue = true)
@@ -1385,6 +1391,7 @@ private fun BookTtsManagerBody(
                     bookManager.updateReaderSettings {
                         it.copy(ttsEngineType = TtsEngineType.Http, ttsHttpSourceId = target.id)
                     }
+                    bookManager.multiRoleStore.clearForcedNarratorFallback()
                 }
                 if (selectThis || (bookManager.readerSettings.value.ttsEngineType == TtsEngineType.Http && activeHttpId == target.id)) {
                     readAloud.applySettingsChanged(requeueAudio = true)
