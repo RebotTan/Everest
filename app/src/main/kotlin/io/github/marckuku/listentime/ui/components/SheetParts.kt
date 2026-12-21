@@ -266,6 +266,7 @@ internal fun HoldStepPill(
 }
 
 internal val LocalFloatingSheetDismiss = staticCompositionLocalOf<(() -> Unit)?> { null }
+internal val LocalFloatingSheetImmediateDismiss = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /**
  * Shared v4.0 floating rounded sheet container (`surfaceContainerLow`, 18dp horizontal / 16dp top / 18dp bottom
@@ -312,7 +313,10 @@ internal fun FloatingSheet(
         contentWindowInsets = { WindowInsets.safeDrawing },
         floating = true,
     ) {
-        CompositionLocalProvider(LocalFloatingSheetDismiss provides dismissWithAnimation) {
+        CompositionLocalProvider(
+            LocalFloatingSheetDismiss provides dismissWithAnimation,
+            LocalFloatingSheetImmediateDismiss provides dismissOnce,
+        ) {
             val baseModifier = Modifier.fillMaxWidth().let {
                 if (scrollable) it.softVerticalScroll(panel = true) else it
             }

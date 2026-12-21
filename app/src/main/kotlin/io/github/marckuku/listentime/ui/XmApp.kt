@@ -1044,7 +1044,6 @@ internal fun XmAppContent(
         }
     }
     }
-    }
     // What the player opens on is what the mini player shows, so the two can never disagree.
     val songActive = playingSong != null
     // Remember which tab each player was left on so reopening returns to 文稿 / 歌词 / 评论 instead of resetting to 播放.
@@ -1101,6 +1100,7 @@ internal fun XmAppContent(
     }
     // 应用更新 shows wherever the listener is: the automatic check may have found a release while 关于 was closed.
     if (updates != null) io.github.marckuku.listentime.ui.components.UpdateDialogs(updates)
+    }
     }
 }
 

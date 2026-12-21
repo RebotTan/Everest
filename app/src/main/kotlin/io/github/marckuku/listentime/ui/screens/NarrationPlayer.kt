@@ -257,6 +257,7 @@ internal fun NarrationPlayer(
             )
             NarrationTool.Purify -> PurificationSheet(
                 manager, controller.currentBook, controller.currentChapters.getOrNull(state.chapterIndex), state.processed,
+                onBeforeNavigate = dismiss,
             ) { tool = NarrationTool.Reading }
         }
         reassignTarget?.let { chip ->

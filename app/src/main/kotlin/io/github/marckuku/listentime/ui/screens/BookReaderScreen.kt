@@ -631,7 +631,7 @@ fun BookReaderScreen(
     }
 
     fun goChapter(nextIdx: Int, endOfChapter: Boolean = false, byUser: Boolean = true) {
-        if (chapters.isEmpty() || chapterSwitching) return
+        if (chapters.isEmpty()) return
         if (nextIdx < 0) {
             scope.launch { snackbar?.showSnackbar(resources.getString(R.string.book_reader_first_chapter)) }
             return
@@ -654,6 +654,7 @@ fun BookReaderScreen(
             }
             return
         }
+        if (loadedChapter?.index == resolved && !loadError && !endOfChapter) return
         jumpToLastPage = endOfChapter
         targetCharPos = 0
         reloadNonce = 0
@@ -670,7 +671,11 @@ fun BookReaderScreen(
             chapterSwitching = false
             loadError = false
         } else {
+            // Jump immediately to the target chapter's loading page so TOC/slider jumps give instant feedback.
+            loadedChapter = null
+            loading = true
             chapterSwitching = true
+            loadError = false
         }
         chapterIndex = resolved
     }
@@ -697,13 +702,25 @@ fun BookReaderScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(Unit) { detectTapGestures { showChrome = !showChrome } },
+                        .pointerInput(Unit) { detectTapGestures { showChrome = !showChrome } }
+                        .padding(horizontal = 32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        currentChapter?.title?.takeIf { it.isNotBlank() }?.let { targetTitle ->
+                            Text(
+                                text = targetTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.text,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         CircularProgressIndicator(
                             modifier = Modifier.size(26.dp),
                             strokeWidth = 2.5.dp,
@@ -722,13 +739,25 @@ fun BookReaderScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(Unit) { detectTapGestures { showChrome = !showChrome } },
+                        .pointerInput(Unit) { detectTapGestures { showChrome = !showChrome } }
+                        .padding(horizontal = 32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        currentChapter?.title?.takeIf { it.isNotBlank() }?.let { targetTitle ->
+                            Text(
+                                text = targetTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.text,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.book_reader_load_failed),
                             style = MaterialTheme.typography.bodyLarge,
@@ -1179,6 +1208,7 @@ fun BookReaderScreen(
                 onOpenCache = if (book.isLocal) null else ({ showCache = true }),
                 onSelect = { idx ->
                     showToc = false
+                    showChrome = false
                     goChapter(idx, endOfChapter = false)
                 },
                 onDismiss = { showToc = false },
