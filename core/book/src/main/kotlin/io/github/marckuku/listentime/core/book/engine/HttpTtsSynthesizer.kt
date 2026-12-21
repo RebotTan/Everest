@@ -197,9 +197,31 @@ object ReadAloudTextSplitter {
         '\u2018' to '\u2019', // ‘ ’
     )
     private val NonDialoguePrefixRegex = Regex(
-        """(?:叫做|名为|称为|号称|所谓|写着|刻着|印着|题着|标着|标注|一词|二字|三字|四字|四个字|三个字|两个字)\s*$""", // ui-text: data
+        """(?:叫做|名为|称为|号称|所谓|一词|二字|三字|四字|四个字|三个字|两个字|几个字)\s*$""", // ui-text: data
     )
-    private val ShortQuoteStopChars = setOf('，', '。', '！', '？', '!', '?', '；', ';', '…', '\n')
+    private val ProverbPrefixRegex = Regex(
+        """(?:所谓|正所谓|常言道|俗话说|俗话道|老话说|古人云|古语云|古话说|有道是|诗云|词云|书云|经云|兵法云|谚语说|传言道)\s*[：:，,]?\s*$""", // ui-text: data
+    )
+    private val WrittenSignPrefixRegex = Regex(
+        """(?:写着|刻着|印着|题着|标着|标注|绣着|画着|铸着|写有|刻有|印有|牌匾上|石碑上|纸条上|屏幕显示|弹窗提示|提示音?)\s*(?:一行字|几个字|大字|小字)?\s*[：:]?\s*$""", // ui-text: data
+    )
+    private val SoundEffectInnerRegex = Regex(
+        """^[啪砰轰咔嚓哗唰嗖噗咚叮当哐吱嘎嗡嘶呼呜滴哒嗒咣嘭噗嗤咕咚咯噔轰隆咔哒啪嗒—…！!。，,～~]+$""", // ui-text: data
+    )
+    private val SoundEffectAfterRegex = Regex(
+        """^(?:的一声|地一声|一声|巨响|闷响|脆响|轻响)""", // ui-text: data
+    )
+    private val InlineAfterRegex = Regex(
+        """^(?:的|地|之|式|般|似|一样|一般|罢了|而已|吗|呢|吧|啊|呀|么|、|和|与|及|或|以及|等|二字|三字|四字|几个字|大字|小字|一词|字样|称号|标签|口号|原则|规矩|眼神|目光|表情|神色|脸色|姿态|语气|念头|想法|按钮|选项|[）)\]】》])""", // ui-text: data
+    )
+    private val SpeechVerbEndRegex = Regex(
+        """(?:说|道|问|答|喊|叫|笑|叹|喝|骂|吼|嚷|喃|语|哼|劝|催|斥)$""", // ui-text: data
+    )
+    private val SubjectPredicateAfterRegex = Regex(
+        """^(?:并不是|本身|就是|不过|成了|成为|早已|已经|其实|意味着|代表|这句|这话|这两个|这三个|这四个|[是乃也都才只在对让令使])""", // ui-text: data
+    )
+    private val DialogueOpenPunctChars = setOf('：', ':', '，', ',', '。', '！', '？', '.', '!', '?', '…', '；', ';', '—', '\u201D', '\u300D', '\u300F')
+    private val DialogueEndPunctChars = setOf('。', '！', '？', '!', '?', '…', '，', ',', '—', '~', '～', ';', '；', '.')
     private val EmDashDialogueRegex = Regex("""^(?:——|—)\s*\S.*$""")
     private val ColonSpeechVerbRegex = Regex(
         """(?:说|道|问|笑|喝|喊|答|叫|叹|骂|斥|劝|催|哼|语|喃|嘀咕|自语|开口|插话|回应|解释|提醒|叮嘱|传音|暗想|心想|心道|暗道|低声|轻声|沉声|淡声|冷声|厉声|怒声)\s*[：:]""", // ui-text: data
@@ -210,11 +232,58 @@ object ReadAloudTextSplitter {
 
     private fun closingFor(open: Char): Char? = DirectedQuotePairs[open] ?: IntraQuotePairs[open]
 
-    private fun isLikelyNounQuote(before: String, inner: String): Boolean {
-        val trimmed = inner.trim()
-        if (trimmed.isEmpty() || trimmed.length > 4) return false
-        if (trimmed.any { it in ShortQuoteStopChars }) return false
-        return NonDialoguePrefixRegex.containsMatchIn(before)
+    private fun isInlineNonDialogueQuote(
+        openChar: Char,
+        before: String,
+        inner: String,
+        after: String,
+    ): Boolean {
+        val trimmedInner = inner.trim()
+        val trimmedBefore = before.trimEnd()
+        val trimmedAfter = after.trimStart()
+        if (trimmedInner.isEmpty()) return true
+
+        // Rule 1: Single quotes are inline citations/terms unless introduced as a full speech clause.
+        if (openChar == '\u2018') {
+            val isExplicitSpeechOpen = trimmedBefore.isEmpty() ||
+                (trimmedBefore.endsWith('：') || trimmedBefore.endsWith(':')) && ColonSpeechVerbRegex.containsMatchIn(trimmedBefore)
+            val endsSentence = trimmedInner.lastOrNull() in setOf('。', '！', '？', '!', '?', '…')
+            if (!(isExplicitSpeechOpen && endsSentence)) return true
+        }
+
+        // Rule 2: Onomatopoeia / sound effects.
+        if (trimmedInner.length <= 8 &&
+            (SoundEffectInnerRegex.matches(trimmedInner) || SoundEffectAfterRegex.containsMatchIn(trimmedAfter))
+        ) {
+            return true
+        }
+
+        // Rule 3: Proverbs, sayings, written inscriptions, and noun/title quotes.
+        if (ProverbPrefixRegex.containsMatchIn(trimmedBefore)) return true
+        if (trimmedInner.length <= 36 && WrittenSignPrefixRegex.containsMatchIn(trimmedBefore)) return true
+        if (trimmedInner.length <= 20 && NonDialoguePrefixRegex.containsMatchIn(trimmedBefore)) return true
+
+        // Rule 4: Grammatical attachment right after closing quote (modifier/conjunction/appositive).
+        if (InlineAfterRegex.containsMatchIn(trimmedAfter)) return true
+
+        // Rule 5: Mid-clause embedded quote with neither clause punctuation nor speech verb before opening quote.
+        if (trimmedBefore.isNotEmpty()) {
+            val prevChar = trimmedBefore.last()
+            if (prevChar !in DialogueOpenPunctChars && !SpeechVerbEndRegex.containsMatchIn(trimmedBefore)) {
+                return true
+            }
+        }
+
+        // Rule 6: Sentence-leading subject quote without internal dialogue punctuation, followed by predicate.
+        val hasInternalDialogueEndPunct = trimmedInner.lastOrNull() in DialogueEndPunctChars
+        if (!hasInternalDialogueEndPunct && trimmedInner.length <= 24 && trimmedAfter.isNotEmpty()) {
+            val firstAfter = trimmedAfter.first()
+            if (firstAfter.isLetterOrDigit() && SubjectPredicateAfterRegex.containsMatchIn(trimmedAfter)) {
+                return true
+            }
+        }
+
+        return false
     }
 
     internal fun splitParagraphByQuotes(para: String): List<Pair<String, SegmentKind>> =
@@ -228,25 +297,30 @@ object ReadAloudTextSplitter {
         var cursor = 0
         val len = para.length
 
-        fun emitNarrationChunk(raw: String) {
+        fun emitNarrationChunk(raw: String, skipColonSplit: Boolean = false) {
             val trimmed = raw.trim()
             if (trimmed.isEmpty() || !hasSpeakableContent(trimmed)) return
             // Check for colon-introduced unquoted dialogue inside narration spans.
-            val verbMatch = ColonSpeechVerbRegex.find(trimmed)
-            val colonEnd = when {
-                verbMatch != null -> verbMatch.range.last + 1
-                out.isEmpty() -> LeadingSpeakerColonRegex.find(trimmed)?.let { it.range.last + 1 }
-                else -> null
-            }
-            if (colonEnd != null && colonEnd < trimmed.length) {
-                val head = trimmed.substring(0, colonEnd).trim()
-                val tail = trimmed.substring(colonEnd).trim()
-                if (tail.length >= 2 && hasSpeakableContent(tail)) {
-                    if (head.isNotEmpty() && hasSpeakableContent(head)) {
-                        out += head to SegmentKind.Narration
+            if (!skipColonSplit) {
+                val verbMatch = ColonSpeechVerbRegex.find(trimmed)
+                val colonEnd = when {
+                    verbMatch != null -> verbMatch.range.last + 1
+                    out.isEmpty() -> LeadingSpeakerColonRegex.find(trimmed)?.let { it.range.last + 1 }
+                    else -> null
+                }
+                if (colonEnd != null && colonEnd < trimmed.length) {
+                    val head = trimmed.substring(0, colonEnd).trim()
+                    val tail = trimmed.substring(colonEnd).trim()
+                    val tailStartsWithQuote = tail.firstOrNull()?.let { it in DirectedQuotePairs || it in IntraQuotePairs } == true
+                    val isNonDialogueHead = ProverbPrefixRegex.containsMatchIn(head) ||
+                        WrittenSignPrefixRegex.containsMatchIn(head)
+                    if (!tailStartsWithQuote && !isNonDialogueHead && tail.length >= 2 && hasSpeakableContent(tail)) {
+                        if (head.isNotEmpty() && hasSpeakableContent(head)) {
+                            out += head to SegmentKind.Narration
+                        }
+                        out += tail to SegmentKind.Dialogue
+                        return
                     }
-                    out += tail to SegmentKind.Dialogue
-                    return
                 }
             }
             out += trimmed to SegmentKind.Narration
@@ -297,6 +371,7 @@ object ReadAloudTextSplitter {
         }
 
         var narrationStart = cursor
+        var skippedInlineQuote = false
         var i = cursor
         while (i < len) {
             val ch = para[i]
@@ -312,7 +387,8 @@ object ReadAloudTextSplitter {
                     // Directed quote opens and runs to the end of the paragraph (standard multi-paragraph speech).
                     val inner = para.substring(i + 1)
                     if (hasSpeakableContent(inner)) {
-                        emitNarrationChunk(para.substring(narrationStart, i))
+                        emitNarrationChunk(para.substring(narrationStart, i), skipColonSplit = skippedInlineQuote)
+                        skippedInlineQuote = false
                         val dlg = para.substring(i).trim()
                         if (dlg.isNotEmpty()) out += dlg to SegmentKind.Dialogue
                         state.openQuote = ch
@@ -324,12 +400,15 @@ object ReadAloudTextSplitter {
             }
             val inner = para.substring(i + 1, closeIdx)
             val before = para.substring(narrationStart, i)
-            if (!hasSpeakableContent(inner) || isLikelyNounQuote(before, inner)) {
-                // Keep non-dialogue noun quotes glued inside the surrounding narration span.
+            val after = para.substring(closeIdx + 1)
+            if (!hasSpeakableContent(inner) || isInlineNonDialogueQuote(ch, before, inner, after)) {
+                // Keep non-dialogue inline quotes glued inside the surrounding narration span.
+                skippedInlineQuote = true
                 i = closeIdx + 1
                 continue
             }
-            emitNarrationChunk(before)
+            emitNarrationChunk(before, skipColonSplit = skippedInlineQuote)
+            skippedInlineQuote = false
             val quoteText = para.substring(i, closeIdx + 1).trim()
             if (quoteText.isNotEmpty() && hasSpeakableContent(quoteText)) {
                 out += quoteText to SegmentKind.Dialogue
@@ -338,7 +417,7 @@ object ReadAloudTextSplitter {
             narrationStart = i
         }
         if (narrationStart < len) {
-            emitNarrationChunk(para.substring(narrationStart))
+            emitNarrationChunk(para.substring(narrationStart), skipColonSplit = skippedInlineQuote)
         }
         return out.ifEmpty { listOf(para to SegmentKind.Narration) }
     }

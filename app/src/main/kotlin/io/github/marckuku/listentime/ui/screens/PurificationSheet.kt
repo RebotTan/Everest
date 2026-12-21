@@ -92,6 +92,7 @@ internal fun PurificationSheet(
     chapter: BookChapter? = null,
     content: ProcessedChapter? = null,
     selectedText: String = "",
+    onBeforeNavigate: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val store = manager.replaceRules
@@ -274,7 +275,7 @@ internal fun PurificationSheet(
             onCancel = ::finishEdit,
             onSave = { rule -> save({ finishEdit() }) { it.merge(listOf(rule)) } },
             onDelete = { delete = setOf(draft.id) },
-            onCloseSheet = { editor = null; onDismiss() })
+            onCloseSheet = { editor = null; (onBeforeNavigate ?: onDismiss)() })
     }
     if (original && content != null) {
         FloatingSheet(onDismiss = { original = false }, scrollable = true) { dismiss ->
@@ -671,7 +672,7 @@ internal fun PurificationSheet(
             reason = reason,
             featureName = stringResource(R.string.ai_purify_scan_action),
             onDismiss = { promptScanReason = null },
-            onBeforeNavigate = onDismiss,
+            onBeforeNavigate = onBeforeNavigate ?: onDismiss,
         )
     }
 }

@@ -25,7 +25,9 @@ import io.github.marckuku.listentime.core.book.store.BookSourceStore
 import io.github.marckuku.listentime.core.book.store.BookshelfStore
 import io.github.marckuku.listentime.core.book.store.ChapterCache
 import io.github.marckuku.listentime.core.book.store.HttpTtsStore
+import io.github.marckuku.listentime.core.book.store.HttpTtsUrlRefreshResult
 import io.github.marckuku.listentime.core.book.store.ReaderSettingsStore
+import io.github.marckuku.listentime.core.book.narration.VoiceReconcileReport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +71,13 @@ data class SourceTestResult(
     val error: String? = null,
 )
 
+data class HttpTtsSyncOutcome(
+    val importResult: BookSourceImportResult,
+    val refreshDiff: HttpTtsUrlRefreshResult? = null,
+    val reconcile: VoiceReconcileReport = VoiceReconcileReport(),
+    val singleVoiceResetToSystem: Boolean = false,
+)
+
 /**
  * High-level coordinator for book sources, bookshelf, search, chapter loading and source switching.
  */
@@ -107,6 +116,10 @@ class BookManager(
     val searchHistory: StateFlow<List<String>> = searchHistoryStore.history
     val chapterCacheVersion: StateFlow<Int> = chapterCache.version
     val cacheTasks: StateFlow<Map<String, BookCacheTask>> = cacheDownloader.tasks
+
+    init {
+        reconcileTtsReferences()
+    }
 
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchSemaphore = Semaphore(MAX_PREFETCH_CONCURRENCY)
@@ -367,30 +380,150 @@ class BookManager(
 
     fun removeSource(sourceUrl: String) = removeSources(setOf(sourceUrl))
 
-    fun importHttpTtsFromText(rawJson: String): BookSourceImportResult =
-        httpTtsStore.importJson(rawJson)
-
-    suspend fun importHttpTtsFromUrl(url: String): Result<BookSourceImportResult> = withContext(Dispatchers.IO) {
-        runCatching {
-            val trimmed = url.trim()
-            require(BookNetworkUtils.isAbsUrl(trimmed)) { "Invalid URL" }
-            val req = Request.Builder()
-                .url(trimmed)
-                .header("User-Agent", DEFAULT_BOOK_USER_AGENT)
-                .get()
-                .build()
-            val body = BookHttpClient.defaultClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                BookNetworkUtils.decodeResponse(resp, "UTF-8")
-            }
-            httpTtsStore.importJson(body)
-        }
+    fun importHttpTtsFromText(rawJson: String): BookSourceImportResult {
+        val result = httpTtsStore.importJson(rawJson)
+        reconcileTtsReferences()
+        return result
     }
 
+    suspend fun importHttpTtsFromUrl(url: String): Result<BookSourceImportResult> =
+        syncHttpTtsUrl(url, isRefresh = false).map { it.importResult }
+
+    suspend fun refreshHttpTtsSource(sourceId: Long): Result<HttpTtsSyncOutcome> {
+        val targetUrl = httpTtsStore.get(sourceId)?.importUrl?.trim().orEmpty()
+        if (targetUrl.isEmpty()) {
+            return Result.failure(IllegalArgumentException("No import URL"))
+        }
+        return syncHttpTtsUrl(targetUrl, isRefresh = true)
+    }
+
+    suspend fun refreshAllHttpTtsUrls(): Result<HttpTtsSyncOutcome> = withContext(Dispatchers.IO) {
+        val urls = httpTtsStore.sources.value.mapNotNull { it.importUrl?.trim()?.takeIf(String::isNotEmpty) }.distinct()
+        if (urls.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("No linked HTTP TTS sources"))
+        }
+        var addedSources = 0
+        var updatedSources = 0
+        var removedSources = 0
+        var addedVoices = 0
+        var removedVoices = 0
+        val removedIds = LinkedHashSet<Long>()
+        val updatedIds = LinkedHashSet<Long>()
+        val removedTones = LinkedHashMap<Long, Set<String>>()
+        var resetPoolSlots = 0
+        var removedPoolVoices = 0
+        var resetCharacters = 0
+        var singleReset = false
+        var succeeded = 0
+        var lastErr: Throwable? = null
+
+        for (url in urls) {
+            val res = syncHttpTtsUrl(url, isRefresh = true)
+            res.onSuccess { outcome ->
+                succeeded++
+                outcome.refreshDiff?.let { d ->
+                    addedSources += d.addedSources
+                    updatedSources += d.updatedSources
+                    removedSources += d.removedSources
+                    addedVoices += d.addedVoices
+                    removedVoices += d.removedVoices
+                    removedIds.addAll(d.removedSourceIds)
+                    updatedIds.addAll(d.updatedSourceIds)
+                    d.removedTonesBySource.forEach { (k, v) -> removedTones[k] = removedTones[k].orEmpty() + v }
+                }
+                resetPoolSlots += outcome.reconcile.resetPoolSlots
+                removedPoolVoices += outcome.reconcile.removedPoolVoices
+                resetCharacters += outcome.reconcile.resetCharacters
+                if (outcome.singleVoiceResetToSystem) singleReset = true
+            }.onFailure { lastErr = it }
+        }
+
+        if (succeeded == 0) {
+            return@withContext Result.failure(lastErr ?: IllegalStateException("Refresh failed"))
+        }
+        val combinedDiff = HttpTtsUrlRefreshResult(
+            addedSources = addedSources,
+            updatedSources = updatedSources,
+            removedSources = removedSources,
+            addedVoices = addedVoices,
+            removedVoices = removedVoices,
+            removedSourceIds = removedIds,
+            updatedSourceIds = updatedIds,
+            removedTonesBySource = removedTones,
+        )
+        Result.success(
+            HttpTtsSyncOutcome(
+                importResult = BookSourceImportResult(addedSources, updatedSources, 0),
+                refreshDiff = combinedDiff,
+                reconcile = VoiceReconcileReport(resetPoolSlots, removedPoolVoices, resetCharacters),
+                singleVoiceResetToSystem = singleReset,
+            ),
+        )
+    }
+
+    private suspend fun syncHttpTtsUrl(url: String, isRefresh: Boolean): Result<HttpTtsSyncOutcome> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = url.trim()
+                require(BookNetworkUtils.isAbsUrl(trimmed)) { "Invalid URL" }
+                val req = Request.Builder()
+                    .url(trimmed)
+                    .header("User-Agent", DEFAULT_BOOK_USER_AGENT)
+                    .get()
+                    .build()
+                val body = BookHttpClient.defaultClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    BookNetworkUtils.decodeResponse(resp, "UTF-8")
+                }
+                val parsed = HttpTtsSource.parseList(body)
+                if (parsed.isEmpty()) error("No valid HTTP TTS config")
+                val diff = httpTtsStore.refreshFromUrl(trimmed, parsed, isInitialImport = !isRefresh)
+                (diff.updatedSourceIds + diff.removedSourceIds).forEach { id ->
+                    val key = "httpTts:$id"
+                    SourceJsScopeCache.clear(key)
+                    BookRateLimiter.clear(key)
+                }
+                diff.removedSourceIds.forEach { id ->
+                    io.github.marckuku.listentime.core.book.store.SourceStateStore.removeAll("httpTts:$id")
+                }
+                var activeToneRemoved = false
+                val curSettings = readerSettingsStore.settings.value
+                diff.removedTonesBySource.forEach { (srcId, removedTones) ->
+                    val key = "httpTts:$srcId"
+                    val selectedTone = io.github.marckuku.listentime.core.book.store.SourceStateStore.getSelectedToneId(key)
+                    if (selectedTone != null && selectedTone in removedTones) {
+                        io.github.marckuku.listentime.core.book.store.SourceStateStore.setSelectedToneId(key, null)
+                        if (curSettings.ttsHttpSourceId == srcId && curSettings.ttsEngineType == TtsEngineType.Http) {
+                            activeToneRemoved = true
+                        }
+                    }
+                }
+                val (reconcile, singleReset) = reconcileTtsReferences(forceSingleSystemFallback = activeToneRemoved)
+                HttpTtsSyncOutcome(
+                    importResult = BookSourceImportResult(diff.addedSources, diff.updatedSources, 0),
+                    refreshDiff = diff,
+                    reconcile = reconcile,
+                    singleVoiceResetToSystem = singleReset,
+                )
+            }
+        }
+
     fun saveHttpTts(source: HttpTtsSource): HttpTtsSource {
-        SourceJsScopeCache.clear(source.getKey())
-        BookRateLimiter.clear(source.getKey())
-        return httpTtsStore.upsert(source)
+        val key = source.getKey()
+        SourceJsScopeCache.clear(key)
+        BookRateLimiter.clear(key)
+        val saved = httpTtsStore.upsert(source)
+        val selectedTone = io.github.marckuku.listentime.core.book.store.SourceStateStore.getSelectedToneId(key)
+        val toneRemoved = selectedTone != null && saved.speakers.none { it.toneID == selectedTone }
+        if (toneRemoved) {
+            io.github.marckuku.listentime.core.book.store.SourceStateStore.setSelectedToneId(key, null)
+        }
+        val curSettings = readerSettingsStore.settings.value
+        val activeToneRemoved = toneRemoved &&
+            curSettings.ttsHttpSourceId == saved.id &&
+            curSettings.ttsEngineType == TtsEngineType.Http
+        reconcileTtsReferences(forceSingleSystemFallback = activeToneRemoved)
+        return saved
     }
 
     fun removeHttpTts(id: Long) = removeHttpTts(setOf(id))
@@ -404,14 +537,14 @@ class BookManager(
         }
         httpTtsStore.removeAll(ids)
         if (readerSettingsStore.settings.value.ttsHttpSourceId in ids) {
-            val nextId = httpTtsStore.sources.value.firstOrNull()?.id
             readerSettingsStore.update { cur ->
                 cur.copy(
-                    ttsHttpSourceId = nextId,
-                    ttsEngineType = if (nextId == null) TtsEngineType.System else cur.ttsEngineType,
+                    ttsHttpSourceId = null,
+                    ttsEngineType = TtsEngineType.System,
                 )
             }
         }
+        reconcileTtsReferences()
     }
 
     fun clearHttpTts() {
@@ -429,6 +562,28 @@ class BookManager(
                 ttsEngineType = if (cur.ttsEngineType == TtsEngineType.Http) TtsEngineType.System else cur.ttsEngineType,
             )
         }
+        reconcileTtsReferences()
+    }
+
+    fun reconcileTtsReferences(forceSingleSystemFallback: Boolean = false): Pair<VoiceReconcileReport, Boolean> {
+        val valid = httpTtsStore.sources.value
+        val validIds = valid.mapTo(HashSet()) { it.id }
+        val curSettings = readerSettingsStore.settings.value
+        val curHttpId = curSettings.ttsHttpSourceId
+        val invalidSingleSource = curHttpId != null && curHttpId !in validIds
+        var singleReset = false
+        if (invalidSingleSource || forceSingleSystemFallback) {
+            val wasHttp = curSettings.ttsEngineType == TtsEngineType.Http
+            readerSettingsStore.update { cur ->
+                cur.copy(
+                    ttsHttpSourceId = if (invalidSingleSource) null else cur.ttsHttpSourceId,
+                    ttsEngineType = if (wasHttp && (invalidSingleSource || forceSingleSystemFallback)) TtsEngineType.System else cur.ttsEngineType,
+                )
+            }
+            singleReset = wasHttp
+        }
+        val report = multiRoleStore.reconcileHttpSources(valid)
+        return report to singleReset
     }
 
     fun setSourceEnabled(sourceUrl: String, enabled: Boolean) {
@@ -1000,6 +1155,7 @@ class BookManager(
         httpTtsStore.replaceAll(data.httpTts)
         covers.saveScope(data.coverScope)
         data.multiRole?.let { multiRoleStore.restoreBackup(it) }
+        reconcileTtsReferences()
     }
 
     private fun matchChapterIndex(

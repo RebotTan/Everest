@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.Dp
+import io.github.marckuku.listentime.core.designsystem.LocalWindowSpec
 import io.github.marckuku.listentime.core.designsystem.XmAlertDialog
 import io.github.marckuku.listentime.core.model.MusicItem
 import androidx.compose.material3.Icon
@@ -293,9 +294,10 @@ fun LibraryScreen(
         },
     ) { padding ->
         val dockHeight = LocalDockHeight.current
+        val windowSpec = LocalWindowSpec.current
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier.widthIn(max = XmLayout.ContentWidth).fillMaxSize().softScrollEdges(list), list,
+                Modifier.widthIn(max = windowSpec.browseMaxWidth.coerceAtMost(960.dp)).fillMaxSize().softScrollEdges(list), list,
                 contentPadding = PaddingValues(top = 4.dp, bottom = dockHeight + if (managing) SelectionToolbarSpace else XmLayout.ItemGap),
             ) {
                 if (recent.isNotEmpty() && !managing) {

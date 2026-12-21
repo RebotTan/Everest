@@ -42,7 +42,7 @@ internal fun AiRequiredDialog(
     onBeforeNavigate: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = LocalOpenAiSettings.current,
 ) {
-    val sheetDismiss = LocalFloatingSheetDismiss.current
+    val sheetDismiss = LocalFloatingSheetImmediateDismiss.current ?: LocalFloatingSheetDismiss.current
     val titleRes = when (reason) {
         AiRequirementReason.Unconfigured -> R.string.ai_required_title_unconfigured
         AiRequirementReason.Disabled -> R.string.ai_required_title_disabled

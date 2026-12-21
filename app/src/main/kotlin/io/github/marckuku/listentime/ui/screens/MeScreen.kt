@@ -47,6 +47,7 @@ fun MeScreen(
     downloadsSummary: String? = null,
     aiSummary: String? = null,
     versionLabel: String? = null,
+    selectedSection: MeSettingSection? = null,
 ) {
     val state = viewModel?.accounts?.collectAsStateWithLifecycle()?.value ?: AccountsState.Ready(emptyList())
     val primary = (state as? AccountsState.Ready)?.accounts?.firstOrNull { it.primary }
@@ -91,6 +92,7 @@ fun MeScreen(
                     onAppearance = onAppearance,
                     onBackup = onBackup,
                     onAbout = onAbout,
+                    selectedSection = selectedSection,
                 )
             }
         }

@@ -33,6 +33,18 @@ data class VoiceRef(
             TtsEngineType.Http -> "http:${httpSourceId ?: 0L}:${httpToneId.orEmpty()}"
             TtsEngineType.System -> "sys:$systemEnginePkg:$systemVoiceName"
         }
+
+    val isSystemDefault: Boolean
+        get() = engineType == TtsEngineType.System && systemEnginePkg.isBlank() && systemVoiceName.isBlank()
+
+    /** True only for synthetic fallback references created when a source or voice was deleted (blank [label]). */
+    val isForcedSystemDefault: Boolean
+        get() = isSystemDefault && label.isBlank()
+
+    companion object {
+        const val SYSTEM_DEFAULT_KEY = "sys::"
+        fun systemDefault(): VoiceRef = VoiceRef(engineType = TtsEngineType.System)
+    }
 }
 
 /**
@@ -75,7 +87,14 @@ data class BookCharacter(
     val pinnedVoice: VoiceRef? = null,
     val autoVoiceKey: String? = null,
     val lockedByUser: Boolean = false,
-)
+    val forcedSystemFallback: Boolean = false,
+) {
+    /** True when the character fell back to System Default due to a deleted source/voice and may auto-sync once pool voices return. */
+    val isForcedSystemFallback: Boolean
+        get() = forcedSystemFallback ||
+            autoVoiceKey == VoiceRef.SYSTEM_DEFAULT_KEY ||
+            pinnedVoice?.isForcedSystemDefault == true
+}
 
 @Serializable
 data class BookCast(

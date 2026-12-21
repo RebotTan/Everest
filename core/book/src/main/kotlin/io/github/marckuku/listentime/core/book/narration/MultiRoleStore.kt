@@ -1,6 +1,8 @@
 package io.github.marckuku.listentime.core.book.narration
 
 import io.github.marckuku.listentime.core.book.model.BookJson
+import io.github.marckuku.listentime.core.book.model.HttpTtsSource
+import io.github.marckuku.listentime.core.book.model.TtsEngineType
 import io.github.marckuku.listentime.core.book.store.atomicWrite
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,6 +11,24 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.io.File
 import kotlin.math.abs
+
+data class VoiceReconcileReport(
+    val resetPoolSlots: Int = 0,
+    val removedPoolVoices: Int = 0,
+    val resetCharacters: Int = 0,
+) {
+    val anyAffected: Boolean get() = resetPoolSlots > 0 || removedPoolVoices > 0 || resetCharacters > 0
+    val totalResetCount: Int get() = resetPoolSlots + resetCharacters
+}
+
+data class HttpSourceUsageCount(
+    val poolSlots: Int,
+    val lockedCharacters: Int,
+    val autoCharacters: Int,
+) {
+    val totalCharacters: Int get() = lockedCharacters + autoCharacters
+    val isUsed: Boolean get() = poolSlots > 0 || totalCharacters > 0
+}
 
 /**
  * Atomic disk store for the global [VoicePoolConfig], per-book [BookCast] rosters,
@@ -29,12 +49,171 @@ class MultiRoleStore(bookDir: File) {
     private val _casts = MutableStateFlow(loadCasts())
     val casts: StateFlow<Map<String, BookCast>> = _casts.asStateFlow()
 
-    fun updateVoicePool(transform: (VoicePoolConfig) -> VoicePoolConfig) {
+    init {
+        healLegacyRc3ForcedFallbacks()
+    }
+
+    fun updateVoicePool(
+        syncGenderHint: RoleGender? = null,
+        transform: (VoicePoolConfig) -> VoicePoolConfig,
+    ) {
         synchronized(lock) {
-            val next = transform(_voicePool.value)
-            if (next == _voicePool.value) return
-            _voicePool.value = next
-            atomicWrite(poolFile, BookJson.encodeToString(next))
+            val prev = _voicePool.value
+            val next = transform(prev)
+            val poolChanged = next != prev
+            if (poolChanged) {
+                _voicePool.value = next
+                atomicWrite(poolFile, BookJson.encodeToString(next))
+            }
+            val syncMale = next.maleMainVoices.isNotEmpty() &&
+                (next.maleMainVoices != prev.maleMainVoices || syncGenderHint == RoleGender.Male)
+            val syncFemale = next.femaleMainVoices.isNotEmpty() &&
+                (next.femaleMainVoices != prev.femaleMainVoices || syncGenderHint == RoleGender.Female)
+            val poolListsChanged = next.maleMainVoices != prev.maleMainVoices ||
+                next.femaleMainVoices != prev.femaleMainVoices
+            if (syncMale || syncFemale || poolListsChanged) {
+                syncCastsWithPoolLocked(
+                    pool = next,
+                    syncMale = syncMale,
+                    syncFemale = syncFemale,
+                    poolListsChanged = poolListsChanged,
+                )
+            }
+        }
+    }
+
+    /** Clears a deletion-forced System Default narrator so it follows the newly selected single voice. */
+    fun clearForcedNarratorFallback() {
+        synchronized(lock) {
+            val cur = _voicePool.value
+            if (cur.narrator?.isForcedSystemDefault == true) {
+                val next = cur.copy(narrator = null)
+                _voicePool.value = next
+                atomicWrite(poolFile, BookJson.encodeToString(next))
+            }
+        }
+    }
+
+    private fun healLegacyRc3ForcedFallbacks() {
+        synchronized(lock) {
+            val pool = _voicePool.value
+            var changed = false
+            val nextCasts = LinkedHashMap<String, BookCast>(_casts.value.size)
+            for ((bookKey, cast) in _casts.value) {
+                val used = HashMap<String, Int>()
+                cast.characters.forEach { c ->
+                    if (c.isForcedSystemFallback) return@forEach
+                    val k = c.pinnedVoice?.storageKey ?: c.autoVoiceKey
+                    if (k != null && k != VoiceRef.SYSTEM_DEFAULT_KEY) {
+                        used[k] = (used[k] ?: 0) + 1
+                    }
+                }
+                var bookChanged = false
+                val nextChars = cast.characters.map { c ->
+                    val isLegacyForced = !c.forcedSystemFallback &&
+                        (c.pinnedVoice?.isForcedSystemDefault == true || c.autoVoiceKey == VoiceRef.SYSTEM_DEFAULT_KEY)
+                    if (!isLegacyForced) return@map c
+                    bookChanged = true
+                    if (c.tier == RoleTier.Extra) {
+                        c.copy(pinnedVoice = null, autoVoiceKey = null, forcedSystemFallback = false)
+                    } else {
+                        val strict = strictCandidatesFor(c.gender, pool)
+                        if (strict.isNotEmpty()) {
+                            val picked = pickFromCandidates(c.name, strict, pool, used)
+                            used[picked] = (used[picked] ?: 0) + 1
+                            c.copy(pinnedVoice = null, autoVoiceKey = picked, forcedSystemFallback = false)
+                        } else {
+                            c.copy(pinnedVoice = null, autoVoiceKey = VoiceRef.SYSTEM_DEFAULT_KEY, forcedSystemFallback = true)
+                        }
+                    }
+                }
+                if (bookChanged) {
+                    changed = true
+                    nextCasts[bookKey] = cast.copy(characters = nextChars, updatedAtMs = System.currentTimeMillis())
+                } else {
+                    nextCasts[bookKey] = cast
+                }
+            }
+            if (changed) {
+                _casts.value = nextCasts
+                atomicWrite(castsFile, BookJson.encodeToString(CastSnapshot(nextCasts.values.toList())))
+            }
+        }
+    }
+
+    private fun syncCastsWithPoolLocked(
+        pool: VoicePoolConfig,
+        syncMale: Boolean,
+        syncFemale: Boolean,
+        poolListsChanged: Boolean,
+    ) {
+        var castsChanged = false
+        val nextCasts = LinkedHashMap<String, BookCast>(_casts.value.size)
+        for ((bookKey, cast) in _casts.value) {
+            val used = HashMap<String, Int>()
+            // Seed usage only from bindings that will survive intact after this sync.
+            cast.characters.forEach { c ->
+                if (c.tier != RoleTier.Main || c.isForcedSystemFallback) return@forEach
+                val pinned = c.pinnedVoice
+                if (pinned != null && !pinned.isForcedSystemDefault) {
+                    used[pinned.storageKey] = (used[pinned.storageKey] ?: 0) + 1
+                } else if (c.autoVoiceKey != null) {
+                    val target = fallbackCandidatesFor(c.gender, pool)
+                    if (target.any { it.storageKey == c.autoVoiceKey }) {
+                        used[c.autoVoiceKey] = (used[c.autoVoiceKey] ?: 0) + 1
+                    }
+                }
+            }
+
+            var bookChanged = false
+            val nextChars = cast.characters.map { c ->
+                if (c.tier != RoleTier.Main) return@map c
+                if (c.isForcedSystemFallback) {
+                    val shouldSync = when (c.gender) {
+                        RoleGender.Male -> syncMale
+                        RoleGender.Female -> syncFemale
+                        RoleGender.Unknown -> syncMale || syncFemale
+                    }
+                    if (!shouldSync) return@map c
+                    val strict = strictCandidatesFor(c.gender, pool)
+                    if (strict.isEmpty()) return@map c
+                    val picked = pickFromCandidates(c.name, strict, pool, used)
+                    used[picked] = (used[picked] ?: 0) + 1
+                    bookChanged = true
+                    c.copy(pinnedVoice = null, autoVoiceKey = picked, forcedSystemFallback = false)
+                } else if (c.pinnedVoice == null) {
+                    val target = fallbackCandidatesFor(c.gender, pool)
+                    val genderUpgrade = (c.gender == RoleGender.Female &&
+                        pool.femaleMainVoices.isNotEmpty() &&
+                        pool.femaleMainVoices.none { it.storageKey == c.autoVoiceKey }) ||
+                        (c.gender == RoleGender.Male &&
+                            pool.maleMainVoices.isNotEmpty() &&
+                            pool.maleMainVoices.none { it.storageKey == c.autoVoiceKey })
+                    val missingOrInvalid = c.autoVoiceKey == null ||
+                        (poolListsChanged && target.none { it.storageKey == c.autoVoiceKey })
+                    if (!genderUpgrade && !missingOrInvalid) return@map c
+                    val nextKey = if (target.isEmpty()) null else pickFromCandidates(c.name, target, pool, used)
+                    if (nextKey != null) used[nextKey] = (used[nextKey] ?: 0) + 1
+                    if (nextKey != c.autoVoiceKey) {
+                        bookChanged = true
+                        c.copy(autoVoiceKey = nextKey)
+                    } else {
+                        c
+                    }
+                } else {
+                    c
+                }
+            }
+            if (bookChanged) {
+                castsChanged = true
+                nextCasts[bookKey] = cast.copy(characters = nextChars, updatedAtMs = System.currentTimeMillis())
+            } else {
+                nextCasts[bookKey] = cast
+            }
+        }
+        if (castsChanged) {
+            _casts.value = nextCasts
+            atomicWrite(castsFile, BookJson.encodeToString(CastSnapshot(nextCasts.values.toList())))
         }
     }
 
@@ -78,11 +257,31 @@ class MultiRoleStore(bookDir: File) {
                         .distinct()
                     val nextGender = if (cur.gender == RoleGender.Unknown) inc.gender else cur.gender
                     val nextTier = if (cur.lockedByUser) cur.tier else cur.tier // keep stable tier across chapters
+                    val strictPool = strictCandidatesFor(nextGender, pool)
+                    val discoveredGender = cur.gender == RoleGender.Unknown && nextGender != RoleGender.Unknown
+                    val canSyncForced = cur.isForcedSystemFallback && nextTier == RoleTier.Main &&
+                        discoveredGender && strictPool.isNotEmpty()
+                    val canUpgradeGender = !cur.isForcedSystemFallback && cur.pinnedVoice == null &&
+                        nextTier == RoleTier.Main && discoveredGender && strictPool.isNotEmpty() &&
+                        strictPool.none { it.storageKey == cur.autoVoiceKey }
+                    val nextPinned = if (canSyncForced) null else cur.pinnedVoice
+                    val nextForced = if (canSyncForced) false else cur.forcedSystemFallback
+                    val nextAuto = when {
+                        canSyncForced || canUpgradeGender -> pickFromCandidates(cleanName, strictPool, pool, usedCounts)
+                        cur.autoVoiceKey != null -> cur.autoVoiceKey
+                        cur.isForcedSystemFallback -> VoiceRef.SYSTEM_DEFAULT_KEY
+                        else -> pickAutoVoiceKey(cleanName, nextGender, nextTier, pool, usedCounts)
+                    }
+                    if ((canSyncForced || canUpgradeGender) && nextAuto != null) {
+                        usedCounts[nextAuto] = (usedCounts[nextAuto] ?: 0) + 1
+                    }
                     val updated = cur.copy(
                         aliases = mergedAliases,
                         gender = nextGender,
                         tier = nextTier,
-                        autoVoiceKey = cur.autoVoiceKey ?: pickAutoVoiceKey(cleanName, nextGender, nextTier, pool, usedCounts),
+                        pinnedVoice = nextPinned,
+                        autoVoiceKey = nextAuto,
+                        forcedSystemFallback = nextForced,
                     )
                     if (updated != cur) {
                         list[existingIdx] = updated
@@ -182,12 +381,28 @@ class MultiRoleStore(bookDir: File) {
     fun pinCharacterVoice(bookKey: String, bookName: String, characterName: String, voice: VoiceRef?) {
         synchronized(lock) {
             val existing = _casts.value[bookKey] ?: BookCast(bookKey = bookKey, bookName = bookName)
+            val pool = _voicePool.value
+            val used = HashMap<String, Int>()
+            existing.characters.forEach { c ->
+                if (c.name == characterName) return@forEach
+                val k = c.pinnedVoice?.storageKey ?: c.autoVoiceKey
+                if (k != null && k != VoiceRef.SYSTEM_DEFAULT_KEY) used[k] = (used[k] ?: 0) + 1
+            }
             val nextChars = existing.characters.map { c ->
                 if (c.name == characterName) {
+                    val nextAuto = if (voice == null && c.isForcedSystemFallback) {
+                        pickAutoVoiceKey(c.name, c.gender, c.tier, pool, used)
+                    } else if (voice != null && c.isForcedSystemFallback) {
+                        null
+                    } else {
+                        c.autoVoiceKey
+                    }
                     c.copy(
                         tier = if (voice != null) RoleTier.Main else c.tier,
                         pinnedVoice = voice,
+                        autoVoiceKey = nextAuto,
                         lockedByUser = true,
+                        forcedSystemFallback = false,
                     )
                 } else {
                     c
@@ -216,11 +431,12 @@ class MultiRoleStore(bookDir: File) {
                 val k = c.pinnedVoice?.storageKey ?: c.autoVoiceKey
                 if (k != null) used[k] = (used[k] ?: 0) + 1
             }
+            val resolvedGender = if (gender == RoleGender.Unknown) inferGenderFromName(clean) else gender
             val created = BookCharacter(
                 name = clean,
-                gender = gender,
+                gender = resolvedGender,
                 tier = tier,
-                autoVoiceKey = pickAutoVoiceKey(clean, gender, tier, pool, used),
+                autoVoiceKey = pickAutoVoiceKey(clean, resolvedGender, tier, pool, used),
                 lockedByUser = true,
             )
             commitCastLocked(
@@ -257,6 +473,160 @@ class MultiRoleStore(bookDir: File) {
         }
     }
 
+    fun countHttpSourceUsage(sourceIds: Set<Long>): HttpSourceUsageCount {
+        if (sourceIds.isEmpty()) return HttpSourceUsageCount(0, 0, 0)
+        val pool = _voicePool.value
+        var poolSlots = 0
+        if (pool.narrator?.httpSourceId in sourceIds) poolSlots++
+        if (pool.maleExtraVoice?.httpSourceId in sourceIds) poolSlots++
+        if (pool.femaleExtraVoice?.httpSourceId in sourceIds) poolSlots++
+        if (pool.unifiedExtraVoice?.httpSourceId in sourceIds) poolSlots++
+        poolSlots += pool.maleMainVoices.count { it.httpSourceId in sourceIds }
+        poolSlots += pool.femaleMainVoices.count { it.httpSourceId in sourceIds }
+
+        val prefixes = sourceIds.map { "http:$it:" }
+        var lockedChars = 0
+        var autoChars = 0
+        _casts.value.values.forEach { cast ->
+            cast.characters.forEach { c ->
+                val pinned = c.pinnedVoice
+                if (pinned != null && pinned.engineType == TtsEngineType.Http && pinned.httpSourceId in sourceIds) {
+                    lockedChars++
+                } else if (pinned == null && c.autoVoiceKey != null && prefixes.any { c.autoVoiceKey.startsWith(it) }) {
+                    autoChars++
+                }
+            }
+        }
+        return HttpSourceUsageCount(poolSlots = poolSlots, lockedCharacters = lockedChars, autoCharacters = autoChars)
+    }
+
+    /**
+     * Reconciles all HTTP TTS references in [voicePool] and [casts] against [validSources].
+     * Deleted sources or removed speaker `toneID`s switch affected single slots and character bindings
+     * directly to System Default (`VoiceRef.systemDefault()` / `VoiceRef.SYSTEM_DEFAULT_KEY`),
+     * remove dead entries from multi-select main voice pools, and sync renamed source/speaker labels.
+     */
+    fun reconcileHttpSources(validSources: List<HttpTtsSource>): VoiceReconcileReport {
+        val byId = validSources.associateBy { it.id }
+
+        fun validateOrRefresh(ref: VoiceRef): VoiceRef? {
+            if (ref.engineType == TtsEngineType.System) return ref
+            val src = ref.httpSourceId?.let { byId[it] } ?: return null
+            val toneId = ref.httpToneId
+            return if (!toneId.isNullOrBlank()) {
+                val sp = src.speakers.firstOrNull { it.toneID == toneId } ?: return null
+                val expectedLabel = "${src.name} · ${sp.speakerName}"
+                if (ref.label == expectedLabel) ref else ref.copy(label = expectedLabel)
+            } else {
+                if (ref.label == src.name) ref else ref.copy(label = src.name)
+            }
+        }
+
+        fun isAutoHttpKeyValid(key: String): Boolean {
+            if (!key.startsWith("http:")) return true
+            val parts = key.split(":", limit = 3)
+            val srcId = parts.getOrNull(1)?.toLongOrNull() ?: return false
+            val toneId = parts.getOrNull(2).orEmpty()
+            val src = byId[srcId] ?: return false
+            return toneId.isEmpty() || src.speakers.any { it.toneID == toneId }
+        }
+
+        var resetPoolSlots = 0
+        var removedPoolVoices = 0
+        var resetCharacters = 0
+
+        synchronized(lock) {
+            val curPool = _voicePool.value
+            fun reconcileSingleSlot(slot: VoiceRef?): VoiceRef? {
+                if (slot == null) return null
+                val checked = validateOrRefresh(slot)
+                if (checked == null) {
+                    resetPoolSlots++
+                    return VoiceRef.systemDefault()
+                }
+                return checked
+            }
+
+            fun reconcileListSlot(list: List<VoiceRef>): List<VoiceRef> {
+                val out = LinkedHashMap<String, VoiceRef>()
+                for (ref in list) {
+                    val checked = validateOrRefresh(ref)
+                    if (checked == null) {
+                        removedPoolVoices++
+                    } else {
+                        out.putIfAbsent(checked.storageKey, checked)
+                    }
+                }
+                return out.values.toList()
+            }
+
+            val nextPool = curPool.copy(
+                narrator = reconcileSingleSlot(curPool.narrator),
+                maleMainVoices = reconcileListSlot(curPool.maleMainVoices),
+                femaleMainVoices = reconcileListSlot(curPool.femaleMainVoices),
+                maleExtraVoice = reconcileSingleSlot(curPool.maleExtraVoice),
+                femaleExtraVoice = reconcileSingleSlot(curPool.femaleExtraVoice),
+                unifiedExtraVoice = reconcileSingleSlot(curPool.unifiedExtraVoice),
+            )
+            if (nextPool != curPool) {
+                _voicePool.value = nextPool
+                atomicWrite(poolFile, BookJson.encodeToString(nextPool))
+            }
+
+            var castsChanged = false
+            val nextCasts = LinkedHashMap<String, BookCast>(_casts.value.size)
+            for ((bookKey, cast) in _casts.value) {
+                var bookChanged = false
+                val nextChars = cast.characters.map { c ->
+                    val pinned = c.pinnedVoice
+                    when {
+                        pinned != null -> {
+                            val checked = validateOrRefresh(pinned)
+                            when {
+                                checked == null -> {
+                                    resetCharacters++
+                                    bookChanged = true
+                                    c.copy(
+                                        pinnedVoice = null,
+                                        autoVoiceKey = VoiceRef.SYSTEM_DEFAULT_KEY,
+                                        forcedSystemFallback = true,
+                                    )
+                                }
+                                checked != pinned -> {
+                                    bookChanged = true
+                                    c.copy(pinnedVoice = checked)
+                                }
+                                else -> c
+                            }
+                        }
+                        c.autoVoiceKey != null && !isAutoHttpKeyValid(c.autoVoiceKey) -> {
+                            resetCharacters++
+                            bookChanged = true
+                            c.copy(autoVoiceKey = VoiceRef.SYSTEM_DEFAULT_KEY, forcedSystemFallback = true)
+                        }
+                        else -> c
+                    }
+                }
+                if (bookChanged) {
+                    castsChanged = true
+                    nextCasts[bookKey] = cast.copy(characters = nextChars, updatedAtMs = System.currentTimeMillis())
+                } else {
+                    nextCasts[bookKey] = cast
+                }
+            }
+            if (castsChanged) {
+                _casts.value = nextCasts
+                atomicWrite(castsFile, BookJson.encodeToString(CastSnapshot(nextCasts.values.toList())))
+            }
+        }
+
+        return VoiceReconcileReport(
+            resetPoolSlots = resetPoolSlots,
+            removedPoolVoices = removedPoolVoices,
+            resetCharacters = resetCharacters,
+        )
+    }
+
     /**
      * Deterministically resolves which [VoiceRef] should speak one segment, returning `null`
      * to indicate the active default TTS voice (narrator fallback).
@@ -275,6 +645,9 @@ class MultiRoleStore(bookDir: File) {
         val character = cast.findByNameOrAlias(speakerName)
         if (character == null || character.tier == RoleTier.Extra) {
             return resolveExtraVoice(character?.gender ?: RoleGender.Unknown, pool)
+        }
+        if (character.isForcedSystemFallback) {
+            return VoiceRef.systemDefault()
         }
         character.pinnedVoice?.let { return it }
 
@@ -330,6 +703,36 @@ class MultiRoleStore(bookDir: File) {
         }
     }
 
+    private fun strictCandidatesFor(gender: RoleGender, pool: VoicePoolConfig): List<VoiceRef> = when (gender) {
+        RoleGender.Female -> pool.femaleMainVoices
+        RoleGender.Male -> pool.maleMainVoices
+        RoleGender.Unknown -> pool.maleMainVoices + pool.femaleMainVoices
+    }
+
+    private fun fallbackCandidatesFor(gender: RoleGender, pool: VoicePoolConfig): List<VoiceRef> = when (gender) {
+        RoleGender.Female -> pool.femaleMainVoices.ifEmpty { pool.maleMainVoices }
+        RoleGender.Male -> pool.maleMainVoices.ifEmpty { pool.femaleMainVoices }
+        RoleGender.Unknown -> pool.maleMainVoices + pool.femaleMainVoices
+    }
+
+    private fun pickFromCandidates(
+        name: String,
+        candidates: List<VoiceRef>,
+        pool: VoicePoolConfig,
+        usedCounts: Map<String, Int>,
+    ): String {
+        val narratorKey = pool.narrator?.storageKey
+        val preferred = if (narratorKey != null) {
+            candidates.filterNot { it.storageKey == narratorKey }.ifEmpty { candidates }
+        } else {
+            candidates
+        }
+        // Pick the least-used voice from the candidate pool (avoiding narrator); break ties deterministically.
+        val minCount = preferred.minOf { usedCounts[it.storageKey] ?: 0 }
+        val leastUsed = preferred.filter { (usedCounts[it.storageKey] ?: 0) == minCount }
+        return leastUsed[abs(name.hashCode()) % leastUsed.size].storageKey
+    }
+
     private fun pickAutoVoiceKey(
         name: String,
         gender: RoleGender,
@@ -338,22 +741,9 @@ class MultiRoleStore(bookDir: File) {
         usedCounts: Map<String, Int>,
     ): String? {
         if (tier == RoleTier.Extra) return null
-        val candidates = when (gender) {
-            RoleGender.Female -> pool.femaleMainVoices.ifEmpty { pool.maleMainVoices }
-            RoleGender.Male -> pool.maleMainVoices.ifEmpty { pool.femaleMainVoices }
-            RoleGender.Unknown -> (pool.maleMainVoices + pool.femaleMainVoices)
-        }
+        val candidates = fallbackCandidatesFor(gender, pool)
         if (candidates.isEmpty()) return null
-        val narratorKey = pool.narrator?.storageKey
-        val preferred = if (narratorKey != null) {
-            candidates.filterNot { it.storageKey == narratorKey }.ifEmpty { candidates }
-        } else {
-            candidates
-        }
-        // Pick the least-used voice from the matching gender pool (avoiding narrator); break ties deterministically.
-        val minCount = preferred.minOf { usedCounts[it.storageKey] ?: 0 }
-        val leastUsed = preferred.filter { (usedCounts[it.storageKey] ?: 0) == minCount }
-        return leastUsed[abs(name.hashCode()) % leastUsed.size].storageKey
+        return pickFromCandidates(name, candidates, pool, usedCounts)
     }
 
     private fun commitCastLocked(cast: BookCast) {

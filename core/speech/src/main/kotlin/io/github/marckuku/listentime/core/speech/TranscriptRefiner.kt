@@ -106,7 +106,7 @@ object TranscriptRefiner {
         val system = buildString {
             appendLine("你是中文有声书文稿逐字校对员。输入是按音频时间戳切分好的带编号语音识别文本，请结合专辑简介与词表逐段校对：") // ui-text: data
             appendLine("1. 严格逐字保真与对齐（0..N-1 一一对应）：严禁删减任何实质词句、严禁凭空增字、严禁调换语序、严禁合并/拆分或把本段末尾的字挪到下一段（也不得把下一段开头的字拉回本段），保证每段与音频时间轴严格同步。") // ui-text: data
-            appendLine("2. 只允许做：修正同音错字与词表人名地名（确保正文人名与说话人标签完全一致）、修正“他/她/它”、补全书面标点与对话引号。") // ui-text: data
+            appendLine("2. 只允许做：修正同音错字与词表人名地名、修正“他/她/它”、补全书面标点与对话引号；若词表角色带有其他称呼/别名，正文中保持原称呼不变（仅修正其同音错字），但标注说话人标签时一律统一归并到该角色的标准主名。") // ui-text: data
             appendLine("3. 对话引号与说话人规则（务必补全，切勿漏加）：") // ui-text: data
             appendLine("   - 原始语音识别不含引号。凡人物开口说出的直接引语（无论前面有无“说道/问道/笑道/喊道/嘟囔/接话”等引导词，或是无引导词的直接问答、打招呼、自言自语、同段内“旁白+对白”“对白+旁白+对白”混排），都必须准确补齐中文双引号“……”（引导词后按中文习惯补冒号或逗号），不得遗漏任何一处对白引号；纯旁白与间接转述不加对话引号。") // ui-text: data
             appendLine("   - 只要本段包含人物直接引语，一律同步标出本段所有说话人（引号与说话人保持一致）：单人用 [\"角色名\",\"文本\"]，同段多位角色开口按顺序用 [[\"角色1\",\"角色2\"],\"文本\"]；纯旁白不标说话人，直接输出文本字符串。") // ui-text: data
@@ -124,11 +124,15 @@ object TranscriptRefiner {
                         GlossaryPronoun.It -> "${entry.term}(它)" // ui-text: data
                         GlossaryPronoun.None -> entry.term
                     }
-                    return if (entry.aliases.isNotEmpty()) {
-                        "$base[常见误识别:${entry.aliases.take(3).joinToString("/")}]" // ui-text: data
-                    } else {
-                        base
+                    val meta = buildList {
+                        if (entry.nicknames.isNotEmpty()) {
+                            add("别名:${entry.nicknames.take(5).joinToString("/")}") // ui-text: data
+                        }
+                        if (entry.aliases.isNotEmpty()) {
+                            add("常见误识别:${entry.aliases.take(3).joinToString("/")}") // ui-text: data
+                        }
                     }
+                    return if (meta.isNotEmpty()) "$base[${meta.joinToString(";")}]" else base
                 }
                 val protagonists = glossary.filter { it.protagonist }
                 val others = glossary.filterNot { it.protagonist }.take((80 - protagonists.size).coerceAtLeast(0))

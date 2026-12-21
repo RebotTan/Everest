@@ -321,7 +321,11 @@ enum class GlossaryPronoun {
 /**
  * One proper noun (character name, cultivation art, place name) configured for an album.
  *
- * [term] is the preferred spelling. [aliases] holds explicit misrecognitions mapped directly to [term].
+ * [term] is the preferred canonical name.
+ * [aliases] holds explicit misrecognitions mapped directly to [term] in transcript text.
+ * [nicknames] holds legitimate alternative titles / nicknames for the same character (kept verbatim in text,
+ * boosted in ASR hotwords, phonetically corrected on their own spelling, sharing [pronoun], and unified to [term]
+ * for speaker attribution).
  * When [strict] is true, 2-character terms also replace homophones that collide with common words.
  * [pronoun] optionally hints whether references to this term should use 他 / 她 / 它.
  */
@@ -329,6 +333,7 @@ enum class GlossaryPronoun {
 data class GlossaryEntry(
     val term: String,
     val aliases: List<String> = emptyList(),
+    val nicknames: List<String> = emptyList(),
     val strict: Boolean = false,
     val pronoun: GlossaryPronoun = GlossaryPronoun.None,
     val protagonist: Boolean = false,
