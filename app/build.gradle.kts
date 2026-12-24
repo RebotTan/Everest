@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.rebottan.everest"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.3.1"
+        versionCode = 1
+        versionName = "0.1.0"
     }
 
     androidResources {
