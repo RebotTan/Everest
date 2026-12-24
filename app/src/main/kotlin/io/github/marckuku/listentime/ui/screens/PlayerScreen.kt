@@ -816,7 +816,7 @@ private fun PlaybackErrors(state: PlaybackState, queue: PlaybackQueueState, onAc
 }
 
 /**
- * Floating static Liquid Glass tool island for queue, speed, optional stop, and sleep timer.
+ * Floating static Liquid Glass tool island for queue, speed, and sleep timer.
  * Non-default speed and active timers highlight inside the glass dock with tabular numbers.
  */
 @Composable
@@ -832,7 +832,6 @@ internal fun ListeningTools(
     @StringRes speedLabelRes: Int = R.string.player_speed,
     @StringRes endLabel: Int = R.string.player_sleep_episode_end_short,
     queueIcon: ImageVector = XmIcons.Outlined.QueueMusic,
-    onStop: (() -> Unit)? = null,
 ) {
     val queueText = stringResource(queueLabel)
     val speedChanged = speed != 1f
@@ -862,16 +861,6 @@ internal fun ListeningTools(
             label = sleepLabel,
             highlighted = sleep.active,
         )
-        if (onStop != null) {
-            val stopLabel = stringResource(R.string.book_tts_stop)
-            PlayerDockItem(
-                onClick = onStop,
-                contentDescription = stopLabel,
-                icon = XmIcons.Outlined.Close,
-                label = stopLabel,
-                danger = true,
-            )
-        }
     }
 }
 

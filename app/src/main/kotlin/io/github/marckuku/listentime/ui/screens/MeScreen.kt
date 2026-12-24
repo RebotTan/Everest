@@ -1,7 +1,5 @@
 package io.github.marckuku.listentime.ui.screens
 
-import io.github.marckuku.listentime.settings.ContentModules
-import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -24,25 +22,20 @@ import io.github.marckuku.listentime.ui.Destination
 import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.SettingsChoiceDialog
 import io.github.marckuku.listentime.ui.components.SettingsChoiceOption
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 @Composable
 fun MeScreen(
     viewModel: AccountViewModel?,
     language: AppLanguage,
-    preference: ContentModules,
-    onPreference: (ContentModules) -> Unit,
     onLanguage: () -> Unit,
     onAppearance: () -> Unit,
     onDownloads: () -> Unit,
     onAiSettings: () -> Unit = {},
     onListen: () -> Unit,
-    onMusic: () -> Unit,
-    onBook: () -> Unit = {},
     onBackup: () -> Unit,
     onAbout: () -> Unit,
-    musicSummary: String? = null,
-    bookSummary: String? = null,
     appearanceSummary: String? = null,
     downloadsSummary: String? = null,
     aiSummary: String? = null,
@@ -74,21 +67,15 @@ fun MeScreen(
             ) {
                 SettingsGroups(
                     listenSummary = listenSummary,
-                    musicSummary = musicSummary,
-                    bookSummary = bookSummary,
                     appearanceSummary = appearanceSummary,
                     downloadsSummary = downloadsSummary,
                     aiSummary = aiSummary,
                     versionEndLabel = versionLabel,
                     language = language,
-                    preference = preference,
-                    onPreference = onPreference,
                     onLanguage = onLanguage,
                     onDownloads = onDownloads,
                     onAiSettings = onAiSettings,
                     onListen = onListen,
-                    onMusic = onMusic,
-                    onBook = onBook,
                     onAppearance = onAppearance,
                     onBackup = onBackup,
                     onAbout = onAbout,
@@ -137,7 +124,7 @@ internal fun LanguageDialog(selected: AppLanguage, onSelect: (AppLanguage) -> Un
 private fun MeScreenPreview() = XmPreview {
     MeScreen(
         null, language = AppLanguage.System,
-        preference = ContentModules(), onPreference = {}, onLanguage = {},
-        onAppearance = {}, onDownloads = {}, onListen = {}, onMusic = {}, onBackup = {}, onAbout = {},
+        onLanguage = {},
+        onAppearance = {}, onDownloads = {}, onListen = {}, onBackup = {}, onAbout = {},
     )
 }

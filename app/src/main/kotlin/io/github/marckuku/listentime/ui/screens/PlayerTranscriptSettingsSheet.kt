@@ -363,7 +363,7 @@ internal fun PlayerTranscriptSettingsSheet(
                                 shape = shape,
                                 title = stringResource(R.string.ai_asr_auto_title),
                                 icon = XmIcons.Outlined.AutoAwesome,
-                                tone = SettingsTone.Book,
+                                tone = SettingsTone.Indigo,
                                 supporting = stringResource(R.string.ai_asr_auto_hint),
                                 supportingMaxLines = 1,
                                 checked = autoRefine,
@@ -412,7 +412,7 @@ internal fun PlayerTranscriptSettingsSheet(
                                             if (hasRefined) R.string.ai_asr_refine_again else R.string.ai_asr_refine_now,
                                         ),
                                         icon = XmIcons.Outlined.Refresh,
-                                        tone = SettingsTone.Book,
+                                        tone = SettingsTone.Indigo,
                                         supporting = refineSupporting,
                                         supportingMaxLines = 1,
                                         enabled = refineRowEnabled,
@@ -1229,8 +1229,8 @@ private fun pronounAccentColor(
     palette: io.github.marckuku.listentime.ui.components.SettingsSplicedPalette,
 ): Color? = when (pronoun) {
     GlossaryPronoun.None -> null
-    GlossaryPronoun.He -> palette.bookFg
-    GlossaryPronoun.She -> palette.musicFg
+    GlossaryPronoun.He -> palette.indigoFg
+    GlossaryPronoun.She -> palette.coralFg
     GlossaryPronoun.It -> palette.neutralFg
 }
 
@@ -1238,8 +1238,8 @@ private fun pronounBadgeColors(
     pronoun: GlossaryPronoun,
     palette: io.github.marckuku.listentime.ui.components.SettingsSplicedPalette,
 ): Pair<Color, Color> = when (pronoun) {
-    GlossaryPronoun.He -> palette.bookBg to palette.bookFg
-    GlossaryPronoun.She -> palette.musicBg to palette.musicFg
+    GlossaryPronoun.He -> palette.indigoBg to palette.indigoFg
+    GlossaryPronoun.She -> palette.coralBg to palette.coralFg
     GlossaryPronoun.It, GlossaryPronoun.None -> palette.neutralBg to palette.neutralFg
 }
 

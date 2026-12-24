@@ -100,7 +100,7 @@ internal fun SpeechSettingsSection(
                 shape = shape,
                 title = stringResource(R.string.settings_speech_auto_transcribe),
                 icon = XmIcons.Outlined.AutoAwesome,
-                tone = SettingsTone.Book,
+                tone = SettingsTone.Indigo,
                 supporting = stringResource(R.string.settings_speech_auto_transcribe_hint),
                 checked = autoTranscribe,
                 onClick = { speech.setAutoTranscribe(!autoTranscribe) },

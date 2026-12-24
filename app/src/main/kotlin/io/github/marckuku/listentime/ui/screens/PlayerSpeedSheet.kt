@@ -71,7 +71,6 @@ private const val NormalHundredths = 100
 private const val SpeedStep = 5
 private const val SliderMinHundredths = 50
 private const val SliderMaxHundredths = 200
-private val NarrationPresets = listOf(80, 100, 120, 150, 180, 200)
 private val SliderScaleTicks = listOf("0.5", "1.0", "1.5", "2.0")
 
 private fun hundredths(speed: Float) = (speed * 100).roundToInt()
@@ -115,10 +114,9 @@ internal fun PlayerSpeedSheet(
     onDismiss: () -> Unit,
     /** What the speed applies to; null hides the album scope tag. */
     @androidx.annotation.StringRes scope: Int? = R.string.player_speed_scope,
-    narration: Boolean = false,
 ) {
-    val step = if (narration) 10 else SpeedStep
-    val presets = if (narration) NarrationPresets else SpeedPresets
+    val step = SpeedStep
+    val presets = SpeedPresets
     val sliderTicks = (SliderMaxHundredths - SliderMinHundredths) / step - 1
     val minHundredths = hundredths(PlaybackMinSpeed)
     val maxHundredths = hundredths(PlaybackMaxSpeed)
@@ -138,7 +136,7 @@ internal fun PlayerSpeedSheet(
     val animations = rememberAnimationsEnabled()
     val scheme = MaterialTheme.colorScheme
     val raisedColor = sheetRaisedSurfaceColor()
-    val speedName = stringResource(if (narration) R.string.book_tts_speed else R.string.player_speed)
+    val speedName = stringResource(R.string.player_speed)
     val speedText = stringResource(R.string.player_speed_value, hundredthsLabel(shown))
     val fontScale = LocalDensity.current.fontScale
 

@@ -2,10 +2,8 @@ package io.github.marckuku.listentime.speech
 
 import io.github.marckuku.listentime.core.media.EpisodeAudioSource
 import io.github.marckuku.listentime.core.media.EpisodeMediaCache
-import io.github.marckuku.listentime.core.media.PlaybackArbiter
 import io.github.marckuku.listentime.core.media.PlaybackController
 import io.github.marckuku.listentime.core.media.PlaybackPhase
-import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.protocol.XmlyTranscript
 import io.github.marckuku.listentime.core.speech.EpisodeTranscriptionState
 import io.github.marckuku.listentime.core.speech.ModelDownloadState
@@ -31,7 +29,7 @@ import kotlinx.coroutines.withContext
  * - Only runs while the app is in the foreground with the screen awake (works both with MiniPlayer visible and inside
  *   the full player; no need to stay on the Transcript tab).
  * - Only triggers while an audiobook episode is actively playing (`wantsToPlay`), OR while the listener is on the
- *   Transcript tab (even if paused). Never triggers for music.
+ *   Transcript tab (even if paused).
  * - Requires the offline speech pack to already be installed (never prompts or downloads automatically) and a local or
  *   already-active audio source (never charges extra listening time).
  * - Pauses auto-started transcription if the app stays in the background / screen-off for more than 15 seconds, while
@@ -40,7 +38,6 @@ import kotlinx.coroutines.withContext
 class AutoTranscriptCoordinator(
     private val speech: TranscriptManager,
     private val playback: PlaybackController,
-    private val arbiter: PlaybackArbiter,
     private val episodeCache: EpisodeMediaCache,
     private val transcriptApi: XmlyTranscript,
     private val scope: CoroutineScope,
@@ -70,7 +67,6 @@ class AutoTranscriptCoordinator(
         val onTranscriptPage: Boolean,
         val autoEnabled: Boolean,
         val modelReady: Boolean,
-        val activeKind: PlaybackHolder,
         val episode: EpisodeSignal,
     )
 
@@ -99,20 +95,18 @@ class AutoTranscriptCoordinator(
         }.distinctUntilChanged()
 
         val modelReadyFlow = speech.models.state.map { it is ModelDownloadState.Ready }.distinctUntilChanged()
-        val kindFlow = arbiter.nowPlaying.map { it.holder }.distinctUntilChanged()
 
         scope.launch(Dispatchers.Default) {
             combine(
                 combine(foreground, transcriptPageVisible, speech.autoTranscribe, ::Triple),
-                combine(modelReadyFlow, kindFlow, episodeFlow, ::Triple),
+                combine(modelReadyFlow, episodeFlow, ::Pair),
             ) { left, right ->
                 TriggerSnapshot(
                     foreground = left.first,
                     onTranscriptPage = left.second,
                     autoEnabled = left.third,
                     modelReady = right.first,
-                    activeKind = right.second,
-                    episode = right.third,
+                    episode = right.second,
                 )
             }.distinctUntilChanged().collect { snapshot ->
                 handleSnapshot(snapshot)
@@ -188,7 +182,7 @@ class AutoTranscriptCoordinator(
         evalJob = null
 
         // Leaving an episode pauses automatic audiobook transcription and stops any stale online buffer follower.
-        if (snapshot.activeKind != PlaybackHolder.Episode) {
+        if (snapshot.episode.trackId == null) {
             speech.pauseAutoIfRunning()
             speech.releaseStaleFollowStream(null)
             return
@@ -199,7 +193,7 @@ class AutoTranscriptCoordinator(
 
         if (!isEligible(snapshot)) return
         val albumId = snapshot.episode.albumId ?: return
-        val trackId = snapshot.episode.trackId ?: return
+        val trackId = snapshot.episode.trackId
 
         evalJob = scope.launch(Dispatchers.Default) {
             val debounceMs = if (snapshot.onTranscriptPage) TranscriptPageDebounceMs else PlaybackDebounceMs
@@ -210,7 +204,6 @@ class AutoTranscriptCoordinator(
 
     private fun isEligible(snapshot: TriggerSnapshot): Boolean {
         if (!snapshot.autoEnabled || !snapshot.foreground || !snapshot.modelReady) return false
-        if (snapshot.activeKind != PlaybackHolder.Episode) return false
         val ep = snapshot.episode
         if (ep.albumId.isNullOrBlank() || ep.trackId.isNullOrBlank() || !ep.readyStage || !ep.needsAtPosition) return false
         return ep.wantsToPlay || snapshot.onTranscriptPage
@@ -224,7 +217,6 @@ class AutoTranscriptCoordinator(
 
     private suspend fun evaluateAndStart(albumId: String, trackId: String) {
         if (!speech.autoTranscribe.value || !foreground.value || !speech.models.isInstalled()) return
-        if (arbiter.nowPlaying.value.holder != PlaybackHolder.Episode) return
         val currentState = playback.state.value
         val currentSelection = currentState.selection ?: return
         if (currentSelection.album.id != albumId || currentSelection.track.id != trackId) return

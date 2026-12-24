@@ -1,29 +1,10 @@
 package io.github.marckuku.listentime.ui.screens
 
-import io.github.marckuku.listentime.ui.components.softScrollEdges
 import androidx.annotation.StringRes
-import androidx.compose.material3.Checkbox
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.vector.ImageVector
-import io.github.marckuku.listentime.library.ListSection
-import io.github.marckuku.listentime.ui.components.BatchButton
-import io.github.marckuku.listentime.ui.components.BatchConfirmation
-import io.github.marckuku.listentime.ui.components.SelectionToolbar
-import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
-import io.github.marckuku.listentime.ui.components.ToolbarAction
-import io.github.marckuku.listentime.ui.components.batchNames
-import io.github.marckuku.listentime.ui.components.rememberBatchSelection
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
-import io.github.marckuku.listentime.ui.components.quietClickable
-import io.github.marckuku.listentime.ui.components.tabular
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,37 +27,51 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
 import io.github.marckuku.listentime.core.media.BookmarkEntry
 import io.github.marckuku.listentime.core.media.ListenRecord
-import io.github.marckuku.listentime.core.media.SongResume
-import io.github.marckuku.listentime.core.model.ContentKind
 import io.github.marckuku.listentime.library.LibraryViewModel
+import io.github.marckuku.listentime.library.ListSection
 import io.github.marckuku.listentime.library.ListState
-import io.github.marckuku.listentime.ui.components.LocalDockHeight
-import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
 import io.github.marckuku.listentime.ui.components.Avatar
+import io.github.marckuku.listentime.ui.components.BatchButton
+import io.github.marckuku.listentime.ui.components.BatchConfirmation
 import io.github.marckuku.listentime.ui.components.BrowsePage
 import io.github.marckuku.listentime.ui.components.Cover
 import io.github.marckuku.listentime.ui.components.ErrorState
 import io.github.marckuku.listentime.ui.components.ListSkeleton
 import io.github.marckuku.listentime.ui.components.LoadMoreEffect
-import io.github.marckuku.listentime.ui.components.MusicCover
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
+import io.github.marckuku.listentime.ui.components.MediaHairlineDivider
 import io.github.marckuku.listentime.ui.components.PagingFooter
+import io.github.marckuku.listentime.ui.components.SelectionToolbar
+import io.github.marckuku.listentime.ui.components.SelectionToolbarSpace
+import io.github.marckuku.listentime.ui.components.ToolbarAction
+import io.github.marckuku.listentime.ui.components.batchNames
 import io.github.marckuku.listentime.ui.components.formatCount
 import io.github.marckuku.listentime.ui.components.formatDate
 import io.github.marckuku.listentime.ui.components.formatDuration
+import io.github.marckuku.listentime.ui.components.quietClickable
+import io.github.marckuku.listentime.ui.components.rememberBatchSelection
+import io.github.marckuku.listentime.ui.components.rememberBottomBarClearance
+import io.github.marckuku.listentime.ui.components.softScrollEdges
+import io.github.marckuku.listentime.ui.components.tabular
 import io.github.marckuku.listentime.ui.icons.XmIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -377,9 +374,8 @@ private fun <T> ListingPage(
 
 /**
  * One row of a 听过 list: the cover, a title on one line, the quiet lines of [subtitle] and [meta], an optional trailing
- * action, and a tap that opens it. Episodes and songs have a 48dp cover; [large] gives albums and sheets 56dp.
- * [roomy] gives a 听书 row more air: a 56dp cover and [subtitle] and [meta] on lines of their own.
- * [music] gives the cover the music placeholder; [onLongClick] starts selection where a list has it.
+ * action, and a tap that opens it. [large] gives albums a 50dp cover; [roomy] gives a 56dp cover and places
+ * [subtitle] and [meta] on separate lines. [onLongClick] starts selection where a list supports it.
  */
 @Composable
 internal fun ListingRow(
@@ -390,12 +386,9 @@ internal fun ListingRow(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     circle: Boolean = false,
-    music: Boolean = false,
     large: Boolean = false,
     roomy: Boolean = false,
     highlighted: Boolean = false,
-    novel: Boolean = false,
-    kind: ContentKind? = null,
     onLongClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
@@ -413,13 +406,8 @@ internal fun ListingRow(
             horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
         ) {
             Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-                when {
-                    novel -> BookCover(title, cover, Modifier.size(size * .75f, size), cornerRadius = 5.dp, elevation = 0.dp)
-                    circle -> Avatar(cover, Modifier.matchParentSize())
-                    music -> MusicCover(cover, Modifier.matchParentSize(), shape)
-                    else -> Cover(cover, Modifier.matchParentSize(), shape)
-                }
-                if (kind != null) KindBadge(kind, Modifier.align(Alignment.BottomStart).padding(3.dp), size = 16.dp)
+                if (circle) Avatar(cover, Modifier.matchParentSize())
+                else Cover(cover, Modifier.matchParentSize(), shape)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -458,18 +446,9 @@ internal fun Note(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * Plays a local history row from where it stopped: an episode from its saved position, a song with the list it was
- * played from when that list is still kept. A finished item starts over.
- */
-internal fun LibraryViewModel.resume(record: ListenRecord, onPlay: (String, String, Long) -> Unit, onPlaySong: (SongResume) -> Unit) {
-    if (record.kind == ContentKind.Narration) {
-        resumeNarration(record)
-    } else if (record.kind == ContentKind.Song) {
-        resumeSong(record) { onPlaySong(it.copy(positionMs = resumeAt(it.positionMs, record.durationMs))) }
-    } else {
-        onPlay(record.albumId, record.trackId, resumeAt(record.positionMs, record.durationMs))
-    }
+/** Plays a local audiobook history row from where it stopped. A finished episode starts over. */
+internal fun LibraryViewModel.resume(record: ListenRecord, onPlay: (String, String, Long) -> Unit) {
+    onPlay(record.albumId, record.trackId, resumeAt(record.positionMs, record.durationMs))
 }
 
 /** Where playback starts from a saved position: a finished episode starts over. */

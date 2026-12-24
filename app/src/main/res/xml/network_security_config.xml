@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Music plugins (MusicFree compatible) may return HTTP URLs on any host, as MusicFree allows. -->
+    <!-- Allows legacy audiobook CDN audio/cover URLs and user-hosted local/LAN LLM endpoints over HTTP. -->
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

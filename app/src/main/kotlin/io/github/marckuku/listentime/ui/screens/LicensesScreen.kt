@@ -1,6 +1,5 @@
 package io.github.marckuku.listentime.ui.screens
 
-import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +18,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.marckuku.listentime.R
 import io.github.marckuku.listentime.core.designsystem.XmLayout
-import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.BrowsePage
+import io.github.marckuku.listentime.ui.components.LocalDockHeight
 import io.github.marckuku.listentime.ui.components.SettingsCard
 import io.github.marckuku.listentime.ui.components.SettingsDivider
 import io.github.marckuku.listentime.ui.components.SettingsRow
 import io.github.marckuku.listentime.ui.components.openUrl
+import io.github.marckuku.listentime.ui.components.softVerticalScroll
 import io.github.marckuku.listentime.ui.icons.XmIcons
 
 /** Who wrote each part of this app, under which licence, and the licence text itself. */
@@ -32,14 +32,11 @@ internal enum class License(@StringRes val label: Int, val asset: String) {
     Agpl(R.string.license_agpl, "agpl-3.0-or-later"),
     Apache(R.string.license_apache, "apache-2.0"),
     Mit(R.string.license_mit, "mit"),
-    Bsd3(R.string.license_bsd3, "bsd-3-clause"),
-    Lgpl(R.string.license_lgpl, "lgpl-2.1"),
-    Unlicense(R.string.license_unlicense, "unlicense"),
 }
 
 /**
- * 开源许可: this app and the two projects it was rewritten from, then the libraries it links and the packages the
- * plugin runtime carries. Licence texts ship with the app, so they read the same offline.
+ * 开源许可: this app, the upstream audiobook projects it builds upon, and the libraries it links.
+ * Licence texts ship with the app, so they read the same offline.
  */
 @Composable
 internal fun LicensesPage(onOpenText: (License) -> Unit, onBack: () -> Unit) {
@@ -67,20 +64,6 @@ internal fun LicensesPage(onOpenText: (License) -> Unit, onBack: () -> Unit) {
                     )
                     SettingsDivider()
                     SettingsRow(
-                        stringResource(R.string.licenses_musicfree),
-                        icon = XmIcons.Filled.MusicNote,
-                        supporting = stringResource(License.Agpl.label),
-                        onClick = { openUrl(context, "https://github.com/maotoumao/MusicFree") },
-                    )
-                    SettingsDivider()
-                    SettingsRow(
-                        stringResource(R.string.licenses_legado),
-                        icon = XmIcons.Outlined.MenuBook,
-                        supporting = stringResource(R.string.license_gpl3),
-                        onClick = { openUrl(context, "https://github.com/HapeLee/legado-with-MD3") },
-                    )
-                    SettingsDivider()
-                    SettingsRow(
                         stringResource(R.string.licenses_downloader),
                         icon = XmIcons.Outlined.CloudUpload,
                         supporting = stringResource(License.Agpl.label),
@@ -93,17 +76,6 @@ internal fun LicensesPage(onOpenText: (License) -> Unit, onBack: () -> Unit) {
                     LicenseRow(License.Apache, R.string.licenses_libs_apache, onOpenText)
                     SettingsDivider()
                     LicenseRow(License.Mit, R.string.licenses_libs_mit, onOpenText)
-                    SettingsDivider()
-                    LicenseRow(License.Lgpl, R.string.licenses_libs_lgpl, onOpenText)
-                }
-            }
-            SettingsGroup(R.string.licenses_runtime) {
-                SettingsCard {
-                    LicenseRow(License.Mit, R.string.licenses_packages_mit, onOpenText)
-                    SettingsDivider()
-                    LicenseRow(License.Bsd3, R.string.licenses_packages_bsd3, onOpenText)
-                    SettingsDivider()
-                    LicenseRow(License.Unlicense, R.string.licenses_packages_unlicense, onOpenText)
                 }
             }
         }

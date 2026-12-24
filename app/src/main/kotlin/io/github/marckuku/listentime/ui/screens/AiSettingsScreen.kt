@@ -85,9 +85,6 @@ internal fun aiSummaryText(config: AiConfig): String = when {
 internal fun AiSettingsPage(
     store: AiSettingsStore,
     client: LlmClient,
-    voicePoolSummary: String,
-    onOpenVoicePool: () -> Unit,
-    onEnabledChanged: (Boolean) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val config by store.config.collectAsStateWithLifecycle()
@@ -163,7 +160,6 @@ internal fun AiSettingsPage(
                         onClick = {
                             val next = !config.enabled
                             store.update { it.copy(enabled = next) }
-                            onEnabledChanged(next)
                         },
                         trailing = { XmSwitch(checked = config.enabled, onCheckedChange = null) },
                     )
@@ -221,7 +217,7 @@ internal fun AiSettingsPage(
                         shape = shape,
                         title = stringResource(R.string.ai_thinking_title),
                         icon = XmIcons.Outlined.AutoAwesome,
-                        tone = SettingsTone.Book,
+                        tone = SettingsTone.Indigo,
                         supporting = stringResource(R.string.ai_thinking_hint),
                         checked = config.thinkingEnabled,
                         onClick = { store.update { it.copy(thinkingEnabled = !it.thinkingEnabled) } },
@@ -262,17 +258,6 @@ internal fun AiSettingsPage(
                 item { shape ->
                     SplicedSettingsRow(
                         shape = shape,
-                        title = stringResource(R.string.ai_voice_pool_title),
-                        icon = XmIcons.Outlined.RecordVoiceOver,
-                        tone = SettingsTone.Book,
-                        supporting = voicePoolSummary,
-                        showChevron = true,
-                        onClick = onOpenVoicePool,
-                    )
-                }
-                item { shape ->
-                    SplicedSettingsRow(
-                        shape = shape,
                         title = stringResource(R.string.ai_asr_auto_title),
                         icon = XmIcons.Outlined.Lyrics,
                         tone = SettingsTone.Listen,
@@ -280,18 +265,6 @@ internal fun AiSettingsPage(
                         checked = config.asrRefineAutoEnabled,
                         onClick = { store.update { it.copy(asrRefineAutoEnabled = !it.asrRefineAutoEnabled) } },
                         trailing = { XmSwitch(checked = config.asrRefineAutoEnabled, onCheckedChange = null) },
-                    )
-                }
-                item { shape ->
-                    SplicedSettingsRow(
-                        shape = shape,
-                        title = stringResource(R.string.ai_purify_feature_title),
-                        icon = XmIcons.Outlined.AutoAwesome,
-                        tone = SettingsTone.Amber,
-                        supporting = stringResource(R.string.ai_purify_feature_hint),
-                        checked = config.smartPurifyEnabled,
-                        onClick = { store.update { it.copy(smartPurifyEnabled = !it.smartPurifyEnabled) } },
-                        trailing = { XmSwitch(checked = config.smartPurifyEnabled, onCheckedChange = null) },
                     )
                 }
             }
@@ -435,7 +408,7 @@ private fun AiTextInputDialog(
         },
         confirmButton = {
             SettingsPillButton(
-                label = stringResource(R.string.purify_save),
+                label = stringResource(R.string.bookmark_save),
                 primary = true,
                 onClick = { onSave(text) },
             )

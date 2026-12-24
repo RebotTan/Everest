@@ -63,7 +63,6 @@ import io.github.marckuku.listentime.core.designsystem.XmPreview
 import io.github.marckuku.listentime.core.designsystem.XmPreviews
 import io.github.marckuku.listentime.core.media.NowPlaying
 import io.github.marckuku.listentime.core.media.PlaybackArbiter
-import io.github.marckuku.listentime.core.media.PlaybackHolder
 import io.github.marckuku.listentime.core.media.PlaybackPhase
 import io.github.marckuku.listentime.core.model.PlaybackItem
 import io.github.marckuku.listentime.ui.components.Cover
@@ -71,7 +70,6 @@ import io.github.marckuku.listentime.ui.components.frostedDock
 import io.github.marckuku.listentime.ui.components.quietClickable
 import io.github.marckuku.listentime.ui.components.rememberAnimationsEnabled
 import io.github.marckuku.listentime.ui.icons.XmIcons
-import io.github.marckuku.listentime.ui.screens.BookCover
 import io.github.marckuku.listentime.ui.screens.playbackMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -297,9 +295,7 @@ fun MiniPlayer(
         // On tablets, expose direct previous/next skip keys alongside play and queue for effortless large-screen reach.
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (windowSpec.useSideNav && active) {
-                val prevDesc = stringResource(
-                    if (now.holder == PlaybackHolder.Episode) R.string.player_previous_episode else R.string.music_previous,
-                )
+                val prevDesc = stringResource(R.string.player_previous_episode)
                 IconButton(onClick = { arbiter?.previousItem() }) {
                     Icon(XmIcons.Filled.SkipPrevious, contentDescription = prevDesc, modifier = Modifier.size(22.dp))
                 }
@@ -312,22 +308,18 @@ fun MiniPlayer(
                 onClick = toggle,
             )
             if (windowSpec.useSideNav && active) {
-                val nextDesc = stringResource(
-                    if (now.holder == PlaybackHolder.Episode) R.string.player_next_episode else R.string.music_next,
-                )
+                val nextDesc = stringResource(R.string.player_next_episode)
                 IconButton(onClick = { arbiter?.next() }) {
                     Icon(XmIcons.Filled.SkipNext, contentDescription = nextDesc, modifier = Modifier.size(22.dp))
                 }
             }
-            // The queue opens from here for both kinds, as in QQ音乐 and 喜马拉雅. While the album's queue is still
-            // being read there is nothing to open yet, so the same place shows that it is on its way.
+            // While the album's queue is still being read there is nothing to open yet, so show a progress indicator.
             if (loadingQueue) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 }
             } else if (active) IconButton(onClick = onQueue) {
-                if (now.holder == PlaybackHolder.Narration) Icon(XmIcons.Outlined.Toc, stringResource(R.string.book_reader_toc))
-                else Icon(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue))
+                Icon(XmIcons.Outlined.QueueMusic, stringResource(R.string.player_queue))
             }
         }
     }
@@ -396,13 +388,11 @@ private fun MiniContent(item: MiniItem, modifier: Modifier = Modifier) {
         // No crossfade: a picture that fades up from the placeholder blinks during redraws, and the slide already
         // says that what is showing has changed.
         val cover = item.coverUrl
-        if (item.key?.startsWith("tts:") == true) {
-            BookCover(item.subtitle, cover, coverSize, cornerRadius = CoverCorner, elevation = 0.dp)
-        } else if (cover != null) Cover(cover, coverSize, shape, crossfade = false)
+        if (cover != null) Cover(cover, coverSize, shape, crossfade = false)
         else Surface(modifier = coverSize, shape = shape, color = MaterialTheme.colorScheme.primaryContainer) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = XmIcons.Filled.MusicNote,
+                    imageVector = XmIcons.Filled.Headphones,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )

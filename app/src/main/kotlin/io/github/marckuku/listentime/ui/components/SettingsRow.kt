@@ -72,8 +72,7 @@ private val RowGap = 16.dp
 internal enum class SettingsTone {
     Neutral,
     Listen,
-    Music,
-    Book,
+    Indigo,
     Amber,
     Danger,
 }
@@ -86,10 +85,10 @@ internal data class SettingsSplicedPalette(
     val dangerSoft: Color,
     val listenBg: Color,
     val listenFg: Color,
-    val musicBg: Color,
-    val musicFg: Color,
-    val bookBg: Color,
-    val bookFg: Color,
+    val indigoBg: Color,
+    val indigoFg: Color,
+    val coralBg: Color,
+    val coralFg: Color,
     val neutralBg: Color,
     val neutralFg: Color,
     val amberBg: Color,
@@ -97,8 +96,7 @@ internal data class SettingsSplicedPalette(
 ) {
     fun badgeBg(tone: SettingsTone): Color = when (tone) {
         SettingsTone.Listen -> listenBg
-        SettingsTone.Music -> musicBg
-        SettingsTone.Book -> bookBg
+        SettingsTone.Indigo -> indigoBg
         SettingsTone.Neutral -> neutralBg
         SettingsTone.Amber -> amberBg
         SettingsTone.Danger -> dangerSoft
@@ -107,8 +105,7 @@ internal data class SettingsSplicedPalette(
     @Composable
     fun badgeFg(tone: SettingsTone): Color = when (tone) {
         SettingsTone.Listen -> listenFg
-        SettingsTone.Music -> musicFg
-        SettingsTone.Book -> bookFg
+        SettingsTone.Indigo -> indigoFg
         SettingsTone.Neutral -> neutralFg
         SettingsTone.Amber -> amberFg
         SettingsTone.Danger -> MaterialTheme.colorScheme.error
@@ -130,10 +127,10 @@ internal fun rememberSettingsSplicedPalette(): SettingsSplicedPalette {
                 dangerSoft = Color(0xFF3A1C1D),
                 listenBg = Color(0xFF163634),
                 listenFg = Color(0xFF7BE0D5),
-                musicBg = Color(0xFF3A221A),
-                musicFg = Color(0xFFFFA485),
-                bookBg = Color(0xFF1E2642),
-                bookFg = Color(0xFF9CB5FF),
+                indigoBg = Color(0xFF1E2642),
+                indigoFg = Color(0xFF9CB5FF),
+                coralBg = Color(0xFF3A221A),
+                coralFg = Color(0xFFFFA485),
                 neutralBg = Color(0xFF262A32),
                 neutralFg = Color(0xFFABB3BF),
                 amberBg = Color(0xFF362914),
@@ -148,10 +145,10 @@ internal fun rememberSettingsSplicedPalette(): SettingsSplicedPalette {
                 dangerSoft = Color(0xFFFDEAEA),
                 listenBg = Color(0xFFDFF1EE),
                 listenFg = Color(0xFF006A65),
-                musicBg = Color(0xFFFBE8E0),
-                musicFg = Color(0xFFB84B27),
-                bookBg = Color(0xFFE3EAFB),
-                bookFg = Color(0xFF3952A8),
+                indigoBg = Color(0xFFE3EAFB),
+                indigoFg = Color(0xFF3952A8),
+                coralBg = Color(0xFFFBE8E0),
+                coralFg = Color(0xFFB84B27),
                 neutralBg = Color(0xFFE9ECF0),
                 neutralFg = Color(0xFF4D5562),
                 amberBg = Color(0xFFF9ECD2),

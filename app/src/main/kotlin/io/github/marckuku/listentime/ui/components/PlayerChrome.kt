@@ -167,59 +167,6 @@ internal fun PlayerGlassIconButton(
     }
 }
 
-/** Compact static Liquid Glass pill button (e.g., music quality selector beside song title). */
-@Composable
-internal fun PlayerGlassPill(
-    label: String,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    trailingIcon: ImageVector? = XmIcons.Filled.ArrowDropDown,
-) {
-    val glass = rememberPlayerGlassStyle()
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .pressable(onClick = onClick, role = Role.Button, onClickLabel = contentDescription),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .height(34.dp)
-                .shadow(
-                    elevation = if (glass.isDark) 6.dp else 4.dp,
-                    shape = CircleShape,
-                    ambientColor = glass.shadowAmbient,
-                    spotColor = glass.shadowSpot,
-                )
-                .clip(CircleShape)
-                .background(glass.fill)
-                .border(0.6.dp, glass.border, CircleShape)
-                .padding(start = 11.dp, end = if (trailingIcon != null) 6.dp else 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (trailingIcon != null) {
-                Icon(
-                    imageVector = trailingIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = scheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
 /** Keep the gaps clear and frost only the floating controls. No backdrop capture or blur pass. */
 @Composable
 internal fun Modifier.frostedDock(radius: Dp): Modifier {
@@ -365,9 +312,9 @@ internal fun RowScope.PlayerQuietAction(
 }
 
 /**
- * Unified stage layout for all three fullscreen players (Audiobook, Music, Narration).
- * Portrait gives the cover dominant visual weight (~70% width square or 3:4 portrait book cover) with balanced
- * spacing whether or not a live transcript/lyric preview line is shown; short or large-font screens scroll cleanly.
+ * Stage layout for the fullscreen audiobook player.
+ * Portrait gives the cover dominant visual weight (~70% width square cover) with balanced
+ * spacing whether or not a live transcript preview line is shown; short or large-font screens scroll cleanly.
  * Landscape switches to side-by-side cover + controls.
  */
 @Composable

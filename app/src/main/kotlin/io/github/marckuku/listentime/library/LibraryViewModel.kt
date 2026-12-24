@@ -11,7 +11,6 @@ import io.github.marckuku.listentime.core.media.BookmarkEntry
 import io.github.marckuku.listentime.core.media.ListenHistoryStore
 import io.github.marckuku.listentime.core.media.ListenRecord
 import io.github.marckuku.listentime.core.media.PlaybackBookmarkStore
-import io.github.marckuku.listentime.core.media.SongResume
 import io.github.marckuku.listentime.core.model.Credentials
 import io.github.marckuku.listentime.core.model.Track
 import io.github.marckuku.listentime.core.model.XmlyException
@@ -38,10 +37,9 @@ class LibraryViewModel(
     private val anchors: XmlyAnchor,
     private val actions: LibraryActions,
     private val names: BookmarkNames,
-    val resumeNarration: (ListenRecord) -> Unit,
 ) : ViewModel() {
     /**
-     * Local history, newest first: one row per album for 听书 (the episode last played from it) and one per song.
+     * Local audiobook history, newest first: one row per album (the episode last played from it).
      * Null until the store has been read.
      */
     val listenHistory: StateFlow<List<ListenRecord>?> = listens.records()
@@ -114,24 +112,6 @@ class LibraryViewModel(
         }
     }
 
-    private var resumeSongJob: kotlinx.coroutines.Job? = null
-    private var pendingResumeSongKey: String? = null
-
-    /** Reads back the list a song row was played from, then hands it to [play]. 听书 rows have none. */
-    fun resumeSong(record: ListenRecord, play: (SongResume) -> Unit) {
-        val key = "${record.albumId}:${record.trackId}"
-        if (resumeSongJob?.isActive == true && pendingResumeSongKey == key) return
-        resumeSongJob?.cancel()
-        pendingResumeSongKey = key
-        resumeSongJob = viewModelScope.launch {
-            try {
-                listens.resume(record)?.let(play)
-            } finally {
-                if (pendingResumeSongKey == key) pendingResumeSongKey = null
-            }
-        }
-    }
-
     fun removeHistory(record: ListenRecord) {
         viewModelScope.launch { listens.remove(record) }
     }
@@ -164,7 +144,7 @@ class LibraryViewModel(
             initializer {
                 LibraryViewModel(
                     app.listens, app.bookmarks, app.accounts, app.history, app.library, app.anchor, app.libraryActions,
-                    app.bookmarkNames, { app.bookReadAloud.resumeHistory(it) },
+                    app.bookmarkNames,
                 )
             }
         }

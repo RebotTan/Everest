@@ -114,7 +114,7 @@ internal fun QueueNumber(
 ) {
     Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
         when {
-            current && paused -> Icon(XmIcons.Filled.Pause, stringResource(R.string.book_tts_paused),
+            current && paused -> Icon(XmIcons.Filled.Pause, stringResource(R.string.downloads_paused),
                 Modifier.size(PlayingMarkSize), tint = emphasis)
             current -> PlayingBars(Modifier.size(PlayingMarkSize), emphasis)
             number != null -> Text(number, style = MaterialTheme.typography.labelMedium,

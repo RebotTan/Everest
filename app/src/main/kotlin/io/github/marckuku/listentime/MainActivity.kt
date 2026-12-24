@@ -1,15 +1,8 @@
 package io.github.marckuku.listentime
 
-import io.github.marckuku.listentime.core.book.SourceLink
-import io.github.marckuku.listentime.ui.screens.ImportRequest
-import io.github.marckuku.listentime.ui.screens.PendingLocalBook
-import io.github.marckuku.listentime.ui.screens.SourceImportSheet
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
-import android.net.Uri
-import io.github.marckuku.listentime.core.media.OpenPlayerAction
-import androidx.compose.runtime.mutableStateOf
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color as SystemColor
@@ -19,11 +12,12 @@ import android.os.PowerManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.ContextCompat
@@ -32,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import io.github.marckuku.listentime.core.designsystem.XmTheme
+import io.github.marckuku.listentime.core.media.OpenPlayerAction
 import io.github.marckuku.listentime.core.media.PlaybackOwner
 import io.github.marckuku.listentime.core.media.PlaybackService
 import io.github.marckuku.listentime.ui.XmApp
@@ -44,44 +39,9 @@ class MainActivity : AppCompatActivity() {
 
     private val openPlayer = mutableStateOf(false)
 
-    private val pendingImport = mutableStateOf<ImportRequest?>(null)
-
-    private val pendingBook = mutableStateOf<PendingLocalBook?>(null)
-
-    private fun handleImport(intent: Intent) {
-        when (intent.action) {
-            Intent.ACTION_VIEW -> {
-                val link = SourceLink.parse(intent.dataString.orEmpty())
-                if (link != null) {
-                    pendingImport.value = ImportRequest(link)
-                    return
-                }
-                val uri = intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return
-                val scheme = uri.scheme?.lowercase()
-                if (scheme == "content" || scheme == "file") {
-                    pendingBook.value = PendingLocalBook(uri = uri, mimeType = intent.type)
-                }
-            }
-
-            Intent.ACTION_SEND -> {
-                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                } ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri ?: return
-                val scheme = uri.scheme?.lowercase()
-                if (scheme == "content" || scheme == "file") {
-                    pendingBook.value = PendingLocalBook(uri = uri, mimeType = intent.type)
-                }
-            }
-        }
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleImport(intent)
         if (intent.action == OpenPlayerAction) openPlayer.value = true
     }
 
@@ -89,7 +49,6 @@ class MainActivity : AppCompatActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         openPlayer.value = savedInstanceState == null && intent.action == OpenPlayerAction
-        if (savedInstanceState == null) handleImport(intent)
         enableEdgeToEdge()
         setContent {
             val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -130,12 +89,7 @@ class MainActivity : AppCompatActivity() {
                 XmApp(
                     requestPlayer = openPlayer.value,
                     consumeRequest = { openPlayer.value = false },
-                    pendingLocalBook = pendingBook.value,
-                    consumeLocalBook = { pendingBook.value = null },
                 )
-                pendingImport.value?.let { request ->
-                    SourceImportSheet((application as XmApplication).books, request) { pendingImport.value = null }
-                }
             }
         }
     }

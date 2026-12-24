@@ -5,19 +5,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 13 and later hide the playback notification, and with it the lock-screen and headset controls, until this is allowed. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Installing a downloaded update. The system still asks for the permission the first time, and the listener can revoke it. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
-    <!-- Required on Android 11+ to discover installed system TTS engines for novel read-aloud. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.TTS_SERVICE" />
-        </intent>
-    </queries>
 
     <!-- MainActivity handles locale changes itself: the in-app language switch re-reads resources in place instead of recreating the window, which flashes. -->
     <!-- allowBackup is off: logins and library data never leave the device through system backup. -->
@@ -44,60 +36,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="legado" />
-                <data android:scheme="yuedu" />
-                <data android:host="import" />
-                <data android:path="/bookSource" />
-                <data android:path="/rssSource" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="legado" />
-                <data android:scheme="yuedu" />
-                <data android:host="booksource" />
-                <data android:path="/importonline" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="legado" />
-                <data android:scheme="yuedu" />
-                <data android:host="rsssource" />
-                <data android:path="/importonline" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:mimeType="application/epub+zip" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/epub+zip" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:host="*" />
-                <data android:mimeType="application/octet-stream" />
-                <data android:pathPattern=".*\\.epub" />
-                <data android:pathPattern=".*\\.EPUB" />
-                <data android:pathPattern=".*\\.txt" />
-                <data android:pathPattern=".*\\.TXT" />
-            </intent-filter>
         </activity>
 
         <service
@@ -108,11 +46,6 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
-
-        <service
-            android:name=".book.BookCacheService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
 
         <!-- Keeps the in-app language choice across restarts on every supported API level. -->
         <service
