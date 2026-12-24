@@ -1,0 +1,245 @@
+package io.github.rebottan.everest.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.rebottan.everest.R
+import io.github.rebottan.everest.core.designsystem.XmLayout
+import io.github.rebottan.everest.core.model.Album
+import io.github.rebottan.everest.core.model.AlbumStats
+import io.github.rebottan.everest.core.model.AnchorProfile
+import io.github.rebottan.everest.core.model.Track
+import io.github.rebottan.everest.ui.icons.XmIcons
+import java.util.Locale
+
+private val RowPadding = Modifier.fillMaxWidth().padding(horizontal = XmLayout.PagePadding, vertical = 9.dp)
+
+internal val AlbumRowDividerIndent = 92.dp
+internal val RankedAlbumRowDividerIndent = 124.dp
+internal val TrackRowDividerIndent = 84.dp
+internal val AnchorRowDividerIndent = 84.dp
+internal val RankedAnchorRowDividerIndent = 124.dp
+
+@Composable
+fun AlbumRow(
+    album: Album,
+    modifier: Modifier = Modifier,
+    playCount: Long? = null,
+    showArtist: Boolean = true,
+    onClick: () -> Unit = {},
+) {
+    Row(
+        modifier.quietClickable(role = Role.Button, onClick = onClick).then(RowPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+    ) {
+        Cover(album.coverUrl, Modifier.size(64.dp), shape = RoundedCornerShape(11.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                album.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (showArtist && album.artist.isNotEmpty()) {
+                Text(
+                    album.artist,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val details = listOfNotNull(
+                playCount?.let { stringResource(R.string.rank_plays, formatCount(it)) },
+                album.trackCount.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.episode_count, it, it) },
+            ).joinToString(" · ")
+            if (details.isNotEmpty()) {
+                Text(
+                    details,
+                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The number beside a chart row; the first three use the accent colour. */
+@Composable
+fun RankPosition(position: Int?) {
+    val rankColor = when (position) {
+        1 -> Color(0xFFD47B14)
+        2, 3 -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Text(
+        position?.toString().orEmpty(),
+        Modifier.width(28.dp),
+        style = MaterialTheme.typography.titleMedium.tabular(),
+        fontWeight = FontWeight.Bold,
+        color = rankColor,
+        textAlign = TextAlign.Center,
+    )
+}
+
+/** A chart row: the server's position, a cover, the title and anchor, and play count, score and episodes when known. */
+@Composable
+fun RankedAlbumRow(position: Int?, album: Album, stats: AlbumStats?, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+    Row(
+        modifier.quietClickable(role = Role.Button, onClick = onClick).then(RowPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+    ) {
+        RankPosition(position)
+        Cover(album.coverUrl, Modifier.size(56.dp), shape = RoundedCornerShape(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                album.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (album.artist.isNotEmpty()) {
+                Text(
+                    album.artist,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val details = listOfNotNull(
+                stats?.playCount?.let { stringResource(R.string.rank_plays, formatCount(it)) },
+                stats?.score?.let { stringResource(R.string.rank_score, String.format(Locale.ROOT, "%.1f", it)) },
+                if (album.trackCount > 0) pluralStringResource(R.plurals.episode_count, album.trackCount, album.trackCount) else null,
+            ).joinToString(" · ")
+            if (details.isNotEmpty()) {
+                Text(
+                    details,
+                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TrackRow(track: Track, modifier: Modifier = Modifier, playing: Boolean = false, onClick: (() -> Unit)? = null) {
+    val click = if (onClick != null) Modifier.quietClickable(role = Role.Button, onClick = onClick) else Modifier
+    val titleColor = animateUiColor(
+        if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        "trackRowTitle",
+    )
+    Row(
+        modifier.then(click).then(RowPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+    ) {
+        Cover(track.coverUrl, Modifier.size(56.dp), shape = RoundedCornerShape(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                track.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = titleColor,
+                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val detail = listOfNotNull(
+                track.albumTitle.ifEmpty { null },
+                if (track.durationSeconds > 0) formatDuration(track.durationSeconds) else null,
+            ).joinToString(" · ")
+            if (detail.isNotEmpty()) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall.tabular().copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (playing) {
+            PlayingBars(Modifier.padding(start = 8.dp).size(PlayingMarkSize))
+        }
+    }
+}
+
+@Composable
+fun AnchorRow(anchor: AnchorProfile, modifier: Modifier = Modifier, position: Int? = null, onClick: (() -> Unit)? = null) {
+    val click = if (onClick != null) Modifier.quietClickable(role = Role.Button, onClick = onClick) else Modifier
+    Row(
+        modifier.then(click).then(RowPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(XmLayout.ItemGap),
+    ) {
+        if (position != null) RankPosition(position)
+        Avatar(anchor.avatarUrl, Modifier.size(56.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    anchor.nickname,
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (anchor.verified) {
+                    Icon(XmIcons.Filled.Verified, stringResource(R.string.anchor_verified), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            val counts = listOfNotNull(
+                anchor.albums?.let { pluralStringResource(R.plurals.anchor_album_count, it, formatCount(it.toLong())) },
+                anchor.tracks?.let { pluralStringResource(R.plurals.anchor_sound_count, it, formatCount(it.toLong())) },
+                anchor.fans?.let { pluralStringResource(R.plurals.anchor_follower_count, it, formatCount(it.toLong())) },
+            ).joinToString(" · ")
+            if (counts.isNotEmpty()) {
+                Text(
+                    counts,
+                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (anchor.intro.isNotEmpty()) {
+                Text(
+                    anchor.intro,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

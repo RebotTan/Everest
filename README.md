@@ -1,15 +1,15 @@
-# Listen Time
+# Everest
 
-[![Android CI](https://github.com/marckuku/listen-time/actions/workflows/android.yml/badge.svg?branch=dev)](https://github.com/marckuku/listen-time/actions/workflows/android.yml)
-[![稳定版](https://img.shields.io/github/v/release/marckuku/listen-time?label=stable)](https://github.com/marckuku/listen-time/releases/latest)
+[![Android CI](https://github.com/RebotTan/Everest/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/RebotTan/Everest/actions/workflows/android.yml)
+[![稳定版](https://img.shields.io/github/v/release/RebotTan/Everest?label=stable)](https://github.com/RebotTan/Everest/releases/latest)
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DA675)](#下载安装)
 [![AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-5267B0)](LICENSE)
 
-**Listen Time 是一款专注有声听书体验的开源 Android 应用。** 采用 Kotlin、Jetpack Compose 和 Material 3 Expressive 构建。
+**Everest 是一款专注有声听书体验的开源 Android 应用。** 采用 Kotlin、Jetpack Compose 和 Material 3 Expressive 构建。
 
 听书时可以对照官方文稿或离线语音转写文稿，点一句就能跳回去重听；也支持专辑词表与可选的智能服务润色，提升专有名词与人名识别准确度。
 
-[下载稳定版](https://github.com/marckuku/listen-time/releases/latest) · [反馈问题](https://github.com/marckuku/listen-time/issues) · [参与开发](#参与开发)
+[下载稳定版](https://github.com/RebotTan/Everest/releases/latest) · [反馈问题](https://github.com/RebotTan/Everest/issues) · [参与开发](#参与开发)
 
 ## 下载安装
 
@@ -36,15 +36,15 @@
 
 ## 参与开发
 
-日常开发在 `dev` 分支进行，正式发布时合并到 `main`。欢迎通过 [Issues](https://github.com/marckuku/listen-time/issues) 报告问题或提出建议。反馈问题时请附上应用版本、Android 版本、复现步骤和预期结果，并隐去截图或日志中的账号信息。
+日常开发在 `main` 分支进行。欢迎通过 [Issues](https://github.com/RebotTan/Everest/issues) 报告问题或提出建议。反馈问题时请附上应用版本、Android 版本、复现步骤和预期结果，并隐去截图或日志中的账号信息。
 
 ### 本地构建
 
 准备 JDK 25 和 Android SDK Platform 37，使用仓库自带的 Gradle Wrapper 构建调试版。
 
 ```bash
-git clone --branch dev https://github.com/marckuku/listen-time.git
-cd listen-time
+git clone https://github.com/RebotTan/Everest.git
+cd Everest
 ./gradlew :app:assembleDebug
 ```
 
@@ -69,7 +69,7 @@ cd listen-time
 
 ### 提交改动
 
-请以 `dev` 为目标分支提交 Pull Request，说明改动内容和验证结果。界面文案需同时提供英文（`values/`）和简体中文（`values-zh/`）资源。提交前运行以下检查。
+请以 `main` 为目标分支提交 Pull Request，说明改动内容和验证结果。界面文案需同时提供英文（`values/`）和简体中文（`values-zh/`）资源。提交前运行以下检查。
 
 ```bash
 ./gradlew checkUiText lint assembleDebug
@@ -81,4 +81,4 @@ cd listen-time
 
 ## 许可与致谢
 
-Listen Time 采用 [GNU AGPL v3.0 或更高版本](LICENSE) 开源。感谢为本项目提供基础的开源项目和贡献者。上游项目、移植范围与授权说明见 [NOTICE](NOTICE)，随应用分发的第三方许可可在「我的 → 关于 → 开源许可」中查看。
+Everest 采用 [GNU AGPL v3.0 或更高版本](LICENSE) 开源。感谢为本项目提供基础的开源项目和贡献者。上游项目、移植范围与授权说明见 [NOTICE](NOTICE)，随应用分发的第三方许可可在「我的 → 关于 → 开源许可」中查看。

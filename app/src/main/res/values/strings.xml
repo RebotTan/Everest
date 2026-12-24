@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name" translatable="false">Listen Time</string>
+    <string name="app_name" translatable="false">Everest</string>
 
     <string name="tab_discover">Books</string>
     <string name="tab_library">Library</string>
@@ -136,7 +136,7 @@
     <string name="appearance_text_size_reset">Reset to 100%%</string>
     <string name="appearance_wallpaper">Wallpaper color</string>
     <string name="appearance_wallpaper_hint">Use the wallpaper’s colors where the system offers them</string>
-    <string name="about_app_name">Listen Time</string>
+    <string name="about_app_name">Everest</string>
     <string name="settings_licenses">Licenses</string>
     <string name="licenses_own">This app</string>
     <string name="licenses_origin">Ported from</string>
@@ -169,7 +169,7 @@
     <string name="update_downloading">Downloading %1$d%%</string>
     <string name="update_verifying">Checking the package…</string>
     <string name="update_ready_title">Ready to install</string>
-    <string name="update_ready_body">The system installer opens next. Allow installing apps from Listen Time when it asks.</string>
+    <string name="update_ready_body">The system installer opens next. Allow installing apps from Everest when it asks.</string>
     <string name="update_install">Install</string>
     <string name="update_failed">Download failed. Try again.</string>
     <string name="update_failed_verify">The package didn’t match the published one, so it was discarded. Download it again.</string>
@@ -595,7 +595,7 @@
     <string name="backup_preview_remap_note">Download paths will be remapped to this device; audio files are not copied.</string>
     <string name="backup_preview_footer">Cancelling keeps your current data. Playback and downloads stay paused after restoring.</string>
     <string name="backup_error_too_large">Backup file is too large (max 512 MB)</string>
-    <string name="backup_error_invalid">Not a valid Listen Time backup file</string>
+    <string name="backup_error_invalid">Not a valid Everest backup file</string>
     <string name="backup_error_version">This backup was created by a newer version of the app</string>
     <string name="backup_error_read">Could not read the selected file</string>
     <string name="backup_error_write">Could not save the backup file</string>

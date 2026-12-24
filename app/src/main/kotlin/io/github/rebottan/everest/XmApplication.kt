@@ -1,0 +1,179 @@
+package io.github.rebottan.everest
+
+import android.app.Application
+import android.os.Environment
+import io.github.rebottan.everest.account.RewardScheduler
+import io.github.rebottan.everest.account.XmlyUsageService
+import io.github.rebottan.everest.core.account.AccountRepository
+import io.github.rebottan.everest.core.account.BalanceLocks
+import io.github.rebottan.everest.core.account.UsageLedger
+import io.github.rebottan.everest.core.data.KeystoreAccountStore
+import io.github.rebottan.everest.core.download.DownloadManager
+import io.github.rebottan.everest.core.download.DownloadStore
+import io.github.rebottan.everest.core.media.AlbumAudioStore
+import io.github.rebottan.everest.core.media.AlbumSkipStore
+import io.github.rebottan.everest.core.media.EpisodeMediaCache
+import io.github.rebottan.everest.core.media.HistoryUploader
+import io.github.rebottan.everest.core.media.ListenHistoryStore
+import io.github.rebottan.everest.core.media.PlaybackArbiter
+import io.github.rebottan.everest.core.media.PlaybackBookmarkStore
+import io.github.rebottan.everest.core.media.PlaybackController
+import io.github.rebottan.everest.core.media.PlaybackOwner
+import io.github.rebottan.everest.core.media.PlaybackProgressStore
+import io.github.rebottan.everest.core.media.PlaybackSessionStore
+import io.github.rebottan.everest.core.media.SleepTimerStore
+import io.github.rebottan.everest.core.protocol.XmlyAlbum
+import io.github.rebottan.everest.core.protocol.XmlyAnchor
+import io.github.rebottan.everest.core.protocol.XmlyBrowse
+import io.github.rebottan.everest.core.protocol.XmlyComments
+import io.github.rebottan.everest.core.protocol.XmlyDiscovery
+import io.github.rebottan.everest.core.protocol.XmlyHistory
+import io.github.rebottan.everest.core.protocol.XmlyHome
+import io.github.rebottan.everest.core.protocol.XmlyHttp
+import io.github.rebottan.everest.core.protocol.XmlyLibrary
+import io.github.rebottan.everest.core.protocol.XmlyLogin
+import io.github.rebottan.everest.core.protocol.XmlyPlayback
+import io.github.rebottan.everest.core.protocol.XmlyProfile
+import io.github.rebottan.everest.core.protocol.XmlyQuotaClient
+import io.github.rebottan.everest.core.protocol.XmlyRewards
+import io.github.rebottan.everest.core.protocol.XmlySearch
+import io.github.rebottan.everest.core.protocol.XmlySkip
+import io.github.rebottan.everest.core.protocol.XmlyTranscript
+import io.github.rebottan.everest.core.speech.TranscriptManager
+import io.github.rebottan.everest.download.DownloadActions
+import io.github.rebottan.everest.library.BookmarkNames
+import io.github.rebottan.everest.library.CommentActions
+import io.github.rebottan.everest.library.LibraryActions
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+
+class XmApplication : Application(), PlaybackOwner {
+    /** Work that belongs to the process rather than to a screen. */
+    private val processScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The one door to the API hosts, shared by every account. */
+    val http = XmlyHttp()
+
+    /** Theme, accent and text size: [MainActivity] reads it to wrap the whole app. */
+    val appearance by lazy { io.github.rebottan.everest.settings.AppearanceSettings(this) }
+
+    /** OpenAI/Anthropic-compatible LLM configuration and client for ASR refinement and glossary extraction. */
+    val aiSettings by lazy { io.github.rebottan.everest.core.ai.AiSettingsStore(filesDir) }
+    val aiClient: io.github.rebottan.everest.core.ai.LlmClient by lazy {
+        io.github.rebottan.everest.core.ai.OpenAiCompatClient(aiSettings)
+    }
+
+    /** 应用更新: the published release, its download and the system installer. */
+    val updates by lazy { io.github.rebottan.everest.update.UpdateService(this) }
+
+    /** 备份与恢复: exports and imports settings, library, downloads and optional logins as a ZIP archive. */
+    val backup by lazy { io.github.rebottan.everest.backup.BackupManager(this) }
+
+    private val quotaClient by lazy { XmlyQuotaClient(http) }
+
+    val home by lazy { XmlyHome(http) }
+    val browse by lazy { XmlyBrowse(http) }
+    val discovery by lazy { XmlyDiscovery(http) }
+    val search by lazy { XmlySearch(http) }
+    val album by lazy { XmlyAlbum(http) }
+    val playbackApi by lazy { XmlyPlayback(http) }
+    val anchor by lazy { XmlyAnchor(http) }
+    val profile by lazy { XmlyProfile(http) }
+
+    /** Keywords searched on this device; never part of a backup. */
+    val searchHistory by lazy { io.github.rebottan.everest.browse.SearchHistoryStore(this) }
+    val transcript by lazy { XmlyTranscript(http) }
+
+    /** On-device speech-to-text transcripts, offline recognition pack and per-album glossaries. */
+    val speech by lazy { TranscriptManager(this, processScope, aiSettings, aiClient) }
+
+    /** Automatically transcribes the active audiobook episode in the foreground when no official manuscript exists. */
+    val autoTranscript by lazy {
+        io.github.rebottan.everest.speech.AutoTranscriptCoordinator(
+            speech = speech,
+            playback = playback,
+            episodeCache = episodeCache,
+            transcriptApi = transcript,
+            scope = processScope,
+        )
+    }
+    val library by lazy { XmlyLibrary(http) }
+    val libraryActions by lazy { LibraryActions(accounts, library) }
+    val comments by lazy { XmlyComments(http) }
+    val commentActions by lazy { CommentActions(accounts, comments) }
+
+    /** Cloud listening history; it reads and writes progress and never spends listening time. */
+    val history by lazy { XmlyHistory(http) }
+
+    /** 听过 on this device; written by playback and read by the Library tab. */
+    val listens by lazy { ListenHistoryStore(this) }
+
+    /** Bookmarks on this device, shared by playback and the 书签 list. */
+    val bookmarks by lazy { PlaybackBookmarkStore(this) }
+
+    /** Fills in the names of bookmarks made before they were kept, one lookup per episode for each launch. */
+    val bookmarkNames by lazy { BookmarkNames(bookmarks, album, playbackApi) }
+
+    /** Claims and debits change the same balance, so they share one lock per account. */
+    private val balanceLocks = BalanceLocks()
+
+    val accounts: AccountRepository by lazy {
+        AccountRepository(KeystoreAccountStore(this), quotaClient::queryQuota, XmlyRewards(http)::claim, balanceLocks)
+    }
+
+    /** Every charge for listening time goes through this ledger. */
+    val usage: UsageLedger by lazy { UsageLedger(accounts, XmlyUsageService(quotaClient), balanceLocks) }
+
+    /** Episodes kept for offline listening: the app's music folder on external storage, or the app's own files without it. */
+    val downloads: DownloadManager by lazy {
+        val folder = getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.let { File(it, "Everest") } ?: File(filesDir, "Everest-downloads")
+        DownloadManager(
+            folder, DownloadStore(File(filesDir, "downloads/tasks.json")), accounts, playbackApi, usage, processScope,
+        )
+    }
+
+    val downloadActions by lazy { DownloadActions(accounts, album, playbackApi, usage, downloads) }
+
+    // Resolve an interrupted debit locally before allowing a new playback to charge.
+    private val usageReady by lazy {
+        processScope.async {
+            accounts.load()
+            usage.load()
+            downloads.start()
+        }
+    }
+
+    /** Episodes heard lately, kept on disk so hearing one again is offline. */
+    override val episodeCache: EpisodeMediaCache by lazy { EpisodeMediaCache(this) }
+
+    /** Per-album intro/outro skip settings, shared by playback and backup. */
+    val albumSkips by lazy { AlbumSkipStore(this) }
+
+    /** Per-album speed and volume settings, shared by playback and backup. */
+    val albumAudio by lazy { AlbumAudioStore(this) }
+
+    override val playback by lazy {
+        PlaybackController(
+            accounts, usage, playbackApi, album, PlaybackProgressStore(this), history,
+            HistoryUploader(this, accounts, history), bookmarks,
+            albumSkips, albumAudio, SleepTimerStore(this), XmlySkip(http), PlaybackSessionStore(this), listens, downloads,
+            { usageReady.await() },
+        )
+    }
+
+    /** One login session per process: it owns the SMS cooldowns and the pending challenge. */
+    val login: XmlyLogin by lazy { XmlyLogin() }
+
+    /** Exposes episode playback state for the UI and the system session. */
+    override val arbiter: PlaybackArbiter by lazy { PlaybackArbiter(this, playback, episodeCache) }
+
+    override fun onCreate() {
+        super.onCreate()
+        RewardScheduler(accounts, processScope)
+        usageReady.start()
+        autoTranscript.start()
+    }
+}

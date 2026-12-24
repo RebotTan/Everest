@@ -1,2 +1,2 @@
 -keepattributes *Annotation*
--keep class io.github.marckuku.listentime.core.ai.** { *; }
+-keep class io.github.rebottan.everest.core.ai.** { *; }

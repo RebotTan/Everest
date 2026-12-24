@@ -1,6 +1,6 @@
-Listen Time
+Everest
 
-Copyright (c) 2026 Listen Time contributors
+Copyright (c) 2026 Everest contributors
 
 This application is licensed under the GNU Affero General Public License,
 version 3 or later (SPDX: AGPL-3.0-or-later). See LICENSE. There is no
@@ -36,7 +36,7 @@ XMPlus 1.2.6
 
     Not carried over: the Windows build, the 莘应用 update source, the
     Telegram link, Sentry error reporting, and the PiliPlus-derived UI.
-    Listen Time has its own name, icon, theme, navigation and interface.
+    Everest has its own name, icon, theme, navigation and interface.
 
 Source comments mark ported code with:
     Ported rule for rule from the reference implementation; see NOTICE.

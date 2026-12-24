@@ -1,0 +1,153 @@
+package io.github.rebottan.everest.ui.screens
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.rebottan.everest.R
+import io.github.rebottan.everest.core.designsystem.XmPreview
+import io.github.rebottan.everest.core.designsystem.XmPreviews
+import io.github.rebottan.everest.ui.components.BrowsePage
+import io.github.rebottan.everest.ui.components.SettingsTone
+import io.github.rebottan.everest.ui.components.SplicedSettingsGroup
+import io.github.rebottan.everest.ui.components.SplicedSettingsRow
+import io.github.rebottan.everest.ui.components.XmSwitch
+import io.github.rebottan.everest.ui.components.openReleasePage
+import io.github.rebottan.everest.ui.components.openUrl
+import io.github.rebottan.everest.ui.icons.XmIcons
+import io.github.rebottan.everest.update.IssuesPage
+import io.github.rebottan.everest.update.ProjectPage
+import io.github.rebottan.everest.update.UpdateResult
+import io.github.rebottan.everest.update.UpdateService
+
+/**
+ * 关于: which version this is, and where a newer one comes from. The update card looks at the release page, downloads
+ * what it finds and hands it to the system installer; the dialogs themselves belong to the app, so they show up
+ * wherever the listener is. Licences open from the app card, in [LicensesPage].
+ */
+@Composable
+internal fun AboutPage(updates: UpdateService, onLicenses: () -> Unit, onBack: () -> Unit) {
+    val state by updates.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    BrowsePage(stringResource(R.string.settings_about), onBack) {
+        SettingsPage {
+            SplicedSettingsGroup(R.string.settings_app) {
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_app_name),
+                        leading = { XmIcons.AppLogo(36.dp) },
+                        supporting = stringResource(R.string.about_version, updates.versionLabel),
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.settings_licenses),
+                        icon = XmIcons.Outlined.FileOpen,
+                        tone = SettingsTone.Neutral,
+                        showChevron = true,
+                        onClick = onLicenses,
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_project_page),
+                        icon = XmIcons.Outlined.Link,
+                        tone = SettingsTone.Neutral,
+                        showChevron = true,
+                        onClick = { openUrl(context, ProjectPage) },
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_feedback),
+                        icon = XmIcons.Outlined.ChatBubbleOutline,
+                        tone = SettingsTone.Neutral,
+                        showChevron = true,
+                        onClick = { openUrl(context, IssuesPage) },
+                    )
+                }
+            }
+            SplicedSettingsGroup(R.string.settings_updates) {
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_update_check),
+                        icon = XmIcons.Outlined.Refresh,
+                        tone = SettingsTone.Amber,
+                        supporting = checkSummary(state.checking, state.result, state.release?.version),
+                        enabled = !state.checking,
+                        onClick = { updates.check(manual = true) },
+                        trailing = if (state.checking) {
+                            { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        } else {
+                            null
+                        },
+                    )
+                }
+                item { shape ->
+                    SplicedSettingsRow(
+                        shape = shape,
+                        title = stringResource(R.string.about_update_auto),
+                        icon = XmIcons.Outlined.Sync,
+                        tone = SettingsTone.Neutral,
+                        supporting = stringResource(R.string.about_update_auto_hint),
+                        checked = state.autoCheck,
+                        onClick = { updates.setAutoCheck(!state.autoCheck) },
+                        trailing = { XmSwitch(checked = state.autoCheck, onCheckedChange = null) },
+                    )
+                }
+                val ignored = state.ignored
+                if (ignored != null) {
+                    item { shape ->
+                        SplicedSettingsRow(
+                            shape = shape,
+                            title = stringResource(R.string.about_update_ignored, ignored),
+                            icon = XmIcons.Outlined.Cancel,
+                            tone = SettingsTone.Neutral,
+                            supporting = stringResource(R.string.about_update_restore),
+                            onClick = updates::restoreIgnored,
+                        )
+                    }
+                }
+                if (state.result == UpdateResult.Failed || state.release != null) {
+                    item { shape ->
+                        SplicedSettingsRow(
+                            shape = shape,
+                            title = stringResource(R.string.update_open_page),
+                            icon = XmIcons.Outlined.Link,
+                            tone = SettingsTone.Neutral,
+                            showChevron = true,
+                            onClick = { openReleasePage(context, state.release?.tag) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What the last look found, if it has looked at all: an untouched row says nothing the title does not. */
+@Composable
+private fun checkSummary(checking: Boolean, result: UpdateResult?, version: String?): String? = when {
+    checking -> stringResource(R.string.about_update_checking)
+    result == UpdateResult.Latest -> stringResource(R.string.about_update_latest)
+    result == UpdateResult.Failed -> stringResource(R.string.about_update_failed)
+    result == UpdateResult.Available && version != null -> stringResource(R.string.about_update_available, version)
+    else -> null
+}
+
+@XmPreviews
+@Composable
+private fun AboutPagePreview() = XmPreview {
+    AboutPage(UpdateService(LocalContext.current), onLicenses = {}, onBack = {})
+}

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.marckuku.listentime.core.ai"
+    namespace = "io.github.rebottan.everest.core.ai"
     compileSdk { version = release(37) }
     defaultConfig {
         minSdk = 26

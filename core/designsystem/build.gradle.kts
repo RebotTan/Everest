@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.marckuku.listentime.core.designsystem"
+    namespace = "io.github.rebottan.everest.core.designsystem"
     compileSdk { version = release(37) }
 
     defaultConfig {

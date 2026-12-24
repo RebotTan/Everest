@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "io.github.marckuku.listentime"
+    namespace = "io.github.rebottan.everest"
     compileSdk { version = release(37) }
 
     defaultConfig {
-        applicationId = "io.github.marckuku.listentime"
+        applicationId = "io.github.rebottan.everest"
         minSdk = 26
         targetSdk = 36
         versionCode = 20

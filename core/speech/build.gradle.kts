@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.marckuku.listentime.core.speech"
+    namespace = "io.github.rebottan.everest.core.speech"
     compileSdk { version = release(37) }
     defaultConfig {
         minSdk = 26

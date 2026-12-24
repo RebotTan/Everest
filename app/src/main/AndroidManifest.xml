@@ -23,14 +23,14 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         tools:ignore="DataExtractionRules,UnusedAttribute"
-        android:theme="@style/Theme.ListenTime">
+        android:theme="@style/Theme.Everest">
 
         <activity
             android:name=".MainActivity"
             android:configChanges="locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.ListenTime.Starting"
+            android:theme="@style/Theme.Everest.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -39,7 +39,7 @@
         </activity>
 
         <service
-            android:name="io.github.marckuku.listentime.core.media.PlaybackService"
+            android:name="io.github.rebottan.everest.core.media.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>

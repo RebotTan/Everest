@@ -130,7 +130,7 @@
     <string name="appearance_text_size_reset">恢复 100%%</string>
     <string name="appearance_wallpaper">壁纸取色</string>
     <string name="appearance_wallpaper_hint">系统支持时使用壁纸配色</string>
-    <string name="about_app_name">Listen Time</string>
+    <string name="about_app_name">Everest</string>
     <string name="settings_licenses">开源许可</string>
     <string name="licenses_own">本应用</string>
     <string name="licenses_origin">移植来源</string>
@@ -156,7 +156,7 @@
     <string name="update_downloading">正在下载 %1$d%%</string>
     <string name="update_verifying">正在校验安装包…</string>
     <string name="update_ready_title">可以安装</string>
-    <string name="update_ready_body">接下来打开系统安装程序。如果询问，请允许“Listen Time”安装应用。</string>
+    <string name="update_ready_body">接下来打开系统安装程序。如果询问，请允许“Everest”安装应用。</string>
     <string name="update_install">安装</string>
     <string name="update_failed">下载失败，请重试</string>
     <string name="update_failed_verify">安装包与发布的不一致，已删除，请重新下载</string>
@@ -569,7 +569,7 @@
     <string name="backup_preview_remap_note">下载路径将自动对应到本机目录，原音频文件不会自动复制。</string>
     <string name="backup_preview_footer">取消不会修改现有资料，恢复后不会自动播放或开始下载。</string>
     <string name="backup_error_too_large">备份文件超过 512 MB，无法导入</string>
-    <string name="backup_error_invalid">不是有效的 Listen Time 备份文件</string>
+    <string name="backup_error_invalid">不是有效的 Everest 备份文件</string>
     <string name="backup_error_version">该备份由更新版本生成，请先更新应用</string>
     <string name="backup_error_read">无法读取所选文件</string>
     <string name="backup_error_write">保存备份失败，请检查存储位置后重试</string>

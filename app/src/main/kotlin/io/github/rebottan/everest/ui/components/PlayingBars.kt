@@ -1,0 +1,62 @@
+package io.github.rebottan.everest.ui.components
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.sin
+
+internal val LocalPlaybackRunning = compositionLocalOf { false }
+
+@Composable
+fun PlayingBars(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    // A still picture where the system has animations turned off, and no transition running behind it.
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val at = if (LocalPlaybackRunning.current && lifecycle == Lifecycle.State.RESUMED && rememberAnimationsEnabled()) {
+        val phase by rememberInfiniteTransition(label = "playing").animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 1_100, easing = LinearEasing)),
+            label = "phase",
+        )
+        phase
+    } else {
+        0.35f
+    }
+    Canvas(modifier) {
+        val bars = 3
+        val width = size.width / (bars * 2f - 1f)
+        val gap = width
+        val low = size.height * 0.22f
+        val high = size.height
+        for (index in 0 until bars) {
+            // Each bar starts a little later than the one before it, so the marks ripple across.
+            val wave = sin((at + index * 0.16f) * 2f * PI.toFloat())
+            val height = low + (high - low) * (0.5f + 0.5f * wave)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(index * (width + gap), size.height - height),
+                size = Size(width, height),
+                cornerRadius = CornerRadius(width / 2f),
+            )
+        }
+    }
+}
+
+/** Room a [PlayingBars] mark takes in a list row. */
+val PlayingMarkSize = 18.dp

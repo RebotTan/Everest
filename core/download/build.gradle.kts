@@ -1,7 +1,7 @@
 plugins { alias(libs.plugins.android.library) }
 
 android {
-    namespace = "io.github.marckuku.listentime.core.download"
+    namespace = "io.github.rebottan.everest.core.download"
     compileSdk { version = release(37) }
     defaultConfig { minSdk = 26 }
     compileOptions {

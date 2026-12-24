@@ -26,7 +26,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "listen-time"
+rootProject.name = "Everest"
 
 include(":app")
 include(":core:designsystem")
