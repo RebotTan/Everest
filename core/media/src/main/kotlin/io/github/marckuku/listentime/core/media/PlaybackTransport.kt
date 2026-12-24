@@ -173,10 +173,6 @@ private fun mediaSources(
 internal val SpeechAttributes: AudioAttributes =
     AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build()
 
-/** Music: another app's short sound lowers the song for a moment instead of pausing it. */
-internal val MusicAttributes: AudioAttributes =
-    AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-
 private object PlaybackRedirects : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request()

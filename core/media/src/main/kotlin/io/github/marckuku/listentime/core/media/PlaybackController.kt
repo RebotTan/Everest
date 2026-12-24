@@ -100,8 +100,6 @@ class PlaybackController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val ordered = Mutex()
     private val engine = MutableStateFlow<ExoPlayer?>(null)
-    /** Wired by [PlaybackArbiter]: music stops when an episode takes the player. */
-    internal var stopMusic: () -> Unit = {}
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
 
@@ -577,8 +575,6 @@ class PlaybackController(
             open(selection, position)
             return
         }
-        // The loaded source plays on: the other kind of content still stops, as when it is opened again.
-        stopMusic()
         val request = supersede()
         mutableState.value = current.copy(phase = PlaybackPhase.Preparing, wantsToPlay = true, errorCode = null, canSeek = false)
         prepareCommand(request) {
@@ -849,18 +845,6 @@ class PlaybackController(
 
     fun cancelSleepTimer() = sleepController.cancel()
 
-    /** A song took the player: the episode stops, its progress is kept, and it is not brought back at the next launch. */
-    internal fun stopForSong() {
-        if (mutableState.value.selection == null && !queueCoordinator.hasWindow) {
-            clearQueue()
-            supersede()
-            forgetSession()
-            return
-        }
-        stop()
-        forgetSession()
-    }
-
     fun stop() {
         clearQueue()
         cancelSleepTimer()
@@ -915,9 +899,6 @@ class PlaybackController(
         position: Long?,
         refreshing: OpenSource? = null,
     ) {
-        // Told before anything is resolved: the other kind of content stops now rather than when the link arrives, so a
-        // song starting meanwhile cannot hand the player back once this episode finally loads.
-        stopMusic()
         // Resolving can span multiple 25 s API attempts plus the final quota check.
         transitionWakeLock?.acquire(OpenWakeTimeoutMs)
         val handoff = autoAdvancing && opened?.finished == true && engine.value?.let(::isCurrent) == true

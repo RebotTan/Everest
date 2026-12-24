@@ -3,8 +3,6 @@ package io.github.marckuku.listentime.core.media
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.ForwardingSimpleBasePlayer
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -23,10 +21,9 @@ const val OpenPlayerAction = "io.github.marckuku.listentime.OPEN_PLAYER"
 
 interface PlaybackOwner {
     val playback: PlaybackController
-    val music: MusicPlayback
-    /** Decides which source holds the player, and what both the UI and the system session show. */
+    /** Exposes the active episode playback state to both the UI and the system session. */
     val arbiter: PlaybackArbiter
-    /** The cache episodes are read and written through; songs have a cache of their own. */
+    /** The cache episodes are read and written through. */
     val episodeCache: EpisodeMediaCache
 }
 
@@ -43,8 +40,8 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val cache = (application as PlaybackOwner).episodeCache
         player = createPlayer(this, cache)
-        // Attach controllers BEFORE building MediaSession so PlaybackController/MusicPlayback mark
-        // autoAdvancing and acquire TransitionWakeLock on STATE_ENDED before MediaSession sees it.
+        // Attach controller BEFORE building MediaSession so PlaybackController marks
+        // autoAdvancing and acquires TransitionWakeLock on STATE_ENDED before MediaSession sees it.
         arbiter.attach(player)
         sessionPlayer = SessionPlayer(player, arbiter)
         val builder = MediaSession.Builder(this, sessionPlayer)
@@ -56,8 +53,8 @@ class PlaybackService : MediaSessionService() {
             builder.setSessionActivity(openApp)
         }
         session = builder.build()
-        // What the session may do comes from the album, the queue and the holder rather than the player, so the session
-        // is told whenever any of them changes.
+        // What the session may do comes from the album's queue rather than the player, so the session
+        // is told whenever it changes.
         scope.launch { arbiter.commits.distinctUntilChanged().collect { sessionPlayer.refreshCommands() } }
     }
 
@@ -87,11 +84,6 @@ private class SessionPlayer(
     private var lastPlaylist: List<MediaItemData> = emptyList()
 
     override fun getState(): State {
-        val now = arbiter.nowPlaying.value
-        if (now.holder == PlaybackHolder.Narration && now.item != null) {
-            lastPlaylist = emptyList()
-            return narrationState(now, now.item)
-        }
         val current = super.getState()
         if (current.playlist.isNotEmpty()) {
             lastPlaylist = current.playlist
@@ -109,7 +101,7 @@ private class SessionPlayer(
             commands.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         }
         val builder = current.buildUpon().setAvailableCommands(commands.build())
-        // While auto-advancing or resolving the next episode/song, report BUFFERING + playWhenReady = true so
+        // While auto-advancing or resolving the next episode, report BUFFERING + playWhenReady = true so
         // MediaSessionService stays foreground on a locked screen instead of calling stopForeground / stopSelf.
         if (arbiter.isTransitioning() && current.playerError == null) {
             val hasPlaylist = if (current.playlist.isNotEmpty()) {
@@ -129,30 +121,6 @@ private class SessionPlayer(
         return builder.build()
     }
 
-    // Both TTS engines expose one estimated chapter timeline. Never expose an individual HTTP clip.
-    private fun narrationState(now: NowPlaying, item: io.github.marckuku.listentime.core.model.PlaybackItem): State {
-        val commands = Player.Commands.Builder()
-            .addAll(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP, Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
-                Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_AUDIO_ATTRIBUTES)
-        if (now.canSeek) commands.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-        if (now.previous != null) commands.addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-        if (now.next != null) commands.addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-        val metadata = MediaMetadata.Builder().setTitle(item.title).setArtist(item.subtitle)
-            .setArtworkUri(item.coverUrl?.let(android.net.Uri::parse)).build()
-        val media = MediaItem.Builder().setMediaId(item.key).setMediaMetadata(metadata).build()
-        val chapter = MediaItemData.Builder(item.key).setMediaItem(media).setMediaMetadata(metadata)
-            .setIsSeekable(now.canSeek)
-            .apply { if (now.durationMs > 0) setDurationUs(now.durationMs * 1000) }
-            .build()
-        return State.Builder().setAvailableCommands(commands.build())
-            .setAudioAttributes(SpeechAttributes)
-            .setPlaylist(listOf(chapter)).setCurrentMediaItemIndex(0)
-            .setContentPositionMs(now.positionMs)
-            .setPlayWhenReady(now.wantsToPlay, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(if (now.phase == PlaybackPhase.Preparing) Player.STATE_BUFFERING else Player.STATE_READY)
-            .build()
-    }
-
     /** Asks the session to read the state again. Forwarded player events do not cover a change in the album's queue. */
     fun refreshCommands() = invalidateState()
 
@@ -166,12 +134,7 @@ private class SessionPlayer(
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> arbiter.next()
             // Like a player's previous key: restart an episode that is under way, go back from its beginning.
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> arbiter.previous()
-            else -> {
-                if (arbiter.nowPlaying.value.holder != PlaybackHolder.Narration) {
-                    return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
-                }
-                if (seekCommand == Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) arbiter.seekNarration(positionMs)
-            }
+            else -> return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
         }
         return Futures.immediateVoidFuture()
     }

@@ -58,9 +58,7 @@ data class AiConfig(
     val model: String = "",
     val cachedModels: List<String> = emptyList(),
     val thinkingEnabled: Boolean = false,
-    val smartPurifyEnabled: Boolean = true,
     val asrRefineAutoEnabled: Boolean = false,
-    val multiRoleEnabled: Boolean = false,
     val lastTestLatencyMs: Long? = null,
 ) {
     val effectiveBaseUrl: String

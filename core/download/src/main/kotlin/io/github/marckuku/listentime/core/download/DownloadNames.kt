@@ -27,16 +27,6 @@ internal object DownloadNames {
         return cut(clean(title).ifEmpty { "album" }, (MaxFolderBytes - bytes(tail)).coerceAtLeast(MinTitleBytes)) + tail
     }
 
-    /**
-     * `{artist} - {title} [{songId}]` with an extension, the file of one song. The id keeps two songs of the same name
-     * apart, also across plugins, the way an episode's own id does.
-     */
-    fun song(artist: String, title: String, songId: String, extension: String): String =
-        compose(clean(artist).ifEmpty { "song" } + " - ", title, id(songId), extension)
-
-    /** The folder songs go to, next to the albums. A name on disk, not a label. */
-    const val SongsFolder = "音乐" // ui-text: data
-
     /** `head` and the title, shortened to leave room for the id and the extension. */
     private fun compose(head: String, title: String, id: String, extension: String): String {
         val tail = " [$id].$extension"

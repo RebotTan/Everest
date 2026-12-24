@@ -5,7 +5,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import io.github.marckuku.listentime.core.model.ContentKind
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -106,14 +105,13 @@ class DownloadStore(private val file: File) {
         put("createdAt", createdAt)
         put("coverUrl", coverUrl)
         put("confirmedSeconds", confirmedSeconds)
-        put("kind", kind.key)
-        put("quality", quality)
-        put("item", item)
     }
 
-    private fun JsonObject.toTask(): DownloadTask {
+    private fun JsonObject.toTask(): DownloadTask? {
         fun text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
         fun required(key: String): String = text(key) ?: throw IllegalStateException("missing $key")
+        val kind = text("kind")
+        if (kind != null && kind != EpisodeKind) return null
         return DownloadTask(
             trackId = required("trackId"),
             taskId = required("taskId"),
@@ -133,9 +131,10 @@ class DownloadStore(private val file: File) {
             createdAt = text("createdAt")?.toLongOrNull() ?: 0L,
             coverUrl = text("coverUrl"),
             confirmedSeconds = text("confirmedSeconds")?.toIntOrNull(),
-            kind = ContentKind.fromKey(text("kind")),
-            quality = text("quality"),
-            item = text("item"),
         )
+    }
+
+    private companion object {
+        const val EpisodeKind = "episode"
     }
 }
