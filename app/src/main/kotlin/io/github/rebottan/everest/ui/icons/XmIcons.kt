@@ -1,17 +1,13 @@
 package io.github.rebottan.everest.ui.icons
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -25,11 +21,9 @@ object XmIcons {
     @Composable
     fun AppLogo(size: Dp) {
         Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
+            painter = painterResource(R.drawable.app_logo),
             contentDescription = null,
-            modifier = Modifier.size(size)
-                .background(colorResource(R.color.launcher_background), CircleShape)
-                .scale(1.5f), // Match the adaptive icon's central two-thirds.
+            modifier = Modifier.size(size),
         )
     }
 
