@@ -62,7 +62,7 @@ cd Everest
 | 模块 | 职责 |
 | --- | --- |
 | [app](app) · [designsystem](core/designsystem) | 应用入口、页面、导航、主题和共享组件 |
-| [model](core/model) · [data](core/data) | 共享数据模型、内容浏览与搜索 |
+| [model](core/model) · [data](core/data) | 共享数据模型、Keystore 加密账号存储 |
 | [protocol](core/protocol) · [account](core/account) | 听书协议、登录、账号和听时管理 |
 | [media](core/media) · [download](core/download) | 播放、队列、进度、历史、书签和离线下载 |
 | [speech](core/speech) · [ai](core/ai) | 离线语音识别、文稿、词表与智能服务 |
