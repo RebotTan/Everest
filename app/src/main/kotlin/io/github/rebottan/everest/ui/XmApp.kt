@@ -86,8 +86,13 @@ fun XmApp(
     val categories: CategoriesViewModel = viewModel(factory = CategoriesViewModel.factory(application.discovery))
     val categoryAlbums: CategoryAlbumsViewModel = viewModel(factory = CategoryAlbumsViewModel.factory(application.discovery))
     val rankings: RankingsViewModel = viewModel(factory = RankingsViewModel.factory(application.discovery))
-    val library: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(application))
-    val downloads: DownloadsViewModel = viewModel(factory = DownloadsViewModel.factory(application))
+    val library: LibraryViewModel = viewModel(
+        factory = LibraryViewModel.factory(
+            application.listens, application.bookmarks, application.accounts, application.history,
+            application.library, application.anchor, application.libraryActions, application.bookmarkNames,
+        ),
+    )
+    val downloads: DownloadsViewModel = viewModel(factory = DownloadsViewModel.factory(application.downloads))
     var selected by rememberSaveable { mutableStateOf(Destination.Discover) }
     // Album and anchor pages live as long as their route is on the stack.
     val routeStores: RouteStores = viewModel()

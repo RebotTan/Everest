@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import io.github.rebottan.everest.XmApplication
 import io.github.rebottan.everest.core.account.AccountRepository
 import io.github.rebottan.everest.core.account.AccountsState
 import io.github.rebottan.everest.core.media.BookmarkEntry
@@ -140,12 +139,18 @@ class LibraryViewModel(
         private const val StopTimeoutMs = 5_000L
         private const val FirstPage = 1L
 
-        fun factory(app: XmApplication) = viewModelFactory {
+        fun factory(
+            listens: ListenHistoryStore,
+            bookmarks: PlaybackBookmarkStore,
+            accounts: AccountRepository,
+            cloud: XmlyHistory,
+            library: XmlyLibrary,
+            anchors: XmlyAnchor,
+            actions: LibraryActions,
+            names: BookmarkNames,
+        ) = viewModelFactory {
             initializer {
-                LibraryViewModel(
-                    app.listens, app.bookmarks, app.accounts, app.history, app.library, app.anchor, app.libraryActions,
-                    app.bookmarkNames,
-                )
+                LibraryViewModel(listens, bookmarks, accounts, cloud, library, anchors, actions, names)
             }
         }
     }

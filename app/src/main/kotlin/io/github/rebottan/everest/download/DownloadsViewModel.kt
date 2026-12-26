@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import io.github.rebottan.everest.XmApplication
 import io.github.rebottan.everest.core.download.DownloadManager
 import io.github.rebottan.everest.core.download.DownloadState
 import io.github.rebottan.everest.core.download.DownloadTask
@@ -63,6 +62,6 @@ class DownloadsViewModel(private val manager: DownloadManager) : ViewModel() {
     }
 
     companion object {
-        fun factory(app: XmApplication) = viewModelFactory { initializer { DownloadsViewModel(app.downloads) } }
+        fun factory(manager: DownloadManager) = viewModelFactory { initializer { DownloadsViewModel(manager) } }
     }
 }
