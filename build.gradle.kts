@@ -14,6 +14,8 @@ tasks.register("checkUiText") {
     val sources = fileTree(rootDir) {
         include("**/src/**/*.kt")
         exclude("**/build/**")
+        // Test fixtures are data, not UI labels.
+        exclude("**/src/test/**", "**/src/androidTest/**")
         // Upstream sources read for reference; never part of this app.
         exclude("reference/**")
         exclude("Temp/**", "temp/**")

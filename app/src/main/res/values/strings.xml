@@ -573,7 +573,7 @@
     <string name="settings_backup">Backup &amp; restore</string>
     <string name="backup_include_logins">Include logins</string>
     <string name="backup_include_logins_hint">Includes settings, audiobooks, glossaries, bookmarks, and downloads</string>
-    <string name="backup_include_logins_warning">Unencrypted and contains login credentials. Do not share this file.</string>
+    <string name="backup_include_logins_warning">Unencrypted and contains login credentials and AI API keys. Do not share this file.</string>
     <string name="backup_export">Export backup</string>
     <string name="backup_export_logins_title">Export logins?</string>
     <string name="backup_export_logins_body">This backup is not encrypted and contains your login credentials. Anyone with this file could use your account. Keep it safe and do not share it.</string>

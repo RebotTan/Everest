@@ -27,8 +27,8 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v6
-      - name: Check UI text, lint and build
-        run: ./gradlew checkUiText lint assembleDebug :core:model:build :core:protocol:build :core:account:build
+      - name: Check UI text, lint, test and build
+        run: ./gradlew checkUiText lint testDebugUnitTest assembleDebug :core:model:build :core:protocol:build :core:account:build :app:assembleRelease
 
   # A tag such as v0.0.1 publishes a GitHub release once the build above has passed. The APK is signed with the release
   # key kept in the repository secrets KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD.

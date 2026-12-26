@@ -547,7 +547,7 @@
     <string name="settings_backup">备份与恢复</string>
     <string name="backup_include_logins">包含登录信息</string>
     <string name="backup_include_logins_hint">默认含设置、听书、词表、书签与下载记录</string>
-    <string name="backup_include_logins_warning">此备份未加密，包含登录凭据，请勿分享给他人</string>
+    <string name="backup_include_logins_warning">此备份未加密，包含登录凭据与 AI 接口密钥，请勿分享给他人</string>
     <string name="backup_export">导出备份</string>
     <string name="backup_export_logins_title">导出登录信息？</string>
     <string name="backup_export_logins_body">此备份未加密，包含你的登录凭据。拿到文件的人可能使用你的账号，请妥善保存，不要发送给他人。</string>

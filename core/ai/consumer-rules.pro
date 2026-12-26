@@ -1,2 +1,1 @@
 -keepattributes *Annotation*
--keep class io.github.rebottan.everest.core.ai.** { *; }

@@ -87,15 +87,14 @@ internal fun BackupPage(
     val invalidText = stringResource(R.string.backup_error_invalid)
     val unsupportedText = stringResource(R.string.backup_error_version)
 
-    fun errorMessage(error: Throwable, fallback: String): String = when ((error as? BackupException)?.error) {
-        BackupError.TooLarge -> tooLargeText
-        BackupError.InvalidArchive -> invalidText
-        BackupError.UnsupportedVersion -> unsupportedText
-        BackupError.ReadFailed -> readFailedText
-        BackupError.WriteFailed -> writeFailedText
-        BackupError.RestoreFailed -> restoreFailedText
-        null -> fallback
-    }
+    val errorTexts = mapOf(
+        BackupError.TooLarge to tooLargeText,
+        BackupError.InvalidArchive to invalidText,
+        BackupError.UnsupportedVersion to unsupportedText,
+        BackupError.ReadFailed to readFailedText,
+        BackupError.WriteFailed to writeFailedText,
+        BackupError.RestoreFailed to restoreFailedText,
+    )
 
     val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         if (uri == null || busy) return@rememberLauncherForActivityResult
@@ -117,7 +116,7 @@ internal fun BackupPage(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                statusMessage = errorMessage(error, writeFailedText)
+                statusMessage = backupErrorMessage(error, errorTexts, writeFailedText)
             } finally {
                 busy = false
             }
@@ -141,7 +140,7 @@ internal fun BackupPage(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                statusMessage = errorMessage(error, readFailedText)
+                statusMessage = backupErrorMessage(error, errorTexts, readFailedText)
             } finally {
                 busy = false
             }
@@ -265,7 +264,7 @@ internal fun BackupPage(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Throwable) {
-                        statusMessage = errorMessage(error, restoreFailedText)
+                        statusMessage = backupErrorMessage(error, errorTexts, restoreFailedText)
                     } finally {
                         busy = false
                     }
@@ -361,6 +360,9 @@ private fun BackupPreviewDialog(
         },
     )
 }
+
+internal fun backupErrorMessage(error: Throwable, texts: Map<BackupError, String>, fallback: String): String =
+    (error as? BackupException)?.error?.let(texts::get) ?: fallback
 
 private fun formatExportTime(iso: String): String? = runCatching {
     val instant = Instant.parse(iso)
